@@ -9,6 +9,13 @@ export const GOOGLE_CALENDAR_READONLY_SCOPE =
 /** Lectura de Gmail: los correos con contactos del CRM se vuelcan al historial. */
 export const GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
 
+/** Lectura de Search Console (clics, impresiones y posiciones de la web en Google). */
+export const SEARCH_CONSOLE_READONLY_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly'
+
+export function hasSearchConsoleScope(scopes: string | null | undefined): boolean {
+  return Boolean(scopes && scopes.split(/\s+/).includes(SEARCH_CONSOLE_READONLY_SCOPE))
+}
+
 export function hasGmailScope(scopes: string | null | undefined): boolean {
   return Boolean(scopes && scopes.split(/\s+/).includes(GMAIL_READONLY_SCOPE))
 }
@@ -33,17 +40,17 @@ function stateSecret(): string {
   return process.env.SESSION_SECRET || 'default-secret-change-in-production'
 }
 
-/** state firmado: ownerKey|nonce|exp|sig */
-export function createOAuthState(user: AuthUser): string {
+/** state firmado: ownerKey|nonce|exp|sig. Con `purpose` el nonce lo lleva delante (p. ej. «sc-…») para volver a la pantalla que pidió la conexión. */
+export function createOAuthState(user: AuthUser, purpose?: 'sc'): string {
   const ownerKey = googleOwnerKey(user)
-  const nonce = randomBytes(8).toString('hex')
+  const nonce = `${purpose ? `${purpose}-` : ''}${randomBytes(8).toString('hex')}`
   const exp = String(Date.now() + 15 * 60 * 1000)
   const payload = `${ownerKey}|${nonce}|${exp}`
   const sig = createHmac('sha256', stateSecret()).update(payload).digest('hex')
   return Buffer.from(`${payload}|${sig}`).toString('base64url')
 }
 
-export function parseOAuthState(state: string): { ownerKey: string } | null {
+export function parseOAuthState(state: string): { ownerKey: string; purpose: 'sc' | null } | null {
   try {
     const decoded = Buffer.from(state, 'base64url').toString('utf8')
     const parts = decoded.split('|')
@@ -56,19 +63,22 @@ export function parseOAuthState(state: string): { ownerKey: string } | null {
     const b = Buffer.from(sig, 'hex')
     if (a.length !== b.length || !timingSafeEqual(a, b)) return null
     if (Date.now() > Number(exp)) return null
-    return { ownerKey }
+    return { ownerKey, purpose: nonce.startsWith('sc-') ? 'sc' : null }
   } catch {
     return null
   }
 }
 
-export function buildGoogleConnectUrl(user: AuthUser): string {
+export function buildGoogleConnectUrl(user: AuthUser, opts: { searchConsole?: boolean } = {}): string {
   const client = getGoogleOAuth2Client()
+  // Search Console se pide además de lo de siempre (calendario y Gmail), para que la conexión de esa persona siga completa
+  const scope = [GOOGLE_CALENDAR_READONLY_SCOPE, GMAIL_READONLY_SCOPE, 'openid', 'email', 'profile']
+  if (opts.searchConsole) scope.push(SEARCH_CONSOLE_READONLY_SCOPE)
   return client.generateAuthUrl({
     access_type: 'offline',
     prompt: 'consent',
     include_granted_scopes: true,
-    scope: [GOOGLE_CALENDAR_READONLY_SCOPE, GMAIL_READONLY_SCOPE, 'openid', 'email', 'profile'],
-    state: createOAuthState(user),
+    scope,
+    state: createOAuthState(user, opts.searchConsole ? 'sc' : undefined),
   })
 }

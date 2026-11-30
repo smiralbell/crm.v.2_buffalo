@@ -51,6 +51,7 @@ export default function TrendChart<T extends TrendRow>({
   note,
   extraTile,
   derive,
+  extraSum,
 }: {
   metrics: TrendMetricDef[]
   points: T[]
@@ -62,9 +63,10 @@ export default function TrendChart<T extends TrendRow>({
   note?: string
   extraTile?: ReactNode
   derive?: (p: T) => Partial<T>
+  extraSum?: string[]
 }) {
   const [selected, setSelected] = useState<string[]>(defaultSelected)
-  const { points: data, weekly } = useMemo(() => bucketWeekly(points, metrics, derive), [points, metrics, derive])
+  const { points: data, weekly } = useMemo(() => bucketWeekly(points, metrics, derive, extraSum), [points, metrics, derive, extraSum])
   const active = metrics.filter((m) => selected.includes(m.id))
   const hasData = points.some((p) => metrics.some((m) => (Number(p[m.id]) || 0) > 0))
 

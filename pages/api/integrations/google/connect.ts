@@ -15,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const user = await requireAuthAPI(req, res)
     await ensureGoogleConnectionsTable()
-    const url = buildGoogleConnectUrl(user)
+    const url = buildGoogleConnectUrl(user, { searchConsole: req.query.for === 'search-console' })
     return res.redirect(302, url)
   } catch (e) {
     if (

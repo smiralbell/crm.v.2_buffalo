@@ -18,7 +18,18 @@ const SOURCES = {
 export type SyncSource = keyof typeof SOURCES
 
 /** Estado de una fuente de redes (Instagram ← Meta, YouTube y TikTok ← Zernio) y botón para traer los datos al momento. */
-export default function SyncConnect({ source, onSynced, compact }: { source: SyncSource; onSynced?: () => void; compact?: boolean }) {
+export default function SyncConnect({
+  source,
+  onSynced,
+  compact,
+  onlyIfProblem,
+}: {
+  source: SyncSource
+  onSynced?: () => void
+  compact?: boolean
+  /** No enseña nada si está conectada y la última sincronización fue bien */
+  onlyIfProblem?: boolean
+}) {
   const src = SOURCES[source]
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [syncing, setSyncing] = useState(false)
@@ -59,6 +70,8 @@ export default function SyncConnect({ source, onSynced, compact }: { source: Syn
         : `${src.name} listo, sin sincronizar`
 
   // Versión de cabecera: un solo botón del mismo alto que el resto (estado en el punto y en el texto, detalle al pasar el ratón)
+  if (onlyIfProblem && status.configured && !failed) return null
+
   if (compact) {
     const short = !status.configured
       ? `${src.name} sin conectar`

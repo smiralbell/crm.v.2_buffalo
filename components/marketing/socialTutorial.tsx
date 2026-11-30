@@ -1,5 +1,57 @@
 import type { TutorialStep } from '@/components/marketing/TutorialButton'
 
+/** Tutorial de Marketing → Orgánico → Web. */
+export const WEB_TUTORIAL: TutorialStep[] = [
+  {
+    title: 'Qué es Web',
+    body: (
+      <p>
+        Todo lo que pasa en la web: lo que trae <strong>Google</strong> (Search Console) y lo que entra por ella: <strong>formularios</strong> y{' '}
+        <strong>agendas</strong> de Cal.com. Con el desplegable de arriba eliges toda la web, buffaloia.com, Academy o Creative.
+      </p>
+    ),
+  },
+  {
+    title: 'Formulario y Agendar',
+    body: (
+      <p>
+        Las dos primeras tarjetas llevan a los <strong>formularios</strong> y a las <strong>agendas</strong> que llegan desde la web, para contestarlos y
+        hacer el seguimiento. Las otras dos abren las búsquedas y las páginas de Google.
+      </p>
+    ),
+  },
+  {
+    title: 'La gráfica',
+    body: (
+      <>
+        <p>
+          Igual que Search Console: pulsa las tarjetas de color para ver u ocultar cada línea. Puedes juntar <strong>clics de Google</strong> con{' '}
+          <strong>formularios</strong> para ver si cuando sube Google suben los contactos.
+        </p>
+        <p>Google va 2-3 días por detrás: es normal que los últimos días salgan a cero.</p>
+      </>
+    ),
+  },
+  {
+    title: 'Búsquedas y páginas',
+    body: (
+      <p>
+        <strong>Qué buscan en Google</strong> son las palabras con las que os encuentran; en verde, las que ya están en la primera página (posición 10 o
+        mejor). <strong>Páginas</strong> son las que más visitas traen. Pulsa las columnas para ordenar.
+      </p>
+    ),
+  },
+  {
+    title: 'Embudo y Markdown',
+    body: (
+      <p>
+        El <strong>embudo</strong> va de salir en Google a dejar los datos. <strong>Markdown</strong> saca todo en texto para pegarlo en Claude y pedirle
+        ideas de SEO con datos reales.
+      </p>
+    ),
+  },
+]
+
 /** Tutorial de Marketing → Orgánico (redes sociales). */
 export const SOCIAL_TUTORIAL: TutorialStep[] = [
   {

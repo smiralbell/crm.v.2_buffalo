@@ -23,7 +23,11 @@ import SocialMedia from '@/components/marketing/SocialMedia'
 import SyncConnect from '@/components/marketing/SyncConnect'
 import MarkdownContextButton from '@/components/marketing/MarkdownContextButton'
 import TutorialButton from '@/components/marketing/TutorialButton'
-import { SOCIAL_TUTORIAL } from '@/components/marketing/socialTutorial'
+import { SOCIAL_TUTORIAL, WEB_TUTORIAL } from '@/components/marketing/socialTutorial'
+import { META_TUTORIAL, type MetaHeader } from '@/components/marketing/MetaAdsDashboard'
+import type { WebTabData } from '@/components/WebMarketingTab'
+import { DEFAULT_WEB_SITES } from '@/lib/marketing/search-console.types'
+import { buildWebContextMarkdown } from '@/lib/marketing/web-context'
 import { buildSocialContextMarkdown } from '@/lib/marketing/social-context'
 import type { SocialData } from '@/lib/marketing/social.types'
 import EmailOutreach from '@/components/marketing/EmailOutreach'
@@ -31,6 +35,7 @@ import SalesFunnel from '@/components/marketing/SalesFunnel'
 import FollowUps from '@/components/marketing/FollowUps'
 import WeeklyReview from '@/components/marketing/WeeklyReview'
 import MarketingChannelSection from '@/components/marketing/MarketingChannelSection'
+import RelationsDashboard from '@/components/marketing/RelationsDashboard'
 import { parseColdCallFilterParam } from '@/lib/coldcall/api-query'
 import type { ColdCallFilter } from '@/lib/coldcall/scope'
 import { useAuth } from '@/components/AuthContext'
@@ -107,8 +112,8 @@ const GROUPS: { id: GroupId; label: string; sections: { id: SectionId; label: st
     id: 'outbound',
     label: 'Outbound',
     sections: [
-      { id: 'coldcalling', label: 'Cold calling' },
       { id: 'email', label: 'Email outreach' },
+      { id: 'coldcalling', label: 'Cold calling' },
     ],
   },
   { id: 'relations', label: 'Relaciones', sections: [{ id: 'relaciones', label: 'Referidos y partners' }] },
@@ -218,6 +223,11 @@ export default function MarketingPage() {
   }, [rangeFromUrl])
   // Datos de la pantalla de redes que se está viendo (para sacar el contexto en Markdown)
   const [socialData, setSocialData] = useState<SocialData | null>(null)
+  const [metaHeader, setMetaHeader] = useState<MetaHeader | null>(null)
+  const [webData, setWebData] = useState<WebTabData | null>(null)
+  const [socialSyncing, setSocialSyncing] = useState(false)
+  // Web: qué web se mira (toda, buffaloia.com, Academy o Creative), guardado en la URL
+  const webSite = typeof router.query.sitio === 'string' ? router.query.sitio : 'all'
   const [metaSync, setMetaSync] = useState(0)
   const [metaSyncing, setMetaSyncing] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
@@ -270,14 +280,18 @@ export default function MarketingPage() {
       query.cc = c
       query.ccUser = ccFilter === 'team' ? 'team' : String(ccFilter)
     }
-    if (s === 'meta' || s === 'google' || s === 'redes' || isNetworkSection(s)) Object.assign(query, rangeQuery(paidPreset, paidRange))
+    if (s === 'meta' || s === 'google' || s === 'web' || s === 'relaciones' || s === 'redes' || isNetworkSection(s)) Object.assign(query, rangeQuery(paidPreset, paidRange))
     router.push({ pathname: '/marketing', query }, undefined, { shallow: true })
   }
 
   const setPaidDates = (preset: RangePreset, range: DateRange) => {
     setPaidPreset(preset)
     setPaidRange(range)
-    router.push({ pathname: '/marketing', query: { tab: section, ...rangeQuery(preset, range) } }, undefined, { shallow: true })
+    router.push({ pathname: '/marketing', query: { tab: section, ...rangeQuery(preset, range), ...(section === 'web' && webSite !== 'all' ? { sitio: webSite } : {}) } }, undefined, { shallow: true })
+  }
+
+  const setWebSite = (id: string) => {
+    router.push({ pathname: '/marketing', query: { tab: 'web', ...rangeQuery(paidPreset, paidRange), ...(id !== 'all' ? { sitio: id } : {}) } }, undefined, { shallow: true })
   }
 
   const setColdCallFilter = (filter: ColdCallFilter) => {
@@ -299,6 +313,16 @@ export default function MarketingPage() {
       setMetaSync((n) => n + 1)
       return
     }
+    if (section === 'redes' || isNetworkSection(section)) {
+      // Actualizar en redes = traer ya los datos de Instagram (Meta) y de YouTube/TikTok (Zernio) y recargar
+      const sources = section === 'redes' ? ['instagram', 'zernio'] : section === 'instagram' ? ['instagram'] : section === 'linkedin' ? [] : ['zernio']
+      setSocialSyncing(true)
+      void Promise.allSettled(sources.map((s) => fetch(`/api/marketing/${s}`, { method: 'POST' }))).finally(() => {
+        setSocialSyncing(false)
+        setReloadKey((n) => n + 1)
+      })
+      return
+    }
     setReloadKey((n) => n + 1)
     setAddKey((n) => n + 1)
     loadPeriods()
@@ -307,7 +331,7 @@ export default function MarketingPage() {
   const isPaid = group === 'paid'
   const isSocial = section === 'redes' || isNetworkSection(section)
   // Paid y las redes van por rango de fechas (7 días, 30 días… o personalizado); el resto, por mes
-  const usesRange = isPaid || isSocial
+  const usesRange = isPaid || isSocial || section === 'web' || section === 'relaciones'
   const showPeriodSelect = !usesRange && section !== 'blog' && section !== 'coldcalling' && section !== 'seguimiento' && section !== 'revision'
   // Costes es mensual: en Paid se usa el mes en el que acaba el rango
   const costsPeriod = isPaid ? periodOfRange(paidRange) : period
@@ -379,8 +403,44 @@ export default function MarketingPage() {
           dialogTitle={section === 'meta' ? 'Costes Meta Ads' : section === 'google' ? 'Costes Google Ads' : 'Costes Email outreach'}
         />
       )}
-      {(section === 'redes' || section === 'instagram') && <SyncConnect source="instagram" compact onSynced={() => setReloadKey((n) => n + 1)} />}
-      {(section === 'redes' || section === 'youtube' || section === 'tiktok') && <SyncConnect source="zernio" compact onSynced={() => setReloadKey((n) => n + 1)} />}
+      {section === 'web' && (
+        <div className="relative">
+          <select
+            value={webSite}
+            onChange={(e) => setWebSite(e.target.value)}
+            aria-label="Web"
+            className="h-9 cursor-pointer appearance-none rounded-xl border border-gray-200 bg-white px-3 pr-8 text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-200"
+          >
+            {(webData?.gsc.sites ?? DEFAULT_WEB_SITES.map((s) => ({ ...s, available: true }))).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+                {webData?.gsc.connected && !s.available ? ' (sin Search Console)' : ''}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-2 top-2.5 h-4 w-4 text-gray-400" />
+        </div>
+      )}
+      {section === 'meta' && metaHeader && (
+        <>
+          <MarkdownContextButton disabled={!metaHeader.ready} filename={`meta-ads_${paidRange.since}_${paidRange.until}.md`} title="Contexto de Meta Ads en Markdown" build={metaHeader.build} />
+          <TutorialButton title="Cómo funciona Meta Ads" intro="Seis pasos para entender esta pantalla." steps={META_TUTORIAL} />
+        </>
+      )}
+      {section === 'web' && (
+        <>
+          <MarkdownContextButton
+            disabled={!webData}
+            filename={`web-${webSite}_${paidRange.since}_${paidRange.until}.md`}
+            title="Contexto de la web en Markdown"
+            build={() => (webData ? buildWebContextMarkdown(webData.gsc, webData.web, webData.gsc.site.label) : '')}
+          />
+          <TutorialButton title="Cómo funciona Web" intro="Cinco pasos para entender la web en el CRM." steps={WEB_TUTORIAL} />
+        </>
+      )}
+      {/* Las fuentes de redes solo se enseñan si algo falla o está sin conectar; el botón de actualizar ya las sincroniza */}
+      {(section === 'redes' || section === 'instagram') && <SyncConnect source="instagram" compact onlyIfProblem onSynced={() => setReloadKey((n) => n + 1)} />}
+      {(section === 'redes' || section === 'youtube' || section === 'tiktok') && <SyncConnect source="zernio" compact onlyIfProblem onSynced={() => setReloadKey((n) => n + 1)} />}
       {isSocial && (
         <>
           <MarkdownContextButton
@@ -392,7 +452,7 @@ export default function MarketingPage() {
           <TutorialButton title="Cómo funciona Orgánico" intro="Seis pasos para entender las redes en el CRM." steps={SOCIAL_TUTORIAL} />
         </>
       )}
-      {!isPaid && !isSocial && section !== 'blog' && section !== 'plan' && section !== 'coldcalling' && (
+      {!isPaid && !isSocial && section !== 'web' && section !== 'blog' && section !== 'plan' && section !== 'coldcalling' && (
         <AddLeadButton
           onAdded={() => {
             setReloadKey((n) => n + 1)
@@ -406,10 +466,18 @@ export default function MarketingPage() {
           size="sm"
           className="h-9 rounded-xl"
           onClick={refresh}
-          disabled={loading || coldCallLoading || metaSyncing}
-          title={section === 'meta' ? 'Traer de Meta los datos de estas fechas' : 'Actualizar'}
+          disabled={loading || coldCallLoading || metaSyncing || socialSyncing}
+          title={
+            section === 'meta'
+              ? 'Traer de Meta los datos de estas fechas'
+              : isSocial
+                ? 'Traer ya los datos de las redes'
+                : section === 'web'
+                  ? 'Volver a pedir los datos a Search Console'
+                  : 'Actualizar'
+          }
         >
-          <RefreshCw className={cn('h-4 w-4', (loading || coldCallLoading || metaSyncing) && 'animate-spin')} />
+          <RefreshCw className={cn('h-4 w-4', (loading || coldCallLoading || metaSyncing || socialSyncing) && 'animate-spin')} />
         </Button>
       )}
     </div>
@@ -446,22 +514,35 @@ export default function MarketingPage() {
             {controls}
           </div>
         ) : (
-          <div className="space-y-3">
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => go('panel')}
-                  aria-label="Volver a Marketing"
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                </button>
-                <h2 className="text-lg font-semibold text-gray-900">{groupDef.label}</h2>
-              </div>
-              {controls}
+          // Todo en una fila: volver, título, secciones (o el resumen de Meta Ads) a la izquierda y los controles a la derecha
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
+              <button
+                type="button"
+                onClick={() => go('panel')}
+                aria-label="Volver a Marketing"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <h2 className="mr-2 text-lg font-semibold text-gray-900">{groupDef.label}</h2>
+              {section === 'meta' && metaHeader && (
+                <div className="min-w-0 border-l border-gray-200 pl-3 leading-tight">
+                  <p className="truncate text-sm font-semibold text-gray-900">{metaHeader.title}</p>
+                  <p className="flex items-center gap-1 text-xs text-gray-400">
+                    {metaHeader.syncing ? (
+                      <>
+                        <RefreshCw className="h-3 w-3 animate-spin" /> Trayendo datos de Meta…
+                      </>
+                    ) : (
+                      <>Última sincronización con Meta: {metaHeader.syncedAgo || 'nunca'}</>
+                    )}
+                  </p>
+                </div>
+              )}
+              {sectionPills}
             </div>
-            {(groupDef.sections.length > 1 || section === 'coldcalling') && <div className="flex flex-wrap items-center gap-1.5">{sectionPills}</div>}
+            {controls}
           </div>
         )}
 
@@ -491,11 +572,13 @@ export default function MarketingPage() {
         {section === 'revision' && <WeeklyReview key={`re-${reloadKey}`} />}
 
         {/* ── Paid ── */}
-        {section === 'meta' && <MetaAdsDashboard range={paidRange} preset={paidPreset} syncToken={metaSync} onSyncingChange={setMetaSyncing} />}
+        {section === 'meta' && (
+          <MetaAdsDashboard range={paidRange} preset={paidPreset} syncToken={metaSync} onSyncingChange={setMetaSyncing} onHeader={setMetaHeader} />
+        )}
         {section === 'google' && <ComingSoon name="Google Ads" />}
 
         {/* ── Orgánico ── */}
-        {section === 'web' && <WebMarketingTab key={`web-${reloadKey}`} period={period} initialChatOpen={chatSectionOpen} />}
+        {section === 'web' && <WebMarketingTab range={paidRange} site={webSite} reloadToken={reloadKey} onData={setWebData} />}
         {isSocial && (
           <SocialMedia
             key={`so-${section}`}
@@ -543,16 +626,7 @@ export default function MarketingPage() {
         )}
 
         {/* ── Relaciones ── */}
-        {section === 'relaciones' && (
-          <MarketingChannelSection
-            key={`rel-${reloadKey}`}
-            period={period}
-            title="Referidos y partners"
-            description="Clientes que llegan por recomendación, partners, eventos y ponencias. Para que cuenten aquí, pon como origen del lead «referido», «partner» o «evento»."
-            channels={['referral', 'event']}
-            emptyHint="Ningún lead con origen referido, partner o evento este mes."
-          />
-        )}
+        {section === 'relaciones' && <RelationsDashboard range={paidRange} reloadToken={reloadKey + addKey} />}
 
         {/* ── Planificación ── */}
         {section === 'plan' && <MarketingPlanCalendar key={`plan-${period}-${reloadKey}`} period={period} />}

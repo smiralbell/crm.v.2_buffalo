@@ -60,7 +60,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       scopes: tokens.scope || null,
     })
 
-    return res.redirect(302, '/calendario?connected=1')
+    // Si la conexión la pidió Marketing → Web (Search Console), se vuelve ahí
+    return res.redirect(302, parsed.purpose === 'sc' ? '/marketing?tab=web&gsc=connected' : '/calendario?connected=1')
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Error al conectar Google'
     console.error('[google/callback]', e)

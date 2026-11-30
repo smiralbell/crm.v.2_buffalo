@@ -59,7 +59,7 @@ function Cell({ value }: { value: string | null }) {
   return <span>{value}</span>
 }
 
-const TUTORIAL: TutorialStep[] = [
+export const META_TUTORIAL: TutorialStep[] = [
   {
     title: 'Qué es esta pantalla',
     body: (
@@ -132,17 +132,22 @@ const TUTORIAL: TutorialStep[] = [
   },
 ]
 
+export type MetaHeader = { title: string; syncedAgo: string | null; syncing: boolean; ready: boolean; build: () => string }
+
 export default function MetaAdsDashboard({
   range,
   preset,
   syncToken = 0,
   onSyncingChange,
+  onHeader,
 }: {
   range: DateRange
   preset: RangePreset
   /** Cada vez que cambia (> 0) se piden a Meta los datos del rango y se recarga. */
   syncToken?: number
   onSyncingChange?: (syncing: boolean) => void
+  /** Si llega, la cabecera (título, sincronización, Markdown y Tutorial) la pinta la página en su fila */
+  onHeader?: (h: MetaHeader) => void
 }) {
   const router = useRouter()
   const [campaigns, setCampaigns] = useState<MetaAdsCampaignListRow[]>([])
@@ -226,31 +231,41 @@ export default function MetaAdsDashboard({
     ? new Date(lastSync.at).toLocaleString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
     : null
 
+  // La cabecera de la página (fila de Paid) enseña el título, la última sincronización, Markdown y Tutorial
+  const buildRef = useRef<() => string>(() => '')
+  buildRef.current = () => buildMetaContextMarkdown({ range, currency, summary, campaigns: shown, trend, leads })
+  useEffect(() => {
+    onHeader?.({ title: `Meta Ads · ${rangeLabel(range)}`, syncedAgo, syncing, ready: !loading, build: () => buildRef.current() })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range.since, range.until, syncedAgo, syncing, loading])
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h3 className="text-base font-semibold text-gray-900">Meta Ads · {rangeLabel(range)}</h3>
-          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-gray-400">
-            {syncing ? (
-              <>
-                <RefreshCw className="h-3 w-3 animate-spin" /> Trayendo datos de Meta…
-              </>
-            ) : (
-              <>Última sincronización con Meta: {syncedAgo || 'nunca'}</>
-            )}
-          </p>
+      {!onHeader && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold text-gray-900">Meta Ads · {rangeLabel(range)}</h3>
+            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-gray-400">
+              {syncing ? (
+                <>
+                  <RefreshCw className="h-3 w-3 animate-spin" /> Trayendo datos de Meta…
+                </>
+              ) : (
+                <>Última sincronización con Meta: {syncedAgo || 'nunca'}</>
+              )}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <MarkdownContextButton
+              disabled={loading}
+              filename={`meta-ads_${range.since}_${range.until}.md`}
+              title="Contexto de Meta Ads en Markdown"
+              build={() => buildRef.current()}
+            />
+            <TutorialButton title="Cómo funciona Meta Ads" intro="Seis pasos para entender esta pantalla." steps={META_TUTORIAL} />
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <MarkdownContextButton
-            disabled={loading}
-            filename={`meta-ads_${range.since}_${range.until}.md`}
-            title="Contexto de Meta Ads en Markdown"
-            build={() => buildMetaContextMarkdown({ range, currency, summary, campaigns: shown, trend, leads })}
-          />
-          <TutorialButton title="Cómo funciona Meta Ads" intro="Seis pasos para entender esta pantalla." steps={TUTORIAL} />
-        </div>
-      </div>
+      )}
 
       {(syncError || lastSync?.error || (access && !access.ready)) && (
         <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">

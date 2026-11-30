@@ -17,10 +17,12 @@ export type TrendRow = { date: string } & Record<string, number | null | string>
 export function bucketWeekly<T extends TrendRow>(
   points: T[],
   metrics: TrendMetricDef[],
-  derive?: (p: T) => Partial<T>
+  derive?: (p: T) => Partial<T>,
+  /** Campos ocultos que también se suman (p. ej. posición × impresiones, para recalcular la posición media) */
+  extraSum: string[] = []
 ): { points: T[]; weekly: boolean } {
   if (points.length <= 120) return { points, weekly: false }
-  const additive = metrics.filter((m) => !m.derived).map((m) => m.id)
+  const additive = [...metrics.filter((m) => !m.derived).map((m) => m.id), ...extraSum]
   const weeks = new Map<string, T>()
   for (const p of points) {
     const [y, m, d] = p.date.split('-').map(Number)
