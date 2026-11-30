@@ -1,8 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { runMetricoolSyncOnce } from '@/lib/marketing/metricool'
+import { runInstagramSyncOnce } from '@/lib/marketing/instagram'
 
 /**
- * Instagram ← Metricool desde un cron externo (EasyPanel / crontab), además del automático interno.
+ * Instagram ← API oficial de Meta desde un cron externo (EasyPanel / crontab), además del automático interno.
  * Auth: Authorization: Bearer <CRON_SECRET>  o  ?secret=<CRON_SECRET>
  */
 function authorize(req: NextApiRequest): boolean {
@@ -20,9 +20,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!process.env.CRON_SECRET?.trim()) return res.status(503).json({ error: 'CRON_SECRET no configurado' })
   if (!authorize(req)) return res.status(401).json({ error: 'No autorizado' })
   try {
-    return res.status(200).json(await runMetricoolSyncOnce('cron'))
+    return res.status(200).json(await runInstagramSyncOnce('cron'))
   } catch (e) {
-    console.error('[cron/metricool-sync]', e)
+    console.error('[cron/instagram-sync]', e)
     return res.status(500).json({ error: e instanceof Error ? e.message : 'Error' })
   }
 }

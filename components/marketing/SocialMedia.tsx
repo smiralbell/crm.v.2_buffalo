@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { cn } from '@/lib/utils'
 import { NETWORKS, networkLabel, type InsightRow, type Network, type PlanRow, type SocialData } from '@/lib/marketing/social.types'
 import { ErrorBox, Lbl, call, field, json, shortDay } from '@/components/marketing/shared'
-import MetricoolConnect from '@/components/marketing/MetricoolConnect'
+import InstagramConnect from '@/components/marketing/InstagramConnect'
 
 const int = (n: number | null) => (n == null ? '—' : n.toLocaleString('es-ES'))
 const pc = (n: number | null) => (n == null ? '—' : `${n.toLocaleString('es-ES')} %`)
@@ -58,7 +58,7 @@ function Insights({ title, rows, extra }: { title: string; rows: InsightRow[]; e
 }
 
 /**
- * Redes sociales: Instagram (Metricool), YouTube Shorts y TikTok (Zernio) y LinkedIn (a mano).
+ * Redes sociales: Instagram (API oficial de Meta), YouTube Shorts y TikTok (Zernio) y LinkedIn (a mano).
  * Con `network` la pantalla queda fija en esa red (página propia); sin él es el total de todas.
  */
 export default function SocialMedia({ period, network }: { period: string; network?: Network | null }) {
@@ -115,7 +115,7 @@ export default function SocialMedia({ period, network }: { period: string; netwo
   const vd = k ? k.vistas - k.vistas_prev : 0
   const vpct = k && k.vistas_prev > 0 ? Math.round((vd / k.vistas_prev) * 100) : null
   const anyConnected = data ? Object.values(data.connected).some(Boolean) : false
-  const sourceText = red === 'linkedin' ? 'LinkedIn a mano' : red === 'youtube' || red === 'tiktok' ? 'Zernio' : 'Zernio y Metricool'
+  const sourceText = red === 'linkedin' ? 'LinkedIn a mano' : red === 'youtube' || red === 'tiktok' ? 'Zernio' : 'Zernio y Meta'
 
   return (
     <div className="space-y-5">
@@ -133,7 +133,7 @@ export default function SocialMedia({ period, network }: { period: string; netwo
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
-          {(red === null || (red === 'instagram' && data?.connected.instagram)) && <MetricoolConnect compact onSynced={() => void load()} />}
+          {(red === null || (red === 'instagram' && data?.connected.instagram)) && <InstagramConnect compact onSynced={() => void load()} />}
           {red !== 'instagram' && (
             <span className="inline-flex items-center gap-1">
               <RefreshCw className="h-3.5 w-3.5" /> {sourceText} · {ago(data?.last_sync ?? null)}
@@ -146,8 +146,8 @@ export default function SocialMedia({ period, network }: { period: string; netwo
       {!data && !error && <div className="h-72 animate-pulse rounded-2xl bg-gray-100" />}
       {red === 'instagram' && data && !data.connected.instagram && (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-5 py-4 text-sm text-gray-600">
-          <p className="mb-2 font-medium text-gray-900">Instagram todavía no tiene datos de Metricool</p>
-          <MetricoolConnect onSynced={() => void load()} />
+          <p className="mb-2 font-medium text-gray-900">Instagram todavía no tiene datos</p>
+          <InstagramConnect onSynced={() => void load()} />
         </div>
       )}
       {red !== 'instagram' && data && (red ? red !== 'linkedin' && !data.connected[red] : !anyConnected) && (
@@ -156,7 +156,7 @@ export default function SocialMedia({ period, network }: { period: string; netwo
           <p className="mt-1">
             {red === 'youtube' || red === 'tiktok'
               ? `${networkLabel(red)} llegará desde Zernio cuando esté conectado. Los leads y el calendario ya salen del CRM.`
-              : 'Instagram llega desde Metricool y YouTube Shorts y TikTok desde Zernio. Los leads y el calendario ya salen del CRM, y los resultados de LinkedIn se apuntan a mano en cada pieza.'}
+              : 'Instagram llega de Meta y YouTube Shorts y TikTok desde Zernio. Los leads y el calendario ya salen del CRM, y los resultados de LinkedIn se apuntan a mano en cada pieza.'}
           </p>
         </div>
       )}

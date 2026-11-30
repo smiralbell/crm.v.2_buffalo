@@ -6,8 +6,8 @@ import { getPlanMonth } from '@/lib/marketing/plan'
 import { NETWORKS, SOCIAL_FORMATS, buildSocialData, type AccountDay, type Network, type SocialData, type SocialPost } from '@/lib/marketing/social.types'
 
 /*
- * Redes sociales. Tablas NUEVAS que rellenan Zernio (YouTube, TikTok) y Metricool (Instagram)
- * por /api/webhooks/social, y el equipo a mano (LinkedIn). Guía: docs/REDES_SOCIALES_CONEXION.md.
+ * Redes sociales. Tablas NUEVAS que rellenan Zernio (YouTube, TikTok) por /api/webhooks/social,
+ * el propio CRM desde la API oficial de Meta (Instagram, lib/marketing/instagram.ts) y el equipo a mano (LinkedIn). Guía: docs/REDES_SOCIALES_CONEXION.md.
  * Mismo SQL en prisma/CREATE_SOCIAL.sql. Idempotente.
  */
 export const SQL_CREATE_SOCIAL = `
@@ -107,7 +107,7 @@ const postSchema = z.object({
   plan_item_id: z.coerce.number().int().positive().nullish(),
 })
 export const socialIngestInput = z.object({
-  source: z.enum(['zernio', 'metricool']),
+  source: z.enum(['zernio', 'metricool', 'meta']),
   posts: z.array(postSchema).max(5000).default([]),
   accounts: z
     .array(
@@ -146,8 +146,11 @@ export async function ingestSocial(data: z.infer<typeof socialIngestInput>): Pro
     for (const a of data.accounts)
       await client.query(
         `INSERT INTO social_accounts_daily (fecha, network, account, seguidores, seguidores_nuevos, alcance, visitas_perfil) VALUES ($1::date,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (fecha, network, account) DO UPDATE SET seguidores=EXCLUDED.seguidores, seguidores_nuevos=EXCLUDED.seguidores_nuevos,
-           alcance=EXCLUDED.alcance, visitas_perfil=EXCLUDED.visitas_perfil, updated_at=NOW()`,
+         ON CONFLICT (fecha, network, account) DO UPDATE SET
+           seguidores=COALESCE(EXCLUDED.seguidores, social_accounts_daily.seguidores),
+           seguidores_nuevos=COALESCE(EXCLUDED.seguidores_nuevos, social_accounts_daily.seguidores_nuevos),
+           alcance=COALESCE(EXCLUDED.alcance, social_accounts_daily.alcance),
+           visitas_perfil=COALESCE(EXCLUDED.visitas_perfil, social_accounts_daily.visitas_perfil), updated_at=NOW()`,
         [a.fecha, a.network, a.account, a.seguidores ?? null, a.seguidores_nuevos ?? null, a.alcance ?? null, a.visitas_perfil ?? null]
       )
     await client.query(`INSERT INTO social_sync (source, last_sync) VALUES ($1, NOW()) ON CONFLICT (source) DO UPDATE SET last_sync = NOW()`, [data.source])

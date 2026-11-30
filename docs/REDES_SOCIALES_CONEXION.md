@@ -1,28 +1,35 @@
-# Redes sociales: conectar Zernio y Metricool con el CRM
+# Redes sociales: conectar Instagram, Zernio y LinkedIn con el CRM
 
-La pantalla **Marketing → Orgánico → Redes sociales** ya está hecha. Ahora mismo enseña lo que sale del propio CRM (leads de redes y el calendario de Planificación); los resultados aparecen en cuanto llegan datos. El botón «Ver ejemplo» la enseña con datos inventados.
+La pantalla **Marketing → Orgánico** tiene Total, Web, Instagram, YouTube Shorts, TikTok, LinkedIn y Blog. Enseña lo que sale del propio CRM (leads y el calendario de Planificación) y los resultados de cada red en cuanto llegan datos. Solo datos reales.
 
-**Fuentes acordadas (30-nov-2026)**
+**Fuentes (actualizado 30-nov-2026)**
 | Red | Fuente | Cuenta |
 |---|---|---|
-| Instagram | **Metricool** | @buffalo.ia (oficial, no la TV) |
+| Instagram | **API oficial de Meta** (el CRM la lee solo) | @buffalo.ia (oficial, no la TV) |
 | YouTube Shorts | **Zernio** | buffaloia (oficial) |
 | TikTok | **Zernio** | buffaloia (oficial; mejor conectada como cuenta de empresa para tener tiempo visto) |
 | LinkedIn | A mano desde la pantalla | — |
 
-Cada red viene de **una sola** fuente: no mandar YouTube desde Metricool ni Instagram desde Zernio, o se contaría dos veces.
+Cada red viene de **una sola** fuente: no mandar Instagram desde Zernio ni por el webhook, o se contaría dos veces. Metricool se descartó para Instagram: su API solo está en los planes Advanced y Custom.
 
-## Instagram (Metricool): conexión directa, sin webhook
+## Instagram: API oficial de Meta, sin webhook
 
-Desde el 30-nov-2026 el CRM pide los datos a Metricool él solo (`lib/marketing/metricool.ts`). No hace falta montar nada que mande datos a `/api/webhooks/social` para Instagram.
+El CRM pide las publicaciones y sus estadísticas a Meta él solo (`lib/marketing/instagram.ts`) cada 3 horas (últimos 45 días), y con el botón «Sincronizar Instagram» en **Marketing → Orgánico → Instagram**. También hay `/api/cron/instagram-sync` con `CRON_SECRET`.
 
-1. Plan de Metricool **Advanced o Custom** (Free y Starter no tienen API).
-2. En Metricool: **Ajustes de la cuenta → API** → copiar el token.
-3. Abrir la marca de Buffalo en Metricool y copiar `blogId` y `userId` de la URL (`…?blogId=1234567&userId=7654321`).
-4. En el servidor (EasyPanel → variables de entorno): `METRICOOL_USER_TOKEN`, `METRICOOL_USER_ID`, `METRICOOL_BLOG_ID` (y opcional `METRICOOL_IG_ACCOUNT=buffalo.ia`). Reiniciar.
-5. En **Marketing → Orgánico → Instagram** pulsar «Sincronizar Instagram». Después se actualiza solo cada 3 horas (últimos 45 días). También hay `/api/cron/metricool-sync` con `CRON_SECRET`.
+### Pasos (una vez)
+1. **Instagram profesional:** en la app de Instagram de @buffalo.ia → Configuración → Tipo de cuenta y herramientas → cuenta de **empresa** (o creador).
+2. **Vincular con la página de Facebook:** en Meta Business Suite (business.facebook.com) → Configuración → Cuentas → Cuentas de Instagram → añadir @buffalo.ia y conectarla a la página de Buffalo.
+3. **App de Meta:** la que ya usa el CRM para Meta Ads y los formularios (developers.facebook.com → Mis apps). Tiene que estar en el mismo Business Manager. Si pide casos de uso, añadir el de Instagram («Gestionar mensajes y contenido de Instagram» / Instagram Graph API con inicio de sesión de Facebook).
+4. **Usuario del sistema:** Business Manager → Configuración del negocio → Usuarios → **Usuarios del sistema** → el que ya exista para el CRM (o uno nuevo, rol Administrador) → **Asignar activos**: la página de Buffalo y la cuenta de Instagram @buffalo.ia (control total o al menos ver estadísticas).
+5. **Token:** en ese usuario del sistema → **Generar nuevo token** → elegir la app → caducidad **Nunca** → marcar `instagram_basic`, `instagram_manage_insights`, `pages_show_list`, `pages_read_engagement` (y `business_management`; si se quiere el mismo token para Meta Ads, también `ads_read`). Copiar el token.
+6. **Servidor** (EasyPanel → variables de entorno): `META_INSTAGRAM_TOKEN=<el token>`. Reiniciar. (`META_INSTAGRAM_ID` es opcional: el CRM busca solo la cuenta de Instagram de la página.)
+7. **Probar:** Marketing → Orgánico → Instagram → «Sincronizar Instagram». Si falta algo, el mensaje lo dice (token caducado, permisos que faltan o página sin Instagram vinculado).
 
-Qué trae: reels (`/v2/analytics/reels/instagram`), posts y carruseles (`/v2/analytics/posts/instagram`), historias (`/v2/analytics/stories/instagram`) y, si Metricool la da con la métrica `followers`, la serie diaria de seguidores (`/v2/analytics/timelines`). Si historias o seguidores fallan, el resto se guarda igual y el aviso sale junto al botón.
+### Qué trae
+- Cada reel, post, carrusel e historia activa: vistas, alcance, me gusta, comentarios, compartidos, guardados, seguidores que trajo, visitas al perfil y, en reels, el tiempo medio visto.
+- Seguidores de hoy y ganados cada día (Instagram da como mucho los últimos 30 días; a partir de ahí se van guardando).
+- No da: duración del vídeo ni % que se salta los primeros segundos. La retención se calcula cuando hay duración.
+- Si una métrica no existe en la versión de la API (Meta las va cambiando), se prueban de una en una y se usan las que funcionan.
 
 ## 1. Configuración
 - Variable de entorno: `SOCIAL_INGEST_SECRET`, aleatoria y de **al menos 24 caracteres**. Sin ella la dirección responde `503`.

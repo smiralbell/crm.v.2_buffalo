@@ -1,12 +1,12 @@
 /**
  * Redes sociales: tipos y cálculos puros. Fuentes acordadas (30-nov-2026):
- * Instagram oficial → Metricool · YouTube Shorts y TikTok oficiales → Zernio · LinkedIn → a mano (de momento).
+ * Instagram oficial → API oficial de Meta (lib/marketing/instagram.ts) · YouTube Shorts y TikTok oficiales → Zernio · LinkedIn → a mano (de momento).
  */
 import type { PlanItem, PlanPillar } from '@/lib/marketing/plan.types'
 import { PLAN_PILLARS, PLAN_FORMATS, labelOf } from '@/lib/marketing/plan.types'
 
 export const NETWORKS = [
-  { id: 'instagram', label: 'Instagram', source: 'Metricool' },
+  { id: 'instagram', label: 'Instagram', source: 'Meta (oficial)' },
   { id: 'youtube', label: 'YouTube Shorts', source: 'Zernio' },
   { id: 'tiktok', label: 'TikTok', source: 'Zernio' },
   { id: 'linkedin', label: 'LinkedIn', source: 'A mano' },
@@ -21,7 +21,7 @@ export type SocialFormat = (typeof SOCIAL_FORMATS)[number]
 export type SocialPost = {
   network: Network
   external_id: string
-  source: 'zernio' | 'metricool' | 'manual'
+  source: 'zernio' | 'metricool' | 'meta' | 'manual'
   account: string | null
   url: string | null
   published_at: string // ISO
@@ -273,7 +273,7 @@ export function buildSocialData(input: {
 export function demoSocialData(period: string, red: Network | null, today = `${period}-26`): SocialData {
   const d = (n: number, h = 8) => `${period}-${String(n).padStart(2, '0')}T0${h}:30:00Z`
   const P = (o: Partial<SocialPost> & Pick<SocialPost, 'network' | 'external_id' | 'published_at' | 'formato' | 'vistas'>): SocialPost => ({
-    source: o.network === 'instagram' ? 'metricool' : o.network === 'linkedin' ? 'manual' : 'zernio',
+    source: o.network === 'instagram' ? 'meta' : o.network === 'linkedin' ? 'manual' : 'zernio',
     account: o.network === 'instagram' ? 'buffalo.ia' : o.network === 'linkedin' ? 'Buffalo IA' : 'buffaloia',
     url: null, texto: null, miniatura: null, duracion_s: null, alcance: null, me_gusta: 0, comentarios: 0, compartidos: 0, guardados: null,
     tiempo_medio_s: null, retencion_pct: null, salto_pct: null, seguidores_nuevos: null, visitas_perfil: null, clics: null, plan_item_id: null, ...o,
