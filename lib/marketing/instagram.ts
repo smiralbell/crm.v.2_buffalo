@@ -1,5 +1,5 @@
 import { getPool } from '@/lib/db'
-import { metaGraphVersion } from '@/lib/integrations/meta/config'
+import { getMetaPageConfig, metaGraphVersion } from '@/lib/integrations/meta/config'
 import { ensureSocialTables, ingestSocial, socialIngestInput } from '@/lib/marketing/social'
 import { IG_METRICS, IG_VIEW_FALLBACKS, igAccountRows, igKind, insightValues, mapIgMedia, type IgKind, type IgPostOut } from '@/lib/marketing/instagram.map'
 
@@ -83,30 +83,75 @@ async function resolveTarget(): Promise<IgTarget> {
   const cands = tokenCandidates()
   if (!cands.length) throw new Error('Falta META_INSTAGRAM_TOKEN en el servidor')
   const fixedId = (process.env.META_INSTAGRAM_ID || '').trim()
+  const pageCfg = getMetaPageConfig()
+  const knownPageIds = Array.from(new Set([...pageCfg.allowedPageIds, ...Object.keys(pageCfg.pageTokens)]))
   const errors: string[] = []
+  const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
+  const found = (c: { name: string; token: string }, ig: Obj): IgTarget => ({ token: c.token, tokenName: c.name, igId: String(ig.id), username: (ig.username as string) || null })
+  const igOf = (p: Obj | null | undefined) => (p?.instagram_business_account || p?.connected_instagram_account) as Obj | undefined
+
   for (const c of cands) {
-    try {
-      if (fixedId) {
+    if (fixedId) {
+      try {
         const me = await graph(c.token, fixedId, { fields: 'id,username' })
         return { token: c.token, tokenName: c.name, igId: fixedId, username: (me.username as string) || null }
+      } catch (e) {
+        errors.push(`${c.name}: ${msg(e)}`)
+        continue
       }
-      // Token de página: la propia página dice su Instagram
-      const me = await graph(c.token, 'me', { fields: 'id,name,instagram_business_account{id,username}' }).catch(() => null)
-      const iba = me?.instagram_business_account as Obj | undefined
-      if (iba?.id) return { token: c.token, tokenName: c.name, igId: String(iba.id), username: (iba.username as string) || null }
-      // Token de usuario o de usuario del sistema: sus páginas
-      const pages = await graph(c.token, 'me/accounts', { fields: 'id,name,instagram_business_account{id,username}', limit: '100' })
-      for (const p of (pages.data as Obj[]) || []) {
-        const ig = p.instagram_business_account as Obj | undefined
-        if (ig?.id) return { token: c.token, tokenName: c.name, igId: String(ig.id), username: (ig.username as string) || null }
-      }
-      errors.push(`${c.name}: ninguna página con Instagram profesional vinculado`)
-    } catch (e) {
-      errors.push(`${c.name}: ${e instanceof Error ? e.message : String(e)}`)
     }
+
+    // ¿De quién es el token? (página o usuario)
+    const who = await graph(c.token, 'me', { fields: 'id,name' }).catch((e) => {
+      errors.push(`${c.name}: ${msg(e)}`)
+      return null
+    })
+    if (!who) continue
+    const whoName = `«${String(who.name || who.id)}»`
+    const notes: string[] = []
+
+    // 1) Token de página: la propia página dice su Instagram
+    try {
+      const me = await graph(c.token, 'me', { fields: `id,name,${IG_FIELDS}` })
+      const ig = igOf(me)
+      if (ig?.id) return found(c, ig)
+      if ('instagram_business_account' in me || 'connected_instagram_account' in me) notes.push(`la página ${whoName} no tiene Instagram vinculado`)
+    } catch (e) {
+      // Con token de usuario esto falla siempre (un usuario no tiene ese campo): solo se apunta si parece de permisos
+      if (e instanceof GraphError && e.code !== 100) notes.push(`al pedir el Instagram de ${whoName}: ${msg(e)}`)
+    }
+
+    // 2) Token de usuario / usuario del sistema: sus páginas
+    try {
+      const pages = await graph(c.token, 'me/accounts', { fields: `id,name,${IG_FIELDS}`, limit: '100' })
+      const list = (pages.data as Obj[]) || []
+      for (const p of list) {
+        const ig = igOf(p)
+        if (ig?.id) return found(c, ig)
+      }
+      if (list.length) notes.push(`ve ${list.length} página(s) (${list.map((p) => `«${String(p.name)}»`).join(', ')}) y ninguna tiene Instagram vinculado`)
+    } catch (e) {
+      if (!(e instanceof GraphError && e.code === 100)) notes.push(`al listar páginas: ${msg(e)}`)
+    }
+
+    // 3) Las páginas que ya usa el CRM para los formularios de Meta
+    for (const pageId of knownPageIds) {
+      try {
+        const p = await graph(c.token, pageId, { fields: `id,name,${IG_FIELDS}` })
+        const ig = igOf(p)
+        if (ig?.id) return found(c, ig)
+        notes.push(`la página «${String(p.name || pageId)}» no tiene Instagram vinculado`)
+      } catch (e) {
+        notes.push(`página ${pageId}: ${msg(e)}`)
+      }
+    }
+
+    errors.push(`${c.name} (${whoName}): ${notes.length ? Array.from(new Set(notes)).join('; ') : 'no ve ninguna página'}`)
   }
   throw new Error(`No se encuentra la cuenta de Instagram. ${errors.join(' · ')}`)
 }
+
+const IG_FIELDS = 'instagram_business_account{id,username},connected_instagram_account{id,username}'
 
 // Métricas que funcionan en esta versión de la API, por tipo de pieza (se averigua la primera vez)
 const workingMetrics = new Map<IgKind, string[]>()
