@@ -1,9 +1,13 @@
 import { createHash, timingSafeEqual } from 'crypto'
 import { z } from 'zod'
 import { getPool } from '@/lib/db'
-import { getLeadsAnalytics } from '@/lib/leads/analytics'
+import { loadScheduledLeadIds } from '@/lib/leads/analytics'
+import { CHANNEL_LABELS, type ChannelKey } from '@/lib/leads/analytics.types'
+import { normalizeChannel } from '@/lib/leads/channel-normalize'
+import { loadAttributionChannels } from '@/lib/marketing/attribution'
 import { getPlanMonth } from '@/lib/marketing/plan'
-import { NETWORKS, SOCIAL_FORMATS, buildSocialData, type AccountDay, type Network, type SocialData, type SocialPost } from '@/lib/marketing/social.types'
+import { prisma } from '@/lib/prisma'
+import { NETWORKS, SOCIAL_FORMATS, buildSocialData, type Network, type SocialData, type SocialLeadItem, type SocialPost } from '@/lib/marketing/social.types'
 
 /*
  * Redes sociales. Tablas NUEVAS que rellenan Zernio (YouTube, TikTok) por /api/webhooks/social,
@@ -226,33 +230,102 @@ const toPost = (r: Row): SocialPost => ({
   plan_item_id: num(r.plan_item_id),
 })
 
+/** Compatibilidad: el mes entero. */
 export async function getSocial(period: string, red: Network | null): Promise<SocialData> {
   const [y, m] = period.split('-').map(Number)
-  const start = new Date(y, m - 1, 1)
-  const end = new Date(y, m, 1)
-  const prevStart = new Date(y, m - 2, 1)
+  const last = new Date(y, m, 0).getDate()
+  return getSocialRange({ since: `${period}-01`, until: `${period}-${String(last).padStart(2, '0')}` }, red)
+}
+
+const ORGANIC_CHANNELS = new Set<string>(['web', 'ai_search', 'instagram', 'youtube', 'tiktok', 'linkedin'])
+
+/** Leads orgánicos creados en las fechas, con su canal (el confirmado por el equipo manda) y si están en reunión. */
+async function organicLeads(start: Date, end: Date): Promise<SocialLeadItem[]> {
+  const [leads, attributed, scheduled] = await Promise.all([
+    prisma.lead.findMany({
+      where: { created_at: { gte: start, lt: end } },
+      select: { id: true, origen_principal: true, estado: true, created_at: true, contact: { select: { nombre: true, email: true, empresa: true } } },
+      orderBy: { created_at: 'desc' },
+    }),
+    loadAttributionChannels().catch(() => new Map<number, ChannelKey>()),
+    loadScheduledLeadIds().catch(() => new Set<number>()),
+  ])
+  const out: SocialLeadItem[] = []
+  for (const l of leads) {
+    const ch = attributed.get(l.id) ?? normalizeChannel(l.origen_principal)
+    if (!ORGANIC_CHANNELS.has(ch)) continue
+    out.push({
+      id: l.id,
+      name: l.contact?.nombre || l.contact?.email || `Lead #${l.id}`,
+      empresa: l.contact?.empresa || null,
+      channel: ch,
+      channel_label: CHANNEL_LABELS[ch],
+      created_at: (l.created_at ?? new Date()).toISOString(),
+      reunion: scheduled.has(l.id),
+      estado: l.estado ?? null,
+    })
+  }
+  return out
+}
+
+/** Meses (YYYY-MM) que toca un rango. */
+function monthsOf(since: string, until: string): string[] {
+  const out: string[] = []
+  let [y, m] = since.split('-').map(Number)
+  const [yu, mu] = until.split('-').map(Number)
+  while ((y < yu || (y === yu && m <= mu)) && out.length < 36) {
+    out.push(`${y}-${String(m).padStart(2, '0')}`)
+    m += 1
+    if (m > 12) {
+      m = 1
+      y += 1
+    }
+  }
+  return out
+}
+
+/** Redes sociales entre dos fechas (YYYY-MM-DD, ambas incluidas). Compara con el mismo número de días anteriores. */
+export async function getSocialRange(range: { since: string; until: string }, red: Network | null): Promise<SocialData> {
+  const [ys, ms, ds] = range.since.split('-').map(Number)
+  const [yu, mu, du] = range.until.split('-').map(Number)
+  const start = new Date(ys, ms - 1, ds)
+  const end = new Date(yu, mu - 1, du + 1) // exclusivo: hasta el final de «until»
+  const prevStart = new Date(start.getTime() - (end.getTime() - start.getTime()))
   const pool = getPool()
   const has = (await pool.query<{ ok: boolean }>(`SELECT to_regclass('public.social_posts') IS NOT NULL AS ok`)).rows[0]?.ok
   const q = (sql: string, args: unknown[]) => (has ? pool.query(sql, args).then((r) => r.rows as Row[]) : Promise.resolve([] as Row[]))
-  const [posts, prev, accounts, sync, plan, analytics] = await Promise.all([
+  const endDay = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`
+  const [posts, prev, accounts, sync, plans, leadItems] = await Promise.all([
     q(`SELECT * FROM social_posts WHERE published_at >= $1 AND published_at < $2`, [start, end]),
-    q(`SELECT network, SUM(vistas)::int AS v FROM social_posts WHERE published_at >= $1 AND published_at < $2 GROUP BY network`, [prevStart, start]),
-    q(`SELECT to_char(fecha,'YYYY-MM-DD') AS fecha, network, account, seguidores, seguidores_nuevos, alcance, visitas_perfil FROM social_accounts_daily WHERE fecha >= $1::date AND fecha < $2::date`, [start, end]),
+    q(`SELECT network, SUM(vistas)::int AS v FROM social_posts WHERE published_at >= $1 AND published_at < $2 AND formato <> 'historia' GROUP BY network`, [prevStart, start]),
+    q(
+      `SELECT to_char(fecha,'YYYY-MM-DD') AS fecha, network, account, seguidores, seguidores_nuevos, alcance, visitas_perfil FROM social_accounts_daily WHERE fecha >= $1::date AND fecha < $2::date`,
+      [range.since, endDay]
+    ),
     q(`SELECT MAX(last_sync) AS last_sync FROM social_sync`, []),
-    getPlanMonth(period).catch(() => null),
-    getLeadsAnalytics(period).catch(() => null),
+    Promise.all(monthsOf(range.since, range.until).map((p) => getPlanMonth(p).catch(() => null))),
+    organicLeads(start, end).catch(() => [] as SocialLeadItem[]),
   ])
-  const leads: Partial<Record<Network, { leads: number; reuniones: number }>> = {}
-  for (const r of analytics?.by_channel ?? [])
-    if ((NETWORKS.map((n) => n.id) as string[]).includes(r.channel)) leads[r.channel as Network] = { leads: r.leads, reuniones: r.scheduled }
+  const planItems = plans.flatMap((p) => p?.items ?? []).filter((i) => i.fecha >= range.since && i.fecha <= range.until)
   return buildSocialData({
-    period,
+    period: range.until.slice(0, 7),
+    since: range.since,
+    until: range.until,
     red,
     last_sync: sync[0]?.last_sync ? new Date(sync[0].last_sync as string).toISOString() : null,
     posts: posts.map(toPost),
     prevVistas: Object.fromEntries(prev.map((r) => [r.network as string, Number(r.v) || 0])),
-    accounts: accounts as unknown as AccountDay[],
-    planItems: plan?.items ?? [],
-    leads,
+    accounts: accounts.map((a) => ({
+      fecha: String(a.fecha),
+      network: a.network as Network,
+      account: String(a.account),
+      seguidores: num(a.seguidores),
+      seguidores_nuevos: num(a.seguidores_nuevos),
+      alcance: num(a.alcance),
+      visitas_perfil: num(a.visitas_perfil),
+    })),
+    planItems,
+    leads: {},
+    leadItems,
   })
 }

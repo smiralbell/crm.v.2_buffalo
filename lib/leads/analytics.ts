@@ -65,7 +65,7 @@ function dayLabel(iso: string): string {
  * Leads «en reuniones» = tarjetas en columna REUNIÓN del pipeline global
  * (misma fuente que el embudo general). No usa leads.estado (puede quedar desfasado).
  */
-async function loadScheduledLeadIds(): Promise<Set<number>> {
+export async function loadScheduledLeadIds(): Promise<Set<number>> {
   const ids = new Set<number>()
   const globalId = await getGlobalPipelineId()
   if (!globalId) return ids

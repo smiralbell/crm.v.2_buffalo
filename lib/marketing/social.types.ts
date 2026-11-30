@@ -73,18 +73,56 @@ export type PlanRow = {
   situacion: 'publicado' | 'programado' | 'atrasado' | 'pendiente'
   post: Pick<SocialPost, 'url' | 'vistas' | 'me_gusta' | 'comentarios' | 'guardados' | 'source'> | null
 }
+/** Lead que ha entrado por un canal orgánico (red social, web o asistente de IA) en las fechas elegidas. */
+export type SocialLeadItem = {
+  id: number
+  name: string
+  empresa: string | null
+  channel: string
+  channel_label: string
+  created_at: string
+  reunion: boolean
+  estado: string | null
+}
+
+export type SocialPostRow = SocialPost & { pilar: string | null; titulo_plan: string | null }
+
 export type SocialData = {
   period: string
+  /** Fechas que cubre (YYYY-MM-DD, ambas incluidas) */
+  range: { since: string; until: string }
   red: Network | null
   demo: boolean
   connected: Record<Network, boolean>
   last_sync: string | null
-  kpis: { leads: number; reuniones: number; publicadas: number; planificadas: number; plan_publicadas: number; vistas: number; vistas_prev: number; seguidores_nuevos: number | null }
+  kpis: {
+    leads: number
+    reuniones: number
+    publicadas: number
+    planificadas: number
+    plan_publicadas: number
+    vistas: number
+    vistas_prev: number
+    seguidores_nuevos: number | null
+    seguidores: number | null
+    alcance: number | null
+    interacciones: number
+    /** interacciones ÷ alcance (o ÷ vistas si no hay alcance), en % */
+    engagement_pct: number | null
+    guardados: number | null
+    compartidos: number
+  }
   redes: NetworkRow[]
-  top: (SocialPost & { pilar: string | null; titulo_plan: string | null })[]
+  top: SocialPostRow[]
+  /** Todas las piezas de las fechas (sin historias), de la más reciente a la más antigua */
+  posts: SocialPostRow[]
+  accounts: AccountDay[]
+  lead_items: SocialLeadItem[]
   por_pilar: InsightRow[]
   por_formato: InsightRow[]
   por_duracion: (InsightRow & { retencion_pct: number | null })[]
+  por_dia: InsightRow[]
+  por_hora: InsightRow[]
   plan: PlanRow[]
   alerts: { tone: 'good' | 'warn' | 'bad' | 'neutral'; text: string }[]
 }
@@ -145,8 +183,29 @@ function insight<T extends string>(posts: SocialPost[], keyOf: (p: SocialPost) =
 }
 export const durationBucket = (s: number | null) => (s == null ? null : s <= 20 ? '≤ 20 s' : s <= 35 ? '21-35 s' : s <= 60 ? '36-60 s' : '> 60 s')
 
+const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
+/** Día de la semana y hora de publicación en hora de Madrid. */
+export function madridParts(iso: string): { weekday: number; hour: number } {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', hour: '2-digit', hour12: false }).formatToParts(new Date(iso))
+  const wd = parts.find((p) => p.type === 'weekday')?.value ?? 'Sun'
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) % 24
+  return { weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(wd), hour }
+}
+export const hourBucket = (h: number) => (h < 10 ? 'Mañana temprano (antes de 10 h)' : h < 14 ? 'Mañana (10–14 h)' : h < 18 ? 'Tarde (14–18 h)' : h < 21 ? 'Tarde-noche (18–21 h)' : 'Noche (21 h o más)')
+
+/** Monthly → rango del mes (para llamadas antiguas con solo period). */
+function monthRange(period: string): { since: string; until: string } {
+  const [y, m] = period.split('-').map(Number)
+  const last = new Date(y, m, 0).getDate()
+  return { since: `${period}-01`, until: `${period}-${String(last).padStart(2, '0')}` }
+}
+
+const ORGANIC_LEAD_CHANNELS = ['web', 'ai_search', 'instagram', 'youtube', 'tiktok', 'linkedin']
+
 export function buildSocialData(input: {
   period: string
+  since?: string
+  until?: string
   red: Network | null
   demo?: boolean
   last_sync: string | null
@@ -155,10 +214,18 @@ export function buildSocialData(input: {
   accounts: AccountDay[]
   planItems: PlanItem[]
   leads: Partial<Record<Network, { leads: number; reuniones: number }>>
+  /** Si llega, manda sobre `leads` (cuenta por red y lista para la pantalla) */
+  leadItems?: SocialLeadItem[]
   today?: string
 }): SocialData {
   const today = input.today ?? new Date().toISOString().slice(0, 10)
+  const range = input.since && input.until ? { since: input.since, until: input.until } : monthRange(input.period)
   const nets = (NETWORKS.map((n) => n.id) as Network[]).filter((n) => !input.red || n === input.red)
+  const leadItems = (input.leadItems ?? []).filter((l) => (input.red ? l.channel === input.red : ORGANIC_LEAD_CHANNELS.includes(l.channel)))
+  const leadsOf = (n: Network) =>
+    input.leadItems
+      ? { leads: leadItems.filter((l) => l.channel === n).length, reuniones: leadItems.filter((l) => l.channel === n && l.reunion).length }
+      : input.leads[n]
   const posts = input.posts.filter((p) => nets.includes(p.network))
   const plan = input.planItems.filter((i) => nets.includes(i.canal as Network))
   const matched = matchPlan(plan, posts)
@@ -191,8 +258,8 @@ export function buildSocialData(input: {
       retencion_pct: avg(ps.filter((p) => p.formato !== 'carrusel' && p.formato !== 'post').map(retention)),
       seguidores_nuevos: nuevos,
       seguidores: lastAcc(n)?.seguidores ?? null,
-      leads: input.leads[n]?.leads ?? 0,
-      reuniones: input.leads[n]?.reuniones ?? 0,
+      leads: leadsOf(n)?.leads ?? 0,
+      reuniones: leadsOf(n)?.reuniones ?? 0,
     }
   })
   const vistas = redes.reduce((s, x) => s + x.vistas, 0)
@@ -232,32 +299,58 @@ export function buildSocialData(input: {
     if (r.retencion_pct != null && r.retencion_pct < 30 && r.piezas >= 3) alerts.push({ tone: 'bad', text: `${r.label}: la gente ve de media solo el ${r.retencion_pct} % de cada vídeo. Revisa los primeros segundos` })
   }
 
+  const withPlan = (p: SocialPost): SocialPostRow => {
+    const it = planOf.get(`${p.network}:${p.external_id}`)
+    return { ...p, pilar: it?.pilar ? labelOf(PLAN_PILLARS, it.pilar) : null, titulo_plan: it?.titulo ?? null }
+  }
+  const feed = posts.filter((p) => p.formato !== 'historia')
+  const interTotal = feed.reduce((s, p) => s + interactions(p), 0)
+  const alcanceKnown = feed.filter((p) => p.alcance != null)
+  const alcance = alcanceKnown.length ? alcanceKnown.reduce((s, p) => s + (p.alcance ?? 0), 0) : null
+  const interOfReach = alcanceKnown.reduce((s, p) => s + interactions(p), 0)
+  const feedViews = feed.reduce((s, p) => s + p.vistas, 0)
+  const engagement_pct = alcance && alcance > 0 ? r1((interOfReach / alcance) * 100) : feedViews > 0 ? r1((interTotal / feedViews) * 100) : null
+  const guardKnown = feed.filter((p) => p.guardados != null)
+  const accs = input.accounts.filter((a) => nets.includes(a.network))
+  const seguidores = nets.some((n) => lastAcc(n)?.seguidores != null) ? nets.reduce((s, n) => s + (lastAcc(n)?.seguidores ?? 0), 0) : null
+
   return {
     period: input.period,
+    range,
     red: input.red,
     demo: !!input.demo,
     connected,
     last_sync: input.last_sync,
     kpis: {
-      leads: redes.reduce((s, x) => s + x.leads, 0),
-      reuniones: redes.reduce((s, x) => s + x.reuniones, 0),
-      publicadas: posts.filter((p) => p.formato !== 'historia').length,
+      leads: input.leadItems ? leadItems.length : redes.reduce((s, x) => s + x.leads, 0),
+      reuniones: input.leadItems ? leadItems.filter((l) => l.reunion).length : redes.reduce((s, x) => s + x.reuniones, 0),
+      publicadas: feed.length,
       planificadas: plan.length,
       plan_publicadas: planRows.filter((p) => p.situacion === 'publicado').length,
       vistas,
       vistas_prev: nets.reduce((s, n) => s + (input.prevVistas[n] ?? 0), 0),
       seguidores_nuevos: nuevosAll,
+      seguidores,
+      alcance,
+      interacciones: interTotal,
+      engagement_pct,
+      guardados: guardKnown.length ? guardKnown.reduce((s, p) => s + (p.guardados ?? 0), 0) : null,
+      compartidos: feed.reduce((s, p) => s + p.compartidos, 0),
     },
     redes,
-    top: posts
-      .filter((p) => p.formato !== 'historia')
+    top: feed
       .slice()
       .sort((a, b) => b.vistas - a.vistas)
       .slice(0, 6)
-      .map((p) => {
-        const it = planOf.get(`${p.network}:${p.external_id}`)
-        return { ...p, pilar: it?.pilar ? labelOf(PLAN_PILLARS, it.pilar) : null, titulo_plan: it?.titulo ?? null }
-      }),
+      .map(withPlan),
+    posts: feed
+      .slice()
+      .sort((a, b) => b.published_at.localeCompare(a.published_at))
+      .map(withPlan),
+    accounts: accs.slice().sort((a, b) => a.fecha.localeCompare(b.fecha)),
+    lead_items: leadItems.slice().sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    por_dia: insight(feed, (p) => String(madridParts(p.published_at).weekday), (k) => WEEKDAYS[Number(k)]),
+    por_hora: insight(feed, (p) => hourBucket(madridParts(p.published_at).hour), (k) => k),
     por_pilar: insight(posts, pilarOf, (k) => labelOf(PLAN_PILLARS, k)),
     por_formato: insight(posts.filter((p) => p.formato !== 'historia'), (p) => p.formato, (k) => ({ reel: 'Reel', carrusel: 'Carrusel', post: 'Post', historia: 'Historia', short: 'Short', video: 'Vídeo' })[k] ?? k),
     por_duracion: insight(videos, (p) => durationBucket(p.duracion_s), (k) => k).map((row) => ({

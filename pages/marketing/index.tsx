@@ -20,6 +20,12 @@ import MarketingOverview from '@/components/marketing/MarketingOverview'
 import MarketingPlanCalendar from '@/components/marketing/MarketingPlanCalendar'
 import { AddLeadButton, AttributionInbox } from '@/components/marketing/LeadAttribution'
 import SocialMedia from '@/components/marketing/SocialMedia'
+import InstagramConnect from '@/components/marketing/InstagramConnect'
+import MarkdownContextButton from '@/components/marketing/MarkdownContextButton'
+import TutorialButton from '@/components/marketing/TutorialButton'
+import { SOCIAL_TUTORIAL } from '@/components/marketing/socialTutorial'
+import { buildSocialContextMarkdown } from '@/lib/marketing/social-context'
+import type { SocialData } from '@/lib/marketing/social.types'
 import EmailOutreach from '@/components/marketing/EmailOutreach'
 import SalesFunnel from '@/components/marketing/SalesFunnel'
 import FollowUps from '@/components/marketing/FollowUps'
@@ -89,7 +95,7 @@ const GROUPS: { id: GroupId; label: string; sections: { id: SectionId; label: st
     label: 'Orgánico',
     sections: [
       { id: 'redes', label: 'Total' },
-      { id: 'web', label: 'Web · SEO · GEO' },
+      { id: 'web', label: 'Web' },
       { id: 'instagram', label: 'Instagram' },
       { id: 'youtube', label: 'YouTube Shorts' },
       { id: 'tiktok', label: 'TikTok' },
@@ -210,6 +216,8 @@ export default function MarketingPage() {
     setPaidPreset(rangeFromUrl.preset)
     setPaidRange((cur) => (cur.since === rangeFromUrl.range.since && cur.until === rangeFromUrl.range.until ? cur : rangeFromUrl.range))
   }, [rangeFromUrl])
+  // Datos de la pantalla de redes que se está viendo (para sacar el contexto en Markdown)
+  const [socialData, setSocialData] = useState<SocialData | null>(null)
   const [metaSync, setMetaSync] = useState(0)
   const [metaSyncing, setMetaSyncing] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
@@ -262,7 +270,7 @@ export default function MarketingPage() {
       query.cc = c
       query.ccUser = ccFilter === 'team' ? 'team' : String(ccFilter)
     }
-    if (s === 'meta' || s === 'google') Object.assign(query, rangeQuery(paidPreset, paidRange))
+    if (s === 'meta' || s === 'google' || s === 'redes' || isNetworkSection(s)) Object.assign(query, rangeQuery(paidPreset, paidRange))
     router.push({ pathname: '/marketing', query }, undefined, { shallow: true })
   }
 
@@ -297,9 +305,114 @@ export default function MarketingPage() {
   }
 
   const isPaid = group === 'paid'
-  const showPeriodSelect = !isPaid && section !== 'blog' && section !== 'coldcalling' && section !== 'seguimiento' && section !== 'revision'
+  const isSocial = section === 'redes' || isNetworkSection(section)
+  // Paid y las redes van por rango de fechas (7 días, 30 días… o personalizado); el resto, por mes
+  const usesRange = isPaid || isSocial
+  const showPeriodSelect = !usesRange && section !== 'blog' && section !== 'coldcalling' && section !== 'seguimiento' && section !== 'revision'
   // Costes es mensual: en Paid se usa el mes en el que acaba el rango
   const costsPeriod = isPaid ? periodOfRange(paidRange) : period
+
+  const sectionPills = (
+    <>
+      {groupDef.sections.length > 1 &&
+        groupDef.sections.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => go(s.id)}
+            className={cn(
+              'rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
+              section === s.id ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            )}
+          >
+            {s.label}
+          </button>
+        ))}
+      {section === 'coldcalling' && (
+        <div className="ml-1 inline-flex rounded-full border border-gray-200 bg-white p-0.5">
+          {COLD_CALLING_SECTIONS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => go('coldcalling', c.id)}
+              className={cn('rounded-full px-3 py-1 text-xs font-medium', ccSection === c.id ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:text-gray-800')}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+
+  const controls = (
+    <div className="flex shrink-0 flex-wrap items-center gap-2 md:justify-end">
+      {section === 'coldcalling' && ccSection === 'dashboard' && (
+        <ChannelCostsEditor period={period} periodLabel={periodLabel(period)} filterChannel="cold_calling" triggerLabel="Costes" dialogTitle="Costes Cold calling" />
+      )}
+      {section === 'coldcalling' && ccSection !== 'equipo' && (
+        <ColdCallScopeToolbar filter={ccFilter} onFilterChange={setColdCallFilter} onRefresh={refresh} loading={coldCallLoading} />
+      )}
+      {showPeriodSelect && (
+        <div className="relative">
+          <select
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+            className="h-9 cursor-pointer appearance-none rounded-xl border border-gray-200 bg-white px-3 pr-8 text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-200"
+          >
+            {periods.map((p) => (
+              <option key={p} value={p}>
+                {periodLabel(p)}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-2 top-2.5 h-4 w-4 text-gray-400" />
+        </div>
+      )}
+      {usesRange && <DateRangeFilter preset={paidPreset} range={paidRange} onChange={setPaidDates} />}
+      {(section === 'meta' || section === 'google' || section === 'email') && (
+        <ChannelCostsEditor
+          period={costsPeriod}
+          periodLabel={periodLabel(costsPeriod)}
+          filterChannel={section === 'meta' ? 'meta' : section === 'google' ? 'google' : 'email'}
+          triggerLabel="Costes"
+          dialogTitle={section === 'meta' ? 'Costes Meta Ads' : section === 'google' ? 'Costes Google Ads' : 'Costes Email outreach'}
+        />
+      )}
+      {(section === 'redes' || section === 'instagram') && <InstagramConnect compact onSynced={() => setReloadKey((n) => n + 1)} />}
+      {isSocial && (
+        <>
+          <MarkdownContextButton
+            disabled={!socialData}
+            filename={`redes-${section === 'redes' ? 'total' : section}_${paidRange.since}_${paidRange.until}.md`}
+            title="Contexto de redes sociales en Markdown"
+            build={() => (socialData ? buildSocialContextMarkdown(socialData) : '')}
+          />
+          <TutorialButton title="Cómo funciona Orgánico" intro="Seis pasos para entender las redes en el CRM." steps={SOCIAL_TUTORIAL} />
+        </>
+      )}
+      {!isPaid && !isSocial && section !== 'blog' && section !== 'plan' && section !== 'coldcalling' && (
+        <AddLeadButton
+          onAdded={() => {
+            setReloadKey((n) => n + 1)
+            setAddKey((n) => n + 1)
+          }}
+        />
+      )}
+      {(section !== 'coldcalling' || ccSection === 'equipo') && section !== 'blog' && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 rounded-xl"
+          onClick={refresh}
+          disabled={loading || coldCallLoading || metaSyncing}
+          title={section === 'meta' ? 'Traer de Meta los datos de estas fechas' : 'Actualizar'}
+        >
+          <RefreshCw className={cn('h-4 w-4', (loading || coldCallLoading || metaSyncing) && 'animate-spin')} />
+        </Button>
+      )}
+    </div>
+  )
 
   return (
     <Layout>
@@ -325,116 +438,31 @@ export default function MarketingPage() {
           </div>
         )}
 
-        {/* Nivel 2: cabecera del grupo (con volver) + secciones + controles */}
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {!isHub && (
-              <>
+        {/* Nivel 2: cabecera. En la portada: secciones + controles. En cada grupo: volver + título + controles, y debajo sus secciones */}
+        {isHub ? (
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">{sectionPills}</div>
+            {controls}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => go('panel')}
                   aria-label="Volver a Marketing"
-                  className="mr-1 inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
-                <h2 className="mr-2 text-lg font-semibold text-gray-900">{groupDef.label}</h2>
-              </>
-            )}
-            {groupDef.sections.length > 1 &&
-              groupDef.sections.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => go(s.id)}
-                  className={cn(
-                    'rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
-                    section === s.id ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                  )}
-                >
-                  {s.label}
-                </button>
-              ))}
-            {section === 'coldcalling' && (
-              <div className="ml-1 inline-flex rounded-full border border-gray-200 bg-white p-0.5">
-                {COLD_CALLING_SECTIONS.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => go('coldcalling', c.id)}
-                    className={cn(
-                      'rounded-full px-3 py-1 text-xs font-medium',
-                      ccSection === c.id ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:text-gray-800'
-                    )}
-                  >
-                    {c.label}
-                  </button>
-                ))}
+                <h2 className="text-lg font-semibold text-gray-900">{groupDef.label}</h2>
               </div>
-            )}
+              {controls}
+            </div>
+            {(groupDef.sections.length > 1 || section === 'coldcalling') && <div className="flex flex-wrap items-center gap-1.5">{sectionPills}</div>}
           </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            {section === 'coldcalling' && ccSection === 'dashboard' && (
-              <ChannelCostsEditor
-                period={period}
-                periodLabel={periodLabel(period)}
-                filterChannel="cold_calling"
-                triggerLabel="Costes"
-                dialogTitle="Costes Cold calling"
-              />
-            )}
-            {section === 'coldcalling' && ccSection !== 'equipo' && (
-              <ColdCallScopeToolbar filter={ccFilter} onFilterChange={setColdCallFilter} onRefresh={refresh} loading={coldCallLoading} />
-            )}
-            {showPeriodSelect && (
-              <div className="relative">
-                <select
-                  value={period}
-                  onChange={(e) => setPeriod(e.target.value)}
-                  className="cursor-pointer appearance-none rounded-xl border border-gray-200 bg-white px-3 py-2 pr-8 text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-200"
-                >
-                  {periods.map((p) => (
-                    <option key={p} value={p}>
-                      {periodLabel(p)}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2 top-2.5 h-4 w-4 text-gray-400" />
-              </div>
-            )}
-            {isPaid && <DateRangeFilter preset={paidPreset} range={paidRange} onChange={setPaidDates} />}
-            {(section === 'meta' || section === 'google' || section === 'email') && (
-              <ChannelCostsEditor
-                period={costsPeriod}
-                periodLabel={periodLabel(costsPeriod)}
-                filterChannel={section === 'meta' ? 'meta' : section === 'google' ? 'google' : 'email'}
-                triggerLabel="Costes"
-                dialogTitle={section === 'meta' ? 'Costes Meta Ads' : section === 'google' ? 'Costes Google Ads' : 'Costes Email outreach'}
-              />
-            )}
-            {!isPaid && section !== 'blog' && section !== 'plan' && section !== 'coldcalling' && (
-              <AddLeadButton
-                onAdded={() => {
-                  setReloadKey((n) => n + 1)
-                  setAddKey((n) => n + 1)
-                }}
-              />
-            )}
-            {(section !== 'coldcalling' || ccSection === 'equipo') && section !== 'blog' && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 rounded-xl"
-                onClick={refresh}
-                disabled={loading || coldCallLoading || metaSyncing}
-                title={section === 'meta' ? 'Traer de Meta los datos de estas fechas' : 'Actualizar'}
-              >
-                <RefreshCw className={cn('h-4 w-4', (loading || coldCallLoading || metaSyncing) && 'animate-spin')} />
-              </Button>
-            )}
-          </div>
-        </div>
+        )}
 
         {/* ── Panel general ── */}
         {section === 'panel' && (
@@ -467,29 +495,14 @@ export default function MarketingPage() {
 
         {/* ── Orgánico ── */}
         {section === 'web' && <WebMarketingTab key={`web-${reloadKey}`} period={period} initialChatOpen={chatSectionOpen} />}
-        {section === 'redes' && (
-          <div className="space-y-8">
-            <SocialMedia key={`so-${reloadKey}`} period={period} network={null} />
-            <MarketingChannelSection
-              key={`redes-${reloadKey}`}
-              period={period}
-              title="Leads orgánicos"
-              description="Quién ha llegado por la web, Instagram, YouTube, TikTok, LinkedIn o recomendado por un asistente de IA. Pulsa la etiqueta para corregir el canal."
-              channels={['web', 'instagram', 'youtube', 'tiktok', 'linkedin', 'ai_search']}
-            />
-          </div>
-        )}
-        {isNetworkSection(section) && (
-          <div className="space-y-8">
-            <SocialMedia key={`so-${section}-${reloadKey}`} period={period} network={section} />
-            <MarketingChannelSection
-              key={`lead-${section}-${reloadKey}`}
-              period={period}
-              title={`Leads de ${groupDef.sections.find((s) => s.id === section)?.label ?? section}`}
-              description="Quién ha llegado por esta red este mes. Pulsa la etiqueta para corregir el canal."
-              channels={[section]}
-            />
-          </div>
+        {isSocial && (
+          <SocialMedia
+            key={`so-${section}`}
+            range={paidRange}
+            network={section === 'redes' ? null : (section as NetworkSection)}
+            reloadToken={reloadKey}
+            onData={setSocialData}
+          />
         )}
         {section === 'blog' && <BlogWorkspace />}
 

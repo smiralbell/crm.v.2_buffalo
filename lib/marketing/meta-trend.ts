@@ -3,14 +3,14 @@ import { daysInRange, type DateRange } from '@/lib/marketing/date-range'
 /** Métricas de la gráfica temporal de Meta Ads (tipo Search Console). */
 export type TrendMetric = 'spend' | 'impressions' | 'link_clicks' | 'landing_page_views' | 'leads_meta' | 'cpc' | 'cost_per_lead'
 
-export const TREND_METRICS: { id: TrendMetric; label: string; color: string; money?: boolean; tip: string }[] = [
+export const TREND_METRICS: { id: TrendMetric; label: string; color: string; money?: boolean; derived?: boolean; tip: string }[] = [
   { id: 'spend', label: 'Gasto', color: '#0f766e', money: true, tip: 'Dinero invertido en anuncios. Se suma día a día.' },
   { id: 'impressions', label: 'Impresiones', color: '#7c3aed', tip: 'Veces que se mostró un anuncio. Una persona puede generar varias.' },
   { id: 'link_clicks', label: 'Clics enlace', color: '#2563eb', tip: 'Clics en el enlace del anuncio. No todos llegan a la web.' },
   { id: 'landing_page_views', label: 'Visitas destino', color: '#0891b2', tip: 'Personas que llegaron de verdad a la página tras el clic.' },
   { id: 'leads_meta', label: 'Leads Meta', color: '#ea580c', tip: 'Formularios o conversiones que cuenta Meta. Puede no coincidir con el CRM.' },
-  { id: 'cpc', label: 'CPC', color: '#db2777', money: true, tip: 'Gasto ÷ clics en enlace.' },
-  { id: 'cost_per_lead', label: 'Coste / lead', color: '#65a30d', money: true, tip: 'Gasto ÷ leads de Meta.' },
+  { id: 'cpc', label: 'CPC', color: '#db2777', money: true, derived: true, tip: 'Gasto ÷ clics en enlace.' },
+  { id: 'cost_per_lead', label: 'Coste / lead', color: '#65a30d', money: true, derived: true, tip: 'Gasto ÷ leads de Meta.' },
 ]
 
 export type TrendDay = {

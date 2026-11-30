@@ -51,8 +51,37 @@ export default function InstagramConnect({ onSynced, compact }: { onSynced?: () 
         ? `Instagram conectado · ${when(status.last_run)}`
         : 'Instagram listo, sin sincronizar'
 
+  // Versión de cabecera: un solo botón del mismo alto que el resto (estado en el punto y en el texto, detalle al pasar el ratón)
+  if (compact) {
+    const short = !status.configured
+      ? 'Instagram sin conectar'
+      : syncing
+        ? 'Sincronizando…'
+        : failed
+          ? 'Instagram con error'
+          : status.last_run
+            ? `Instagram · ${when(status.last_run)}`
+            : 'Sincronizar Instagram'
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-9 gap-2 rounded-xl"
+        onClick={() => void sync()}
+        disabled={syncing || !status.configured}
+        title={`${error || status.message || text}${status.configured ? ' · Pulsa para traer los datos ahora' : ''}`}
+      >
+        <span
+          className={cn('h-2 w-2 rounded-full', tone === 'good' && 'bg-emerald-500', tone === 'bad' && 'bg-red-500', tone === 'off' && 'bg-gray-300')}
+        />
+        {short}
+        <RefreshCw className={cn('h-3.5 w-3.5 text-gray-400', syncing && 'animate-spin')} />
+      </Button>
+    )
+  }
+
   return (
-    <div className={cn('space-y-2', compact && 'space-y-0')}>
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <span
           className={cn(
