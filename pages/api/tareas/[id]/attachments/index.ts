@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuthAPI } from '@/lib/auth'
+import { canManageTeamTasks } from '@/lib/tareas/permissions'
 import { getPersonalTask } from '@/lib/tareas/store'
 import { addPersonalAttachment, readUploadedFiles } from '@/lib/tareas/attachments'
 import { isDriveAttachmentsConfigured, uploadAttachmentToDrive } from '@/lib/integrations/google/drive-attachments'
@@ -27,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const task = await getPersonalTask(id)
-    if (!task || (user.role !== 'admin' && task.owner_user_id !== user.id)) {
+    if (!task || (!canManageTeamTasks(user.role) && task.owner_user_id !== user.id)) {
       return res.status(404).json({ error: 'Tarea no encontrada' })
     }
     if (!isDriveAttachmentsConfigured()) {

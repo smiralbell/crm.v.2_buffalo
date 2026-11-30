@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkTask } from '@/lib/tareas/types'
-import { FUTURE_TOOLS, allowedToolNames, canDeleteTask, canReadTicket, canSeeTask, canSeeTicket, deleteFilterFor } from './access'
+import { FUTURE_TOOLS, TEAM_WIDE_TASK_TOOLS, allowedToolNames, canDeleteTask, canReadTicket, canSeeTask, canSeeTicket, deleteFilterFor } from './access'
 import { validateTeamPhone } from './identity'
 import { teamTools } from './tools'
 import { teamPrompt } from './agent'
@@ -181,15 +181,25 @@ describe('herramientas por rol', () => {
       'enviar_mensaje_socios',
       'delegar_subagentes',
     ]
+    // Las tareas de todo el equipo (tareas_*) son solo del project manager: ver el test siguiente
+    const teamWide = new Set<string>(TEAM_WIDE_TASK_TOOLS)
     for (const name of forbidden) {
       expect(dev, name).not.toContain(name)
-      expect(pm, name).not.toContain(name)
+      if (!teamWide.has(name)) expect(pm, name).not.toContain(name)
     }
   })
 
-  it('ninguna herramienta acepta un usuario por parámetro', () => {
+  it('solo el project manager gestiona las tareas de cualquier persona del equipo', () => {
+    for (const name of TEAM_WIDE_TASK_TOOLS) {
+      expect(pm, name).toContain(name)
+      expect(dev, name).not.toContain(name)
+    }
+  })
+
+  it('ninguna herramienta acepta un usuario por parámetro (salvo las tareas del equipo del PM)', () => {
+    const teamWide = new Set<string>(TEAM_WIDE_TASK_TOOLS)
     for (const role of ['developer', 'project_manager'] as const) {
-      for (const t of teamTools(role)) {
+      for (const t of teamTools(role).filter((x) => !teamWide.has(x.function.name))) {
         const props = Object.keys((t.function.parameters as { properties: Record<string, unknown> }).properties)
         for (const p of ['user_id', 'usuario', 'persona', 'owner', 'userId']) expect(props, t.function.name).not.toContain(p)
       }

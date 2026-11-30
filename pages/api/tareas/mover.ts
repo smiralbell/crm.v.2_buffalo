@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { requireAuthAPI } from '@/lib/auth'
+import { canManageTeamTasks } from '@/lib/tareas/permissions'
 import { getAccessibleProjectIds } from '@/lib/project-access'
 import { TaskMoveError, getPersonalTask, getProjectTask, moveTaskToProject } from '@/lib/tareas/store'
 
@@ -28,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const task = body.source === 'personal' ? await getPersonalTask(body.task_id) : await getProjectTask(body.task_id)
     if (!task) return res.status(404).json({ error: 'Tarea no encontrada' })
-    if (task.source === 'personal' && user.role !== 'admin' && task.owner_user_id !== user.id) {
+    if (task.source === 'personal' && !canManageTeamTasks(user.role) && task.owner_user_id !== user.id) {
       return res.status(404).json({ error: 'Tarea no encontrada' })
     }
     if (task.source === 'project' && !canUse(task.project_id)) {

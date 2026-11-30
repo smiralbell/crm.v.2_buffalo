@@ -9,7 +9,7 @@ import {
   updatePersonalTask,
 } from '@/lib/tareas/store'
 import { personalTaskUpdateSchema } from '@/lib/tareas/schemas'
-import { canDeletePersonalTask, canEditPersonalTask } from '@/lib/tareas/permissions'
+import { canDeletePersonalTask, canEditPersonalTask, canManageTeamTasks } from '@/lib/tareas/permissions'
 import { personalAttachmentDriveIds } from '@/lib/tareas/attachments'
 import { trashAttachmentInDrive } from '@/lib/integrations/google/drive-attachments'
 
@@ -37,8 +37,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       let current = task
       // Solo admin cambia de persona una tarea suelta
       if (newOwnerId !== undefined && newOwnerId !== task.owner_user_id) {
-        if (user.role !== 'admin') {
-          return res.status(403).json({ error: 'Solo un admin puede pasar la tarea a otra persona' })
+        if (!canManageTeamTasks(user.role)) {
+          return res.status(403).json({ error: 'Solo un admin o el project manager pueden pasar la tarea a otra persona' })
         }
         const owner = await findCrmUserById(newOwnerId)
         if (!owner || !owner.active) return res.status(400).json({ error: 'Usuario no válido' })

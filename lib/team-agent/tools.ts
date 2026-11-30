@@ -38,6 +38,7 @@ import {
 import type { WorkProject, WorkTask } from '@/lib/tareas/types'
 import { previewDelete, serializeRows } from '@/lib/telegram-agent/db-tools'
 import { runMcpTool } from '@/lib/telegram-agent/mcp-tools'
+import { TASK_TOOLS as TEAM_WIDE_TASK_SCHEMAS, TASK_TOOL_NAMES as TEAM_WIDE_TASK_NAMES, runTaskTool } from '@/lib/telegram-agent/task-tools'
 import { PERSONAL_INSTRUCTION_TOOLS, TEAM_REMINDER_TOOLS, runPersonalTool } from '@/lib/telegram-agent/personal-tools'
 import { audit, createPending, personalOwnerKey } from '@/lib/telegram-agent/store'
 import { UNDO_TOOLS, runUndoTool, runWithUndo } from '@/lib/telegram-agent/undo'
@@ -111,6 +112,8 @@ const TICKET_STATUSES = ['abierto', 'en_curso', 'resuelto', 'cerrado'] as const
 const LEAD_STATUSES = ['frio', 'caliente', 'reunion', 'propuesta', 'negociando', 'cerrado', 'activo', 'perdido'] as const
 
 const ALL_TOOLS: ToolSchema[] = [
+  // Tareas de todo el equipo (solo se encienden para el project manager, en access.ts)
+  ...(TEAM_WIDE_TASK_SCHEMAS as unknown as ToolSchema[]),
   tool('mis_tareas', 'Tus tareas: las sueltas y las de tus proyectos (lo mismo que ves en Tareas del CRM). Por defecto sin las hechas.', {
     proyecto: proyectoProp,
     tipo: { type: 'string', enum: ['todas', 'sueltas', 'proyecto'] },
@@ -441,6 +444,32 @@ async function runTeamTool(name: string, args: Record<string, unknown>, ctx: Age
   if (notification !== undefined) return notification
   // Solo deshace lo de su propia conversación, y solo si nadie lo ha tocado después
   if (name === 'deshacer') return runUndoTool(ctx.chatId, args)
+
+  // Project manager: tareas de cualquier persona del equipo. Borrar pide su confirmación.
+  if (TEAM_WIDE_TASK_NAMES.has(name)) {
+    if (me.role !== 'project_manager') return fail('Solo el project manager puede gestionar las tareas de otras personas.')
+    return runTaskTool(name, args, {
+      actorName: me.name,
+      requestDeletion: async (del) => {
+        const preview = await previewDelete(del)
+        if (!preview.ok) return preview
+        const pending = await createPending({
+          chatId: ctx.chatId,
+          requestedBy: ctx.userId,
+          kind: 'delete_rows',
+          payload: preview.payload as unknown as Record<string, unknown>,
+          summary: del.motivo || 'Borrar una tarea',
+          preview: { tabla: preview.payload.table, filas: preview.count, muestra: preview.sample },
+        })
+        ctx.pending.push(pending)
+        return {
+          ok: true,
+          estado: 'PENDIENTE_DOBLE_CONFIRMACION',
+          mensaje: 'No se ha borrado todavía: le llega un mensaje de confirmación y basta con que conteste ok. Díselo así.',
+        }
+      },
+    })
+  }
 
   switch (name) {
     // ——— Tareas ———

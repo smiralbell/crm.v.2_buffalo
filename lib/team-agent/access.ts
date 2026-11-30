@@ -116,6 +116,21 @@ const TASK_TOOLS = [
   'tarea_borrar',
 ] as const
 
+/**
+ * Solo el project manager: las tareas de TODO el equipo (las mismas herramientas que el
+ * agente de los socios): ver, poner, cambiar, mover y quitar tareas a cualquier persona.
+ */
+export const TEAM_WIDE_TASK_TOOLS = [
+  'tareas_personas',
+  'tareas_listar',
+  'tareas_ver',
+  'tareas_crear',
+  'tareas_editar',
+  'tareas_mover',
+  'tareas_subtareas',
+  'tareas_borrar',
+] as const
+
 /** Retención de SUS proyectos en producción: incidencias, vigilancia, sus tickets y el MCP del cliente. */
 const RETENCION_TOOLS = [
   'mis_proyectos',
@@ -152,7 +167,7 @@ const PERSONAL_TOOLS = [
 
 const ENABLED: Record<TeamRole, readonly string[]> = {
   developer: [...TASK_TOOLS, ...RETENCION_TOOLS, ...PERSONAL_TOOLS],
-  project_manager: [...TASK_TOOLS, ...RETENCION_TOOLS, ...PERSONAL_TOOLS],
+  project_manager: [...TASK_TOOLS, ...TEAM_WIDE_TASK_TOOLS, ...RETENCION_TOOLS, ...PERSONAL_TOOLS],
 }
 
 /**
@@ -181,6 +196,9 @@ export function allowedToolNames(role: TeamRole): Set<string> {
 /** Solo lectura: no se apuntan en el registro de acciones. */
 export const TEAM_READ_ONLY = new Set([
   'mis_tareas',
+  'tareas_personas',
+  'tareas_listar',
+  'tareas_ver',
   'tarea_ver',
   'mis_proyectos',
   'proyecto_ver',

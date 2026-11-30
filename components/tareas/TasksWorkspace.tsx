@@ -29,7 +29,7 @@ import {
   mergeVisibleTasks,
   type TaskFilterState,
 } from '@/lib/tareas/filters'
-import { canDeleteWorkTask, canEditWorkTask } from '@/lib/tareas/permissions'
+import { canDeleteWorkTask, canEditWorkTask, canManageTeamTasks } from '@/lib/tareas/permissions'
 import type { TareasResponse, WorkTask } from '@/lib/tareas/types'
 
 interface Props {
@@ -117,7 +117,7 @@ export default function TasksWorkspace({ scopeUserId, storageKey }: Props) {
   useEffect(() => {
     if (!data || !restored.current || scopeUserId) return
     const me = data.me
-    if (me.role !== 'admin' || !(me.id > 0)) return
+    if (!canManageTeamTasks(me.role) || !(me.id > 0)) return
     if (savedOwner.current === me.id) return
     savedOwner.current = me.id
     setSelectedPeople([userKey(me.id)])
@@ -268,7 +268,8 @@ export default function TasksWorkspace({ scopeUserId, storageKey }: Props) {
   const scope = data?.scope_user ?? null
   const viewingSelf = !!scope && !!me && scope.id === me.id
   /** Panel de super admin: las tareas de todo el equipo */
-  const adminOverview = me?.role === 'admin' && !scope
+  // Admin y project manager ven y gestionan las tareas de todo el equipo
+  const adminOverview = canManageTeamTasks(me?.role) && !scope
 
   const people = useMemo(() => data?.people ?? [], [data])
   const nameIndex = useMemo(() => buildNameIndex(people), [people])

@@ -31,6 +31,12 @@ const ROLE_LABEL: Record<TeamMember['role'], string> = {
   project_manager: 'project manager',
 }
 
+/** Solo el project manager gestiona las tareas de todo el equipo. */
+function pmTasksLine(m: TeamScope['member']): string {
+  if (m.role !== 'project_manager') return ''
+  return '- Como project manager, además, gestiona las tareas de TODO el equipo: con tareas_personas, tareas_listar, tareas_ver, tareas_crear, tareas_editar, tareas_mover, tareas_subtareas y tareas_borrar puede ver, poner, cambiar, mover y quitar tareas a cualquier persona (socios, developers, project managers y comerciales). Para sus propias tareas sigue valiendo mis_tareas. Borrar con tareas_borrar también pide su confirmación.\n'
+}
+
 export function teamPrompt(scope: TeamScope, personal: PersonalInstruction[] = [], scheduled = false): string {
   const m = scope.member
   const projects = scope.projects.length ? scope.projects.map((p) => `- ${p.name}`).join('\n') : '- (ninguno asignado)'
@@ -44,8 +50,8 @@ QUIÉN ES Y A QUÉ TIENE ACCESO
 - Tiene acceso a SUS cosas y a nada más:
   - Tareas: sus tareas sueltas y, de sus proyectos, las que tiene asignadas, con sus subtareas. Puede verlas, crearlas, cambiarlas, moverlas de columna y borrar las suyas.
   - Retención de sus proyectos en producción: las incidencias, los informes de vigilancia y el MCP del cliente (solo lectura). Los tickets de clientes de esos proyectos los puede LEER todos, también los de sus compañeros. Responder a un ticket o cambiarle el estado solo lo puede hacer con los que tiene asignados.
-- Nunca puede ver nada de proyectos que no son suyos ni de otras personas en sus tareas o su trabajo diario, ni leads, clientes, facturación, finanzas, precios, otros usuarios o la configuración del CRM. Si pide algo de eso, dile en una frase que desde aquí solo puede ver lo de sus proyectos y lo suyo. No lo intentes por otra vía.
-- Sus proyectos (para poner o buscar tareas en ellos):
+- ${m.role === 'project_manager' ? 'Fuera de las tareas del equipo (ver abajo), nunca' : 'Nunca'} puede ver nada de proyectos que no son suyos ni de otras personas en sus tareas o su trabajo diario, ni leads, clientes, facturación, finanzas, precios, otros usuarios o la configuración del CRM. Si pide algo de eso, dile en una frase que desde aquí solo puede ver lo de sus proyectos y lo suyo. No lo intentes por otra vía.
+${pmTasksLine(m)}- Sus proyectos (para poner o buscar tareas en ellos):
 ${projects}
 - Sus proyectos en Retención:
 ${retencion}

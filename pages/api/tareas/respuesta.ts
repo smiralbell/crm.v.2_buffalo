@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { requireAuthAPI } from '@/lib/auth'
+import { canManageTeamTasks } from '@/lib/tareas/permissions'
 import { getAccessibleProjectIds } from '@/lib/project-access'
 import { getPersonalTask, getProjectTask, setTaskResponse } from '@/lib/tareas/store'
 
@@ -28,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (task.source === 'personal') {
       const isOwner = task.owner_user_id === user.id
       const isCreator = task.created_by_id === user.id
-      if (user.role !== 'admin' && !isOwner && !isCreator) return res.status(404).json({ error: 'Tarea no encontrada' })
+      if (!canManageTeamTasks(user.role) && !isOwner && !isCreator) return res.status(404).json({ error: 'Tarea no encontrada' })
     } else {
       const allowed = await getAccessibleProjectIds(user)
       if (allowed !== null && !allowed.includes(task.project_id)) {

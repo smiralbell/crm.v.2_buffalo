@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { requireAuthAPI } from '@/lib/auth'
+import { canManageTeamTasks } from '@/lib/tareas/permissions'
 import { findCrmUserById, listCrmUsers } from '@/lib/crm-users'
 import { getAccessibleProjectIds, getUserProjects } from '@/lib/project-access'
 import {
@@ -24,7 +25,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } catch {
     return
   }
-  const isAdmin = user.role === 'admin'
+  // Admin y project manager: las tareas de todo el equipo
+  const isAdmin = canManageTeamTasks(user.role)
 
   try {
     if (req.method === 'GET') {
@@ -77,7 +79,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method === 'POST') {
       const data = personalTaskCreateSchema.parse(req.body)
-      // Solo admin pone tareas a otros; el resto se las pone a sí mismo.
+      // Admin y project manager ponen tareas a otros; el resto se las pone a sí mismo.
       const ownerId = isAdmin ? data.user_id : user.id
       if (!ownerId) return res.status(400).json({ error: 'Elige para quién es la tarea' })
       const owner = await findCrmUserById(ownerId)
