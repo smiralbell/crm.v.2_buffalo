@@ -20,7 +20,7 @@ import MarketingOverview from '@/components/marketing/MarketingOverview'
 import MarketingPlanCalendar from '@/components/marketing/MarketingPlanCalendar'
 import { AddLeadButton, AttributionInbox } from '@/components/marketing/LeadAttribution'
 import SocialMedia from '@/components/marketing/SocialMedia'
-import InstagramConnect from '@/components/marketing/InstagramConnect'
+import SyncConnect from '@/components/marketing/SyncConnect'
 import MarkdownContextButton from '@/components/marketing/MarkdownContextButton'
 import TutorialButton from '@/components/marketing/TutorialButton'
 import { SOCIAL_TUTORIAL } from '@/components/marketing/socialTutorial'
@@ -379,7 +379,8 @@ export default function MarketingPage() {
           dialogTitle={section === 'meta' ? 'Costes Meta Ads' : section === 'google' ? 'Costes Google Ads' : 'Costes Email outreach'}
         />
       )}
-      {(section === 'redes' || section === 'instagram') && <InstagramConnect compact onSynced={() => setReloadKey((n) => n + 1)} />}
+      {(section === 'redes' || section === 'instagram') && <SyncConnect source="instagram" compact onSynced={() => setReloadKey((n) => n + 1)} />}
+      {(section === 'redes' || section === 'youtube' || section === 'tiktok') && <SyncConnect source="zernio" compact onSynced={() => setReloadKey((n) => n + 1)} />}
       {isSocial && (
         <>
           <MarkdownContextButton

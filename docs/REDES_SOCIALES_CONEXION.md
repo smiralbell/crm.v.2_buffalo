@@ -25,7 +25,18 @@ El CRM pide las publicaciones y sus estadísticas a Meta él solo (`lib/marketin
 6. **Servidor** (EasyPanel → variables de entorno): `META_INSTAGRAM_TOKEN=<el token>`. Reiniciar. (`META_INSTAGRAM_ID` es opcional: el CRM busca solo la cuenta de Instagram de la página.)
 7. **Probar:** Marketing → Orgánico → Instagram → «Sincronizar Instagram». Si falta algo, el mensaje lo dice (token caducado, permisos que faltan o página sin Instagram vinculado).
 
-### Qué trae
+## YouTube Shorts y TikTok: Zernio, sin webhook
+
+El CRM pide los datos a la API de Zernio él solo (`lib/marketing/zernio.ts`) cada 3 horas (últimos 90 días) y con el botón «YouTube/TikTok» de la cabecera. También hay `/api/cron/zernio-sync` con `CRON_SECRET`. Zernio es gratis hasta 2 cuentas conectadas y la API y la analítica van incluidas.
+
+1. En zernio.com, conectar el canal de YouTube **buffaloia** y la cuenta de TikTok **buffaloia** (mejor como cuenta de empresa: da tiempo visto, compartidos y visitas al perfil).
+2. https://zernio.com/dashboard/api-keys → crear una clave (`sk_…`).
+3. Servidor: `ZERNIO_API_KEY=<la clave>` y reiniciar.
+4. Marketing → Orgánico → YouTube Shorts o TikTok → botón «YouTube/TikTok».
+
+Qué trae: cada vídeo (también los publicados fuera de Zernio) con vistas, me gusta, comentarios, compartidos, guardados, duración y tiempo medio visto, y los seguidores por día (`GET /v1/analytics`, `GET /v1/accounts/follower-stats`). En YouTube, los vídeos de más de 3 minutos cuentan como «vídeo» y el resto como «short».
+
+### Qué trae Instagram
 - Cada reel, post, carrusel e historia activa: vistas, alcance, me gusta, comentarios, compartidos, guardados, seguidores que trajo, visitas al perfil y, en reels, el tiempo medio visto.
 - Seguidores de hoy y ganados cada día (Instagram da como mucho los últimos 30 días; a partir de ahí se van guardando).
 - No da: duración del vídeo ni % que se salta los primeros segundos. La retención se calcula cuando hay duración.

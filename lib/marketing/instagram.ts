@@ -1,4 +1,4 @@
-import { getPool } from '@/lib/db'
+import { readSyncStatus, saveSyncStatus, type SyncStatus } from '@/lib/marketing/sync-status'
 import { getMetaPageConfig, metaGraphVersion } from '@/lib/integrations/meta/config'
 import { ensureSocialTables, ingestSocial, socialIngestInput } from '@/lib/marketing/social'
 import { IG_METRICS, IG_VIEW_FALLBACKS, igAccountRows, igKind, insightValues, mapIgMedia, type IgKind, type IgPostOut } from '@/lib/marketing/instagram.map'
@@ -202,40 +202,12 @@ async function listMedia(token: string, igId: string, since: Date): Promise<Obj[
 
 // ——— Estado de la última sincronización ———
 
-const SQL_STATUS = `CREATE TABLE IF NOT EXISTS social_sync_status (
-  source      TEXT PRIMARY KEY,
-  last_run    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  ok          BOOLEAN NOT NULL,
-  message     TEXT
-)`
+const saveStatus = (ok: boolean, message: string) => saveSyncStatus(SOURCE, ok, message)
 
-async function saveStatus(ok: boolean, message: string) {
-  const pool = getPool()
-  await pool.query(SQL_STATUS)
-  await pool.query(
-    `INSERT INTO social_sync_status (source, last_run, ok, message) VALUES ($1, NOW(), $2, $3)
-     ON CONFLICT (source) DO UPDATE SET last_run = NOW(), ok = EXCLUDED.ok, message = EXCLUDED.message`,
-    [SOURCE, ok, message.slice(0, 1000)]
-  )
-}
-
-export type InstagramStatus = { configured: boolean; last_run: string | null; ok: boolean | null; message: string | null }
+export type InstagramStatus = SyncStatus
 
 export async function getInstagramStatus(): Promise<InstagramStatus> {
-  let row: { last_run: Date; ok: boolean; message: string | null } | undefined
-  try {
-    const pool = getPool()
-    await pool.query(SQL_STATUS)
-    row = (await pool.query(`SELECT last_run, ok, message FROM social_sync_status WHERE source = $1`, [SOURCE])).rows[0]
-  } catch {
-    row = undefined
-  }
-  return {
-    configured: tokenCandidates().length > 0,
-    last_run: row ? new Date(row.last_run).toISOString() : null,
-    ok: row ? row.ok : null,
-    message: row?.message ?? null,
-  }
+  return readSyncStatus(SOURCE, tokenCandidates().length > 0)
 }
 
 // ——— Sincronización ———

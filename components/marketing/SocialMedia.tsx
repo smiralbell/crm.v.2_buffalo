@@ -12,7 +12,7 @@ import { rangeLabel, type DateRange } from '@/lib/marketing/date-range'
 import { SOCIAL_TREND_METRICS, buildSocialTrend } from '@/lib/marketing/social-trend'
 import { ErrorBox, Lbl, call, field, json, shortDay } from '@/components/marketing/shared'
 import { AttributionDialog, ChannelChip } from '@/components/marketing/LeadAttribution'
-import InstagramConnect from '@/components/marketing/InstagramConnect'
+import SyncConnect from '@/components/marketing/SyncConnect'
 import TrendChart from '@/components/marketing/TrendChart'
 
 const int = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString('es-ES'))
@@ -335,19 +335,19 @@ export default function SocialMedia({
         </div>
       )}
 
-      {red === 'instagram' && data && !data.connected.instagram && (
+      {red && red !== 'linkedin' && data && !data.connected[red] && (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-5 py-4 text-sm text-gray-600">
-          <p className="mb-2 font-medium text-gray-900">Instagram todavía no tiene datos</p>
-          <InstagramConnect onSynced={() => void load()} />
+          <p className="mb-2 font-medium text-gray-900">
+            {networkLabel(red)} todavía no tiene datos{red === 'instagram' ? '' : ' (llegan de Zernio)'}
+          </p>
+          <SyncConnect source={red === 'instagram' ? 'instagram' : 'zernio'} onSynced={() => void load()} />
         </div>
       )}
-      {red !== 'instagram' && data && (red ? red !== 'linkedin' && !data.connected[red] : !anyConnected) && (
+      {!red && data && !anyConnected && (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-5 py-4 text-sm text-gray-600">
-          <p className="font-medium text-gray-900">{red ? `${networkLabel(red)} todavía no manda datos` : 'Las redes todavía no mandan datos'}</p>
+          <p className="font-medium text-gray-900">Las redes todavía no mandan datos</p>
           <p className="mt-1">
-            {red === 'youtube' || red === 'tiktok'
-              ? `${networkLabel(red)} llegará desde Zernio cuando esté conectado. Los leads y el calendario ya salen del CRM.`
-              : 'Instagram llega de Meta y YouTube Shorts y TikTok desde Zernio. Los leads y el calendario ya salen del CRM, y los resultados de LinkedIn se apuntan a mano en cada pieza.'}
+            Instagram llega de Meta y YouTube Shorts y TikTok de Zernio. Los leads y el calendario ya salen del CRM, y los resultados de LinkedIn se apuntan a mano en cada pieza.
           </p>
         </div>
       )}
