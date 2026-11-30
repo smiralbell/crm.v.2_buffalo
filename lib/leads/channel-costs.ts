@@ -334,19 +334,8 @@ export async function getChannelCostsDetail(
     const lines = meta.kinds.map((kind) =>
       resolveLine(channel, kind, manual, bankTotals, bankItems, metrics)
     )
-    // Email default 500 on monthly if nothing else
-    if (
-      channel === 'email' &&
-      lines.every((l) => l.spend_eur <= 0) &&
-      !manual.has(lineKey('email', 'monthly')) &&
-      !manual.has(lineKey('email', 'setup'))
-    ) {
-      const monthly = lines.find((l) => l.cost_kind === 'monthly')
-      if (monthly) {
-        monthly.spend_eur = 500
-        monthly.source = 'default_email'
-      }
-    }
+    // Email: sin estimación por defecto. Antes se suponían 500 €/mes si no había coste apuntado;
+    // ahora cuenta solo lo real (manual, banco o métricas), igual que el resto de canales.
     const total_eur = Math.round(lines.reduce((s, l) => s + l.spend_eur, 0) * 100) / 100
     return {
       channel,
@@ -415,17 +404,8 @@ export async function resolveChannelSpend(input: {
 
   for (const leadCh of ['email', 'meta_ads', 'google_ads', 'cold_calling'] as SpendLeadChannel[]) {
     const parts = byLead.get(leadCh) || []
-    let spend = parts.reduce((s, p) => s + p.total_eur, 0)
-    let source = channelTotalSource(parts.flatMap((p) => p.lines))
-
-    if (
-      leadCh === 'email' &&
-      spend <= 0 &&
-      input.channelsWithLeads.has('email')
-    ) {
-      spend = 500
-      source = 'default_email'
-    }
+    const spend = parts.reduce((s, p) => s + p.total_eur, 0)
+    const source = channelTotalSource(parts.flatMap((p) => p.lines))
 
     out.set(leadCh, {
       spend: Math.round(spend * 100) / 100,

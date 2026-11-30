@@ -18,6 +18,8 @@ import MetaAdsConfigButton from '@/components/marketing/MetaAdsConfigButton'
 import MarketingOverview from '@/components/marketing/MarketingOverview'
 import MarketingPlanCalendar from '@/components/marketing/MarketingPlanCalendar'
 import { AddLeadButton, AttributionInbox } from '@/components/marketing/LeadAttribution'
+import SocialMedia from '@/components/marketing/SocialMedia'
+import EmailOutreach from '@/components/marketing/EmailOutreach'
 import SalesFunnel from '@/components/marketing/SalesFunnel'
 import FollowUps from '@/components/marketing/FollowUps'
 import WeeklyReview from '@/components/marketing/WeeklyReview'
@@ -408,14 +410,16 @@ export default function MarketingPage() {
         {/* ── Orgánico ── */}
         {section === 'web' && <WebMarketingTab key={`web-${reloadKey}`} period={period} initialChatOpen={chatSectionOpen} />}
         {section === 'redes' && (
-          <MarketingChannelSection
-            key={`redes-${reloadKey}`}
-            period={period}
-            title="Redes sociales"
-            description="Leads que llegan por Instagram, LinkedIn, YouTube, TikTok y recomendaciones de asistentes de IA, y lo planificado en Instagram, LinkedIn, YouTube Shorts y TikTok."
-            channels={['instagram', 'linkedin', 'youtube', 'tiktok', 'ai_search']}
-            planChannels={['instagram', 'linkedin', 'youtube', 'tiktok']}
-          />
+          <div className="space-y-8">
+            <SocialMedia key={`so-${reloadKey}`} period={period} />
+            <MarketingChannelSection
+              key={`redes-${reloadKey}`}
+              period={period}
+              title="Leads de redes"
+              description="Quién ha llegado por Instagram, LinkedIn, YouTube, TikTok o recomendado por un asistente de IA. Pulsa la etiqueta para corregir el canal."
+              channels={['instagram', 'linkedin', 'youtube', 'tiktok', 'ai_search']}
+            />
+          </div>
         )}
         {section === 'blog' && <BlogWorkspace />}
 
@@ -442,13 +446,16 @@ export default function MarketingPage() {
           />
         )}
         {section === 'email' && (
-          <MarketingChannelSection
-            key={`email-${reloadKey}`}
-            period={period}
-            title="Email outreach"
-            description="Leads que han llegado por las campañas de correo. El coste se edita en «Costes»."
-            channels={['email']}
-          />
+          <div className="space-y-8">
+            <EmailOutreach key={`eo-${reloadKey}`} period={period} />
+            <MarketingChannelSection
+              key={`email-${reloadKey}`}
+              period={period}
+              title="Leads del canal"
+              description="Quién ha llegado por email este mes. Pulsa la etiqueta para corregir el canal. Los costes (Evaboot, dominios, buzones) se apuntan en «Costes»."
+              channels={['email']}
+            />
+          </div>
         )}
 
         {/* ── Relaciones ── */}
