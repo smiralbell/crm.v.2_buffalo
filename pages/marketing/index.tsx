@@ -53,6 +53,10 @@ type SectionId =
   | 'google'
   | 'web'
   | 'redes'
+  | 'instagram'
+  | 'youtube'
+  | 'tiktok'
+  | 'linkedin'
   | 'blog'
   | 'coldcalling'
   | 'email'
@@ -84,8 +88,12 @@ const GROUPS: { id: GroupId; label: string; sections: { id: SectionId; label: st
     id: 'organic',
     label: 'Orgánico',
     sections: [
+      { id: 'redes', label: 'Total' },
       { id: 'web', label: 'Web · SEO · GEO' },
-      { id: 'redes', label: 'Redes sociales' },
+      { id: 'instagram', label: 'Instagram' },
+      { id: 'youtube', label: 'YouTube Shorts' },
+      { id: 'tiktok', label: 'TikTok' },
+      { id: 'linkedin', label: 'LinkedIn' },
       { id: 'blog', label: 'Blog' },
     ],
   },
@@ -101,7 +109,13 @@ const GROUPS: { id: GroupId; label: string; sections: { id: SectionId; label: st
   { id: 'plan', label: 'Planificación', sections: [{ id: 'plan', label: 'Calendario' }] },
 ]
 
-const ALL_SECTIONS: SectionId[] = ['panel', 'embudo', 'seguimiento', 'revision', 'meta', 'google', 'web', 'redes', 'blog', 'coldcalling', 'email', 'relaciones', 'plan']
+const ALL_SECTIONS: SectionId[] = [
+  'panel', 'embudo', 'seguimiento', 'revision', 'meta', 'google', 'web', 'redes', 'instagram', 'youtube', 'tiktok', 'linkedin', 'blog', 'coldcalling', 'email', 'relaciones', 'plan',
+]
+/** Secciones de Orgánico que son una red social concreta (página propia de esa red). */
+const NETWORK_SECTIONS = ['instagram', 'youtube', 'tiktok', 'linkedin'] as const
+type NetworkSection = (typeof NETWORK_SECTIONS)[number]
+const isNetworkSection = (s: SectionId): s is NetworkSection => (NETWORK_SECTIONS as readonly string[]).includes(s)
 
 const groupOf = (s: SectionId): GroupId =>
   GROUPS.find((g) => g.sections.some((x) => x.id === s))?.id ?? (s === 'google' ? 'paid' : 'panel')
@@ -455,13 +469,25 @@ export default function MarketingPage() {
         {section === 'web' && <WebMarketingTab key={`web-${reloadKey}`} period={period} initialChatOpen={chatSectionOpen} />}
         {section === 'redes' && (
           <div className="space-y-8">
-            <SocialMedia key={`so-${reloadKey}`} period={period} />
+            <SocialMedia key={`so-${reloadKey}`} period={period} network={null} />
             <MarketingChannelSection
               key={`redes-${reloadKey}`}
               period={period}
-              title="Leads de redes"
-              description="Quién ha llegado por Instagram, LinkedIn, YouTube, TikTok o recomendado por un asistente de IA. Pulsa la etiqueta para corregir el canal."
-              channels={['instagram', 'linkedin', 'youtube', 'tiktok', 'ai_search']}
+              title="Leads orgánicos"
+              description="Quién ha llegado por la web, Instagram, YouTube, TikTok, LinkedIn o recomendado por un asistente de IA. Pulsa la etiqueta para corregir el canal."
+              channels={['web', 'instagram', 'youtube', 'tiktok', 'linkedin', 'ai_search']}
+            />
+          </div>
+        )}
+        {isNetworkSection(section) && (
+          <div className="space-y-8">
+            <SocialMedia key={`so-${section}-${reloadKey}`} period={period} network={section} />
+            <MarketingChannelSection
+              key={`lead-${section}-${reloadKey}`}
+              period={period}
+              title={`Leads de ${groupDef.sections.find((s) => s.id === section)?.label ?? section}`}
+              description="Quién ha llegado por esta red este mes. Pulsa la etiqueta para corregir el canal."
+              channels={[section]}
             />
           </div>
         )}

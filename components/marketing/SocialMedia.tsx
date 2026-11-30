@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { cn } from '@/lib/utils'
 import { NETWORKS, networkLabel, type InsightRow, type Network, type PlanRow, type SocialData } from '@/lib/marketing/social.types'
 import { ErrorBox, Lbl, call, field, json, shortDay } from '@/components/marketing/shared'
+import MetricoolConnect from '@/components/marketing/MetricoolConnect'
 
 const int = (n: number | null) => (n == null ? '—' : n.toLocaleString('es-ES'))
 const pc = (n: number | null) => (n == null ? '—' : `${n.toLocaleString('es-ES')} %`)
@@ -56,10 +57,15 @@ function Insights({ title, rows, extra }: { title: string; rows: InsightRow[]; e
   )
 }
 
-/** Redes sociales: Instagram (Metricool), YouTube Shorts y TikTok (Zernio) y LinkedIn (a mano). */
-export default function SocialMedia({ period }: { period: string }) {
-  const [red, setRed] = useState<Network | null>(null)
-  const [demo, setDemo] = useState(false)
+/**
+ * Redes sociales: Instagram (Metricool), YouTube Shorts y TikTok (Zernio) y LinkedIn (a mano).
+ * Con `network` la pantalla queda fija en esa red (página propia); sin él es el total de todas.
+ */
+export default function SocialMedia({ period, network }: { period: string; network?: Network | null }) {
+  const fixed = network !== undefined
+  const [redState, setRed] = useState<Network | null>(null)
+  const red = fixed ? network ?? null : redState
+  const demo = false
   const [data, setData] = useState<SocialData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [manual, setManual] = useState<PlanRow | null>(null)
@@ -109,12 +115,13 @@ export default function SocialMedia({ period }: { period: string }) {
   const vd = k ? k.vistas - k.vistas_prev : 0
   const vpct = k && k.vistas_prev > 0 ? Math.round((vd / k.vistas_prev) * 100) : null
   const anyConnected = data ? Object.values(data.connected).some(Boolean) : false
+  const sourceText = red === 'linkedin' ? 'LinkedIn a mano' : red === 'youtube' || red === 'tiktok' ? 'Zernio' : 'Zernio y Metricool'
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {[null, ...NETWORKS.map((n) => n.id)].map((n) => (
+          {!fixed && [null, ...NETWORKS.map((n) => n.id)].map((n) => (
             <button
               key={n ?? 'todas'}
               type="button"
@@ -126,24 +133,30 @@ export default function SocialMedia({ period }: { period: string }) {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
-          <span className="inline-flex items-center gap-1">
-            <RefreshCw className="h-3.5 w-3.5" /> Zernio y Metricool · {demo ? 'ejemplo' : ago(data?.last_sync ?? null)}
-          </span>
-          {data?.demo && <Pill cls={TONE.warn}>Datos de ejemplo</Pill>}
-          <Button variant="outline" size="sm" className="rounded-xl" onClick={() => setDemo((d) => !d)}>
-            {demo ? 'Ver datos reales' : 'Ver ejemplo'}
-          </Button>
+          {(red === null || (red === 'instagram' && data?.connected.instagram)) && <MetricoolConnect compact onSynced={() => void load()} />}
+          {red !== 'instagram' && (
+            <span className="inline-flex items-center gap-1">
+              <RefreshCw className="h-3.5 w-3.5" /> {sourceText} · {ago(data?.last_sync ?? null)}
+            </span>
+          )}
         </div>
       </div>
 
       <ErrorBox text={error} />
       {!data && !error && <div className="h-72 animate-pulse rounded-2xl bg-gray-100" />}
-      {data && !data.demo && !anyConnected && (
+      {red === 'instagram' && data && !data.connected.instagram && (
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-5 py-4 text-sm text-gray-600">
+          <p className="mb-2 font-medium text-gray-900">Instagram todavía no tiene datos de Metricool</p>
+          <MetricoolConnect onSynced={() => void load()} />
+        </div>
+      )}
+      {red !== 'instagram' && data && (red ? red !== 'linkedin' && !data.connected[red] : !anyConnected) && (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-5 py-5 text-sm text-gray-600">
-          <p className="font-medium text-gray-900">Las redes todavía no mandan datos</p>
+          <p className="font-medium text-gray-900">{red ? `${networkLabel(red)} todavía no manda datos` : 'Las redes todavía no mandan datos'}</p>
           <p className="mt-1">
-            Instagram llega desde Metricool y YouTube Shorts y TikTok desde Zernio (lo conecta Santi). Los leads y el calendario ya salen del CRM, y los
-            resultados de LinkedIn se apuntan a mano en cada pieza. Mientras tanto puedes pulsar «Ver ejemplo».
+            {red === 'youtube' || red === 'tiktok'
+              ? `${networkLabel(red)} llegará desde Zernio cuando esté conectado. Los leads y el calendario ya salen del CRM.`
+              : 'Instagram llega desde Metricool y YouTube Shorts y TikTok desde Zernio. Los leads y el calendario ya salen del CRM, y los resultados de LinkedIn se apuntan a mano en cada pieza.'}
           </p>
         </div>
       )}

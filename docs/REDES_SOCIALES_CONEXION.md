@@ -12,6 +12,18 @@ La pantalla **Marketing → Orgánico → Redes sociales** ya está hecha. Ahora
 
 Cada red viene de **una sola** fuente: no mandar YouTube desde Metricool ni Instagram desde Zernio, o se contaría dos veces.
 
+## Instagram (Metricool): conexión directa, sin webhook
+
+Desde el 30-nov-2026 el CRM pide los datos a Metricool él solo (`lib/marketing/metricool.ts`). No hace falta montar nada que mande datos a `/api/webhooks/social` para Instagram.
+
+1. Plan de Metricool **Advanced o Custom** (Free y Starter no tienen API).
+2. En Metricool: **Ajustes de la cuenta → API** → copiar el token.
+3. Abrir la marca de Buffalo en Metricool y copiar `blogId` y `userId` de la URL (`…?blogId=1234567&userId=7654321`).
+4. En el servidor (EasyPanel → variables de entorno): `METRICOOL_USER_TOKEN`, `METRICOOL_USER_ID`, `METRICOOL_BLOG_ID` (y opcional `METRICOOL_IG_ACCOUNT=buffalo.ia`). Reiniciar.
+5. En **Marketing → Orgánico → Instagram** pulsar «Sincronizar Instagram». Después se actualiza solo cada 3 horas (últimos 45 días). También hay `/api/cron/metricool-sync` con `CRON_SECRET`.
+
+Qué trae: reels (`/v2/analytics/reels/instagram`), posts y carruseles (`/v2/analytics/posts/instagram`), historias (`/v2/analytics/stories/instagram`) y, si Metricool la da con la métrica `followers`, la serie diaria de seguidores (`/v2/analytics/timelines`). Si historias o seguidores fallan, el resto se guarda igual y el aviso sale junto al botón.
+
 ## 1. Configuración
 - Variable de entorno: `SOCIAL_INGEST_SECRET`, aleatoria y de **al menos 24 caracteres**. Sin ella la dirección responde `503`.
 - `POST https://crm.buffaloia.com/api/webhooks/social`
