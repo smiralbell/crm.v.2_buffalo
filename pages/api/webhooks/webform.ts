@@ -6,7 +6,7 @@ import {
 } from '@/lib/marketing/web-form-submissions'
 import { applyWebFormCors, originHost } from '@/lib/marketing/web-form-cors'
 import { checkRateLimit, getClientIP } from '@/lib/rate-limit'
-import { sendLeadFormAlert } from '@/lib/alerts/lead-fallback'
+import { sendUrgentLeadAlert } from '@/lib/alerts/lead-fallback'
 import { notify } from '@/lib/notifications/notify'
 import { opsLink } from '@/lib/ops-alerts'
 
@@ -98,10 +98,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           opsLink('/marketing'),
         ].filter(Boolean)
         // Canal de respaldo: el lead de formulario va SIEMPRE por correo, marcado como urgente
-        await sendLeadFormAlert(
-          lines,
-          `NUEVO LEAD WEB (urgente): ${who}`
-        )
+        await sendUrgentLeadAlert({
+          origen: `Web · ${submission.source || submission.site || 'formulario'}`,
+          quien: who,
+          lines: lines.slice(1),
+        })
         await notify({
           event: 'lead_nuevo',
           data: { origen: 'web' },

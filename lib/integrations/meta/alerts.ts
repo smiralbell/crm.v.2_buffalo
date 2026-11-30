@@ -1,3 +1,4 @@
+import { sendUrgentLeadAlert } from '@/lib/alerts/lead-fallback'
 import { notify } from '@/lib/notifications/notify'
 import { opsLink } from '@/lib/ops-alerts'
 import { formatMetaRef, type ParsedMetaLead } from '@/lib/integrations/meta/parse'
@@ -45,6 +46,12 @@ export function formatMetaLeadAlert(input: {
 /** Mismo canal Gmail + Telegram que incidencias y recordatorios. No tira el ingest si falla el aviso. */
 export async function alertMetaLead(input: { lead: ParsedMetaLead; leadId: number }): Promise<void> {
   const msg = formatMetaLeadAlert(input)
+  // Canal de respaldo: correo urgente, aunque falle el resto de avisos
+  void sendUrgentLeadAlert({
+    origen: 'Meta Ads',
+    quien: input.lead.nombre || input.lead.email || input.lead.telefono || 'nuevo lead',
+    lines: msg.text.split('\n').filter((l) => !/^(Ficha|Meta Ads):/.test(l)),
+  })
   try {
     await notify({ event: 'lead_nuevo', ...msg, url: `/leads/${input.leadId}`, data: { origen: 'meta' } })
   } catch (e) {

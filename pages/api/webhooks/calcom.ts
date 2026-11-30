@@ -8,6 +8,7 @@ import {
 } from '@/lib/marketing/cal-bookings-webhook'
 import { upsertCalBookingFromWebhook } from '@/lib/marketing/cal-bookings'
 import { syncCalBookingToWebPipeline } from '@/lib/pipelines/web'
+import { sendUrgentLeadAlert } from '@/lib/alerts/lead-fallback'
 
 export const config = {
   api: {
@@ -111,6 +112,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       status: booking.status,
       start: booking.start_time,
     })
+
+    // Canal de respaldo: una reserva nueva es un lead → correo urgente
+    if (booking.trigger_event === 'BOOKING_CREATED') {
+      void sendUrgentLeadAlert({
+        origen: 'Cal.com (reserva)',
+        quien: booking.attendee_name || booking.attendee_email || 'nueva reserva',
+        lines: [
+          booking.attendee_name ? `Nombre: ${booking.attendee_name}` : '',
+          booking.attendee_email ? `Email: ${booking.attendee_email}` : '',
+          booking.title ? `Reunión: ${booking.title}` : '',
+          booking.start_time ? `Inicio: ${booking.start_time}` : '',
+        ].filter(Boolean),
+      })
+    }
 
     void syncCalBookingToWebPipeline({
       uid: booking.uid,

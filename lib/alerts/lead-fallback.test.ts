@@ -21,9 +21,12 @@ import {
   DEFAULT_FALLBACK_EMAIL,
   sendAiDownAlert,
   sendChannelDownAlert,
-  sendLeadFormAlert,
+  sendUrgentLeadAlert,
   tickWhatsAppHealth,
 } from './lead-fallback'
+
+const sendLeadFormAlert = (lines: string[], quien: string) =>
+  sendUrgentLeadAlert({ origen: 'Web', quien, lines })
 
 describe('canal de respaldo por correo', () => {
   beforeEach(() => {

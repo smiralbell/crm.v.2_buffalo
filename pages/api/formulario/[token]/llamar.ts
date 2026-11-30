@@ -8,6 +8,7 @@ import {
   recordFailedOutboundCall,
 } from '@/lib/demos/launch-outbound-call'
 import { demoRowToListItem, getDemoByPublicToken } from '@/lib/demos/public-form-store'
+import { sendUrgentLeadAlert } from '@/lib/alerts/lead-fallback'
 
 const bodySchema = z.object({
   variables: z.record(z.string()),
@@ -34,6 +35,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { variables } = bodySchema.parse(req.body)
     const demo = demoRowToListItem(demoRow)
     const result = await launchOutboundCall(demo, variables, { publicForm: true })
+
+    // Canal de respaldo: alguien pide que le llamemos desde el formulario → correo urgente
+    void sendUrgentLeadAlert({
+      origen: 'Retell (llamada solicitada desde formulario)',
+      quien: result.numero_destino,
+      lines: [
+        `Teléfono: ${result.numero_destino}`,
+        ...Object.entries(variables).map(([k, v]) => `${k}: ${v}`),
+      ],
+    })
 
     return res.status(200).json({
       ok: true,

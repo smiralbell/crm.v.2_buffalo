@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
+import { sendUrgentLeadAlert } from '@/lib/alerts/lead-fallback'
 import { findActiveVoiceDemoByPhone, findPrincipalActiveVoiceDemo } from '@/lib/demos/store'
 import { normalizePhoneNumber } from '@/lib/demos/phone'
 
@@ -56,6 +57,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!demo) {
       return res.status(200).json({})
     }
+
+    // Canal de respaldo: llamada entrante a Retell → correo urgente
+    void sendUrgentLeadAlert({
+      origen: 'Retell (llamada entrante)',
+      quien: fromRaw,
+      lines: [`Teléfono: ${fromRaw}`, `Demo: ${demo.nombre_cliente}`],
+    })
 
     return res.status(200).json({
       call_inbound: {

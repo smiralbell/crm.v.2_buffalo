@@ -23,4 +23,4 @@ RUN --mount=type=cache,target=/app/.next/cache npm run build
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "node scripts/ensure-invoice-document-columns.mjs && npm start"]
+CMD ["sh", "-c", "node scripts/ensure-invoice-document-columns.mjs && (node scripts/leads-report-once.mjs || echo '[leads-report] omitido') && npm start"]

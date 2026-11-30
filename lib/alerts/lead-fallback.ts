@@ -74,12 +74,18 @@ function escHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-/** Lead que llega por formulario: siempre urgente. */
-export function sendLeadFormAlert(lines: string[], subject: string): Promise<boolean> {
+/**
+ * Lead que entra por cualquier canal (web, Cal.com, Meta Ads, Retell…): siempre urgente
+ * y por correo, sea cual sea el estado de WhatsApp. Nunca escribe al cliente.
+ */
+export function sendUrgentLeadAlert(input: { origen: string; quien: string; lines: string[] }): Promise<boolean> {
+  const text = [`Origen: ${input.origen}`, ...input.lines].join('\n')
   return sendFallbackMail({
-    subject,
-    text: lines.join('\n'),
-    html: `<p><strong>Lead de formulario web: revisar hoy.</strong></p>${lines.map((l) => `<p>${escHtml(l)}</p>`).join('')}`,
+    subject: `NUEVO LEAD · ${input.origen.toUpperCase()}: ${input.quien}`,
+    text,
+    html: `<p><strong>Lead nuevo (${escHtml(input.origen)}): revisar hoy.</strong></p>${[`Origen: ${input.origen}`, ...input.lines]
+      .map((l) => `<p>${escHtml(l)}</p>`)
+      .join('')}`,
     urgent: true,
   })
 }
