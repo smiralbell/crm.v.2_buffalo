@@ -6,7 +6,7 @@ import { requireAuth } from '@/lib/auth'
 import Layout from '@/components/Layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { RefreshCw, ChevronDown } from 'lucide-react'
+import { RefreshCw, ChevronDown, ArrowLeft } from 'lucide-react'
 import WebMarketingTab from '@/components/WebMarketingTab'
 import ColdCallingDashboard from '@/components/coldcall/ColdCallingDashboard'
 import ColdCallTeamDashboard from '@/components/coldcall/ColdCallTeamDashboard'
@@ -14,7 +14,8 @@ import ColdCallingCampanasTab from '@/components/ColdCallingCampanasTab'
 import ColdCallScopeToolbar from '@/components/coldcall/ColdCallScopeToolbar'
 import ChannelCostsEditor from '@/components/leads/ChannelCostsEditor'
 import MetaAdsDashboard from '@/components/marketing/MetaAdsDashboard'
-import MetaAdsConfigButton from '@/components/marketing/MetaAdsConfigButton'
+import DateRangeFilter from '@/components/marketing/DateRangeFilter'
+import { periodOfRange, rangeFromQuery, type DateRange, type RangePreset } from '@/lib/marketing/date-range'
 import MarketingOverview from '@/components/marketing/MarketingOverview'
 import MarketingPlanCalendar from '@/components/marketing/MarketingPlanCalendar'
 import { AddLeadButton, AttributionInbox } from '@/components/marketing/LeadAttribution'
@@ -147,6 +148,10 @@ function buildPeriods(extra: string[]): string[] {
   return Array.from(out).sort().reverse()
 }
 
+function rangeQuery(preset: RangePreset, range: DateRange): Record<string, string> {
+  return preset === 'custom' ? { rango: 'custom', desde: range.since, hasta: range.until } : { rango: preset }
+}
+
 function ComingSoon({ name }: { name: string }) {
   return (
     <div className="flex flex-col items-center justify-center space-y-3 py-24">
@@ -180,8 +185,19 @@ export default function MarketingPage() {
   const [coldCallReload, setColdCallReload] = useState(0)
   const [dataPeriods, setDataPeriods] = useState<string[]>([])
   const [period, setPeriod] = useState(currentPeriod())
-  const [metaRange, setMetaRange] = useState<{ since: string; until: string } | null>(null)
-  const [metaReload, setMetaReload] = useState(0)
+  // Paid: rango de fechas (7 días, 30 días… o personalizado), guardado en la URL
+  const rangeFromUrl = useMemo(
+    () => rangeFromQuery({ rango: router.query.rango, desde: router.query.desde, hasta: router.query.hasta }),
+    [router.query.rango, router.query.desde, router.query.hasta]
+  )
+  const [paidPreset, setPaidPreset] = useState<RangePreset>(rangeFromUrl.preset)
+  const [paidRange, setPaidRange] = useState<DateRange>(rangeFromUrl.range)
+  useEffect(() => {
+    setPaidPreset(rangeFromUrl.preset)
+    setPaidRange((cur) => (cur.since === rangeFromUrl.range.since && cur.until === rangeFromUrl.range.until ? cur : rangeFromUrl.range))
+  }, [rangeFromUrl])
+  const [metaSync, setMetaSync] = useState(0)
+  const [metaSyncing, setMetaSyncing] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   // Al añadir un lead o pulsar Actualizar se recarga también la bandeja de canales
   const [addKey, setAddKey] = useState(0)
@@ -220,6 +236,8 @@ export default function MarketingPage() {
   const periods = useMemo(() => buildPeriods(dataPeriods), [dataPeriods])
   const group = groupOf(section)
   const groupDef = GROUPS.find((g) => g.id === group)!
+  // Panel general es la portada: ahí está la barra de grupos. Cada grupo (Paid, Orgánico…) es su propia página con flecha para volver.
+  const isHub = group === 'panel'
 
   const go = (s: SectionId, cc?: ColdCallingSection) => {
     setSection(s)
@@ -230,7 +248,14 @@ export default function MarketingPage() {
       query.cc = c
       query.ccUser = ccFilter === 'team' ? 'team' : String(ccFilter)
     }
+    if (s === 'meta' || s === 'google') Object.assign(query, rangeQuery(paidPreset, paidRange))
     router.push({ pathname: '/marketing', query }, undefined, { shallow: true })
+  }
+
+  const setPaidDates = (preset: RangePreset, range: DateRange) => {
+    setPaidPreset(preset)
+    setPaidRange(range)
+    router.push({ pathname: '/marketing', query: { tab: section, ...rangeQuery(preset, range) } }, undefined, { shallow: true })
   }
 
   const setColdCallFilter = (filter: ColdCallFilter) => {
@@ -248,39 +273,60 @@ export default function MarketingPage() {
       setColdCallReload((n) => n + 1)
       return
     }
-    if (section === 'meta') setMetaReload((n) => n + 1)
+    if (section === 'meta') {
+      setMetaSync((n) => n + 1)
+      return
+    }
     setReloadKey((n) => n + 1)
     setAddKey((n) => n + 1)
     loadPeriods()
   }
 
-  const showPeriodSelect = section !== 'blog' && section !== 'coldcalling' && section !== 'seguimiento' && section !== 'revision'
+  const isPaid = group === 'paid'
+  const showPeriodSelect = !isPaid && section !== 'blog' && section !== 'coldcalling' && section !== 'seguimiento' && section !== 'revision'
+  // Costes es mensual: en Paid se usa el mes en el que acaba el rango
+  const costsPeriod = isPaid ? periodOfRange(paidRange) : period
 
   return (
     <Layout>
       <div className="space-y-5">
-        {/* Nivel 1: grupos */}
-        <div className="hide-scrollbar overflow-x-auto border-b border-gray-200">
-          <div className="flex min-w-max gap-0 sm:justify-center">
-            {GROUPS.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => go(g.sections[0].id)}
-                className={cn(
-                  'whitespace-nowrap rounded-t-lg border-b-2 px-3 py-2.5 text-sm font-medium transition-colors sm:px-4',
-                  group === g.id ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                )}
-              >
-                {g.label}
-              </button>
-            ))}
+        {/* Nivel 1: grupos (solo en la portada) */}
+        {isHub && (
+          <div className="hide-scrollbar overflow-x-auto border-b border-gray-200">
+            <div className="flex min-w-max gap-0 sm:justify-center">
+              {GROUPS.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => go(g.sections[0].id)}
+                  className={cn(
+                    'whitespace-nowrap rounded-t-lg border-b-2 px-3 py-2.5 text-sm font-medium transition-colors sm:px-4',
+                    group === g.id ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
+                  )}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Nivel 2: secciones del grupo + controles */}
+        {/* Nivel 2: cabecera del grupo (con volver) + secciones + controles */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-1.5">
+            {!isHub && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => go('panel')}
+                  aria-label="Volver a Marketing"
+                  className="mr-1 inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <h2 className="mr-2 text-lg font-semibold text-gray-900">{groupDef.label}</h2>
+              </>
+            )}
             {groupDef.sections.length > 1 &&
               groupDef.sections.map((s) => (
                 <button
@@ -331,10 +377,7 @@ export default function MarketingPage() {
               <div className="relative">
                 <select
                   value={period}
-                  onChange={(e) => {
-                    setPeriod(e.target.value)
-                    setMetaRange(null)
-                  }}
+                  onChange={(e) => setPeriod(e.target.value)}
                   className="cursor-pointer appearance-none rounded-xl border border-gray-200 bg-white px-3 py-2 pr-8 text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-200"
                 >
                   {periods.map((p) => (
@@ -346,23 +389,17 @@ export default function MarketingPage() {
                 <ChevronDown className="pointer-events-none absolute right-2 top-2.5 h-4 w-4 text-gray-400" />
               </div>
             )}
+            {isPaid && <DateRangeFilter preset={paidPreset} range={paidRange} onChange={setPaidDates} />}
             {(section === 'meta' || section === 'google' || section === 'email') && (
               <ChannelCostsEditor
-                period={period}
-                periodLabel={periodLabel(period)}
+                period={costsPeriod}
+                periodLabel={periodLabel(costsPeriod)}
                 filterChannel={section === 'meta' ? 'meta' : section === 'google' ? 'google' : 'email'}
                 triggerLabel="Costes"
                 dialogTitle={section === 'meta' ? 'Costes Meta Ads' : section === 'google' ? 'Costes Google Ads' : 'Costes Email outreach'}
               />
             )}
-            {section === 'meta' && (
-              <MetaAdsConfigButton
-                period={period}
-                onRangeApplied={(since, until) => setMetaRange({ since, until })}
-                onSynced={() => setMetaReload((n) => n + 1)}
-              />
-            )}
-            {section !== 'blog' && section !== 'plan' && section !== 'coldcalling' && (
+            {!isPaid && section !== 'blog' && section !== 'plan' && section !== 'coldcalling' && (
               <AddLeadButton
                 onAdded={() => {
                   setReloadKey((n) => n + 1)
@@ -371,8 +408,15 @@ export default function MarketingPage() {
               />
             )}
             {(section !== 'coldcalling' || ccSection === 'equipo') && section !== 'blog' && (
-              <Button variant="outline" size="sm" className="rounded-xl" onClick={refresh} disabled={loading || coldCallLoading}>
-                <RefreshCw className={cn('h-4 w-4', (loading || coldCallLoading) && 'animate-spin')} />
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-xl"
+                onClick={refresh}
+                disabled={loading || coldCallLoading || metaSyncing}
+                title={section === 'meta' ? 'Traer de Meta los datos de estas fechas' : 'Actualizar'}
+              >
+                <RefreshCw className={cn('h-4 w-4', (loading || coldCallLoading || metaSyncing) && 'animate-spin')} />
               </Button>
             )}
           </div>
@@ -404,7 +448,7 @@ export default function MarketingPage() {
         {section === 'revision' && <WeeklyReview key={`re-${reloadKey}`} />}
 
         {/* ── Paid ── */}
-        {section === 'meta' && <MetaAdsDashboard period={period} range={metaRange} reloadToken={metaReload} />}
+        {section === 'meta' && <MetaAdsDashboard range={paidRange} preset={paidPreset} syncToken={metaSync} onSyncingChange={setMetaSyncing} />}
         {section === 'google' && <ComingSoon name="Google Ads" />}
 
         {/* ── Orgánico ── */}

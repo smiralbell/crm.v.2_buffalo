@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { monthDateBounds } from '@/lib/integrations/meta/ads-parse'
+import { rangeFromQuery, rangeLabel } from '@/lib/marketing/date-range'
 import type { MetaAdsCampaignListRow } from '@/lib/integrations/meta/ads-list'
 import type { MetaAdsLeadRow } from '@/lib/integrations/meta/list'
 import MetaAdsKpi, { formatInt, formatMoney } from '@/components/marketing/MetaAdsKpi'
@@ -73,11 +74,21 @@ function Funnel({ campaign }: { campaign: MetaAdsCampaignListRow }) {
 export default function MetaAdsCampaignPage() {
   const router = useRouter()
   const id = typeof router.query.id === 'string' ? router.query.id : ''
-  const period =
-    typeof router.query.period === 'string' && /^\d{4}-\d{2}$/.test(router.query.period)
-      ? router.query.period
-      : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`
-  const bounds = useMemo(() => monthDateBounds(period), [period])
+  // Fechas: las del dashboard (?rango=30d o ?rango=custom&desde&hasta); los enlaces antiguos con ?period=YYYY-MM siguen valiendo
+  const legacyPeriod =
+    typeof router.query.period === 'string' && /^\d{4}-\d{2}$/.test(router.query.period) ? router.query.period : null
+  const { preset, range: queryRange } = useMemo(
+    () => rangeFromQuery({ rango: router.query.rango, desde: router.query.desde, hasta: router.query.hasta }),
+    [router.query.rango, router.query.desde, router.query.hasta]
+  )
+  const bounds = useMemo(
+    () => (legacyPeriod && !router.query.rango ? monthDateBounds(legacyPeriod) : queryRange),
+    [legacyPeriod, router.query.rango, queryRange]
+  )
+  const backHref =
+    legacyPeriod && !router.query.rango
+      ? '/marketing?tab=meta'
+      : `/marketing?tab=meta&${preset === 'custom' ? `rango=custom&desde=${bounds.since}&hasta=${bounds.until}` : `rango=${preset}`}`
 
   const [campaign, setCampaign] = useState<MetaAdsCampaignListRow | null>(null)
   const [leads, setLeads] = useState<MetaAdsLeadRow[]>([])
@@ -92,9 +103,7 @@ export default function MetaAdsCampaignPage() {
       const qs = new URLSearchParams({ since: bounds.since, until: bounds.until })
       const [campRes, leadRes] = await Promise.all([
         fetch(`/api/marketing/meta-campaigns?${qs}`),
-        fetch(
-          `/api/marketing/meta-leads?period=${encodeURIComponent(period)}&campaign_id=${encodeURIComponent(id)}`
-        ),
+        fetch(`/api/marketing/meta-leads?${qs}&campaign_id=${encodeURIComponent(id)}`),
       ])
       const campJson = await campRes.json().catch(() => ({}))
       const leadJson = await leadRes.json().catch(() => ({}))
@@ -105,7 +114,7 @@ export default function MetaAdsCampaignPage() {
       setLoading(false)
       setLeadsLoading(false)
     }
-  }, [id, bounds.since, bounds.until, period])
+  }, [id, bounds.since, bounds.until])
 
   useEffect(() => {
     void load()
@@ -125,7 +134,7 @@ export default function MetaAdsCampaignPage() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <Button variant="ghost" size="sm" className="rounded-xl -ml-2 mb-2 text-gray-600" asChild>
-              <Link href="/marketing?tab=meta">
+              <Link href={backHref}>
                 <ArrowLeft className="h-4 w-4 mr-1" />
                 Meta Ads
               </Link>
@@ -155,7 +164,7 @@ export default function MetaAdsCampaignPage() {
                 </p>
               </>
             ) : (
-              <p className="text-sm text-gray-500">No encontramos esta campaña en el periodo {period}.</p>
+              <p className="text-sm text-gray-500">No encontramos esta campaña entre el {rangeLabel(bounds)}.</p>
             )}
           </div>
         </div>

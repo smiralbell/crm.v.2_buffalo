@@ -2,8 +2,16 @@ import { prisma } from '@/lib/prisma'
 import { parseGraphLead, type MetaFieldAnswer } from '@/lib/integrations/meta/parse'
 import { ensureMetaLeadEventsTable } from '@/lib/integrations/meta/store'
 
-function periodBounds(period: string): { start: Date; end: Date } {
-  const [y, m] = period.split('-').map(Number)
+/** Mes (YYYY-MM) o rango de días { since, until } (YYYY-MM-DD, ambos incluidos, hora local). */
+export type MetaLeadsWindow = string | { since: string; until: string }
+
+function periodBounds(window: MetaLeadsWindow): { start: Date; end: Date } {
+  if (typeof window !== 'string') {
+    const [ys, ms, ds] = window.since.split('-').map(Number)
+    const [yu, mu, du] = window.until.split('-').map(Number)
+    return { start: new Date(ys, ms - 1, ds, 0, 0, 0, 0), end: new Date(yu, mu - 1, du, 23, 59, 59, 999) }
+  }
+  const [y, m] = window.split('-').map(Number)
   const start = new Date(y, m - 1, 1, 0, 0, 0, 0)
   const end = new Date(y, m, 0, 23, 59, 59, 999)
   return { start, end }
@@ -59,12 +67,13 @@ function fromGraph(leadgenId: string, graph: unknown): ReturnType<typeof parseGr
 }
 
 export async function listMetaAdsLeads(
-  period: string,
+  window: MetaLeadsWindow,
   limit = 300,
   campaignId?: string
 ): Promise<{ rows: MetaAdsLeadRow[]; summary: MetaAdsLeadsSummary; period: string }> {
   await ensureMetaLeadEventsTable()
-  const { start, end } = periodBounds(period)
+  const { start, end } = periodBounds(window)
+  const period = typeof window === 'string' ? window : `${window.since}..${window.until}`
   const cap = Math.max(1, Math.min(500, Math.floor(limit)))
   const campaign = campaignId?.trim() || null
 
