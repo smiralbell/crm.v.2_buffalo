@@ -5,11 +5,12 @@ import Flow1Panel, { type Flow1Sheet } from './Flow1Panel'
 import GuidedTour from './GuidedTour'
 import { readJson } from './http'
 import ReportPanel from './ReportPanel'
+import VigilanciaPanel from './VigilanciaPanel'
 import type { Flow1Config, TourStep } from '@/lib/retencion/qa/types'
 
-export type QaView = 'cerebro' | 'cambios' | 'real' | 'mejoras'
+export type QaView = 'vigilancia' | 'cerebro' | 'cambios' | 'real' | 'mejoras'
 
-export const QA_VIEWS: QaView[] = ['cerebro', 'cambios', 'real', 'mejoras']
+export const QA_VIEWS: QaView[] = ['vigilancia', 'cerebro', 'cambios', 'real', 'mejoras']
 
 export function isQaView(v: unknown): v is QaView {
   return (QA_VIEWS as unknown[]).includes(v)
@@ -108,6 +109,17 @@ export default function QaWorkspace({
 
   return (
     <>
+      {view === 'vigilancia' && (
+        <div className="h-full">
+          <VigilanciaPanel
+            proyectoId={proyectoId}
+            isAdmin={isAdmin}
+            brainReady={Boolean(data?.brain.brain)}
+            onGoCerebro={() => onView('cerebro')}
+            onGoMcp={onGoMcp}
+          />
+        </div>
+      )}
       {view === 'cerebro' && (
         <div className="h-full">
           {err && !data && <p className="mb-2 text-sm text-red-700">{err}</p>}

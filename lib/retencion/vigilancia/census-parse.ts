@@ -1,0 +1,139 @@
+import type { CensusItem, SourceMap } from './types'
+
+/**
+ * Piezas puras del recuento (sin IA ni red): leer lo que devuelve una herramienta del MCP,
+ * encontrar la lista, sacar id y fecha de cada elemento y rellenar los argumentos.
+ */
+
+/** El MCP devuelve texto: casi siempre JSON, a veces con texto alrededor. */
+export function parseLoose(text: string): unknown {
+  const t = text.trim()
+  if (!t) return null
+  try {
+    return JSON.parse(t)
+  } catch {
+    /* sigue */
+  }
+  const start = t.search(/[[{]/)
+  if (start < 0) return null
+  const open = t[start]
+  const close = open === '[' ? ']' : '}'
+  const end = t.lastIndexOf(close)
+  if (end <= start) return null
+  try {
+    return JSON.parse(t.slice(start, end + 1))
+  } catch {
+    return null
+  }
+}
+
+export function getPath(obj: unknown, path: string | null | undefined): unknown {
+  if (!path) return obj
+  let cur: unknown = obj
+  for (const part of path.split('.')) {
+    if (cur == null || typeof cur !== 'object') return undefined
+    cur = (cur as Record<string, unknown>)[part]
+  }
+  return cur
+}
+
+/** La lista de elementos: en la ruta indicada o, si no, el primer array de objetos que haya. */
+export function findItems(data: unknown, path: string | null): unknown[] | null {
+  if (path !== null && path !== undefined) {
+    const v = getPath(data, path)
+    return Array.isArray(v) ? v : null
+  }
+  if (Array.isArray(data)) return data
+  if (data && typeof data === 'object') {
+    for (const v of Object.values(data as Record<string, unknown>)) {
+      if (Array.isArray(v) && (v.length === 0 || typeof v[0] === 'object')) return v
+    }
+    for (const v of Object.values(data as Record<string, unknown>)) {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const inner = findItems(v, null)
+        if (inner) return inner
+      }
+    }
+  }
+  return null
+}
+
+export function parseDate(v: unknown): Date | null {
+  if (v == null || v === '') return null
+  if (typeof v === 'number') {
+    const ms = v < 1e12 ? v * 1000 : v
+    const d = new Date(ms)
+    return Number.isNaN(d.getTime()) ? null : d
+  }
+  const s = String(v).trim()
+  // dd/mm/yyyy [hh:mm]
+  const es = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,T]+(\d{1,2}):(\d{2}))?/)
+  if (es) {
+    const d = new Date(Number(es[3]), Number(es[2]) - 1, Number(es[1]), Number(es[4] || 0), Number(es[5] || 0))
+    return Number.isNaN(d.getTime()) ? null : d
+  }
+  const d = new Date(s)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+export type FillVars = { desde: Date; hasta: Date; pagina: number; offset: number; limite: number }
+
+/** Sustituye los marcadores {desde}… en los argumentos de la lista. */
+export function fillArgs(template: Record<string, unknown>, v: FillVars): Record<string, unknown> {
+  const map: Record<string, string | number> = {
+    '{desde}': v.desde.toISOString(),
+    '{hasta}': v.hasta.toISOString(),
+    '{desde_fecha}': v.desde.toISOString().slice(0, 10),
+    '{hasta_fecha}': v.hasta.toISOString().slice(0, 10),
+    '{pagina}': v.pagina,
+    '{offset}': v.offset,
+    '{limite}': v.limite,
+  }
+  const out: Record<string, unknown> = {}
+  for (const [k, raw] of Object.entries(template || {})) {
+    if (typeof raw === 'string') {
+      const exact = map[raw.trim()]
+      if (exact !== undefined) {
+        out[k] = exact
+        continue
+      }
+      let s = raw
+      for (const [mk, mv] of Object.entries(map)) s = s.split(mk).join(String(mv))
+      out[k] = s
+    } else {
+      out[k] = raw
+    }
+  }
+  return out
+}
+
+/** Elementos de una página de la lista, con su id y su fecha. */
+export function itemsFromPage(text: string, src: SourceMap): { items: CensusItem[]; parsed: boolean } {
+  const data = parseLoose(text)
+  const list = findItems(data, src.items_path)
+  if (!list) return { items: [], parsed: false }
+  const items: CensusItem[] = []
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue
+    const id = getPath(raw, src.id_field)
+    if (id == null || id === '') continue
+    const at = src.date_field ? parseDate(getPath(raw, src.date_field)) : null
+    items.push({ fuente: src.fuente, id: String(id), at: at ? at.toISOString() : null, raw })
+  }
+  return { items, parsed: true }
+}
+
+/** ¿Este elemento es del periodo? Sin fecha, solo vale si la herramienta ya filtra por fecha. */
+export function inPeriod(item: CensusItem, desde: Date, hasta: Date, toolFilters: boolean): boolean {
+  if (!item.at) return toolFilters
+  const t = new Date(item.at).getTime()
+  return t >= desde.getTime() && t < hasta.getTime()
+}
+
+/** Por qué no se puede contar una fuente de forma fiable (o null si se puede). */
+export function unverifiableReason(src: SourceMap): string | null {
+  if (!src.date_filter && !src.date_field) {
+    return `«${src.list_tool}» no filtra por fecha ni devuelve la fecha de cada ${src.fuente}: no se puede saber cuáles son del día. Hay que añadir al MCP un filtro desde/hasta o la fecha en la lista.`
+  }
+  return null
+}

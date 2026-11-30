@@ -127,6 +127,13 @@ export const EVENTS: EventDef[] = [
     filtros: ['prioridad', 'proyectos'],
   },
   {
+    key: 'vigilancia_diaria',
+    nombre: 'Vigilancia de los clientes',
+    descripcion: 'Cada mañana: el semáforo de cada cliente con cuántas conversaciones se han leído y qué ha fallado',
+    audience: 'socios',
+    filtros: [],
+  },
+  {
     key: 'horas_semana',
     nombre: 'Horas de la semana',
     descripcion: 'Los viernes por la tarde: cuántas horas ha trabajado cada persona esa semana',

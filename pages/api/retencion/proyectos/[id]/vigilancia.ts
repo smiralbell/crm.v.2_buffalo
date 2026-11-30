@@ -1,0 +1,115 @@
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { z, ZodError } from 'zod'
+import { requireAuthAPI } from '@/lib/auth'
+import { assertProjectAccess } from '@/lib/project-access'
+import { assertRetencionEligible } from '@/lib/retencion/eligibility'
+import { listMcpServers } from '@/lib/retencion/mcp/store'
+import { listNormas } from '@/lib/retencion/qa/store'
+import { isRunning } from '@/lib/retencion/run-control'
+import { dailyPdf, weeklyPdf } from '@/lib/retencion/vigilancia/delivery'
+import { remapProject, runVigilancia, stopVigilancia, todayMadrid, vigKey, yesterdayMadrid } from '@/lib/retencion/vigilancia/runner'
+import { getVigConfig, getVigRun, getWeekly, listConvReviews, listVigRuns, listWeekly, saveVigConfig } from '@/lib/retencion/vigilancia/store'
+import { lastWeekStart, runWeekly } from '@/lib/retencion/vigilancia/weekly'
+
+const patchSchema = z.object({
+  enabled: z.boolean().optional(),
+  max_conversaciones: z.number().int().min(10).max(2000).optional(),
+})
+
+const postSchema = z.object({
+  action: z.enum(['run', 'stop', 'map', 'weekly']),
+  day: z.string().regex(/^(hoy|ayer|\d{4}-\d{2}-\d{2})$/).optional(),
+})
+
+/**
+ * Vigilancia del cliente.
+ * GET: configuración, días revisados, informes semanales (?run=ID → sus conversaciones; ?pdf=dia:ID|semana:ID → el PDF).
+ * PATCH: activar / tope · POST {action}: run (day hoy|ayer|fecha), stop, map (volver a detectar el MCP), weekly.
+ */
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  try {
+    const user = await requireAuthAPI(req, res)
+    const proyectoId = String(req.query.id || '')
+    if (!proyectoId) return res.status(400).json({ error: 'id requerido' })
+    await assertProjectAccess(user, proyectoId, res)
+    if (res.headersSent) return
+    const eligible = await assertRetencionEligible(proyectoId)
+    if (!eligible.ok) return res.status(eligible.status).json({ error: eligible.error })
+
+    const respond = async (status = 200, extra: Record<string, unknown> = {}) => {
+      const [config, runs, weekly, servers, normas] = await Promise.all([
+        getVigConfig(proyectoId),
+        listVigRuns(proyectoId),
+        listWeekly(proyectoId),
+        listMcpServers(proyectoId),
+        listNormas(proyectoId),
+      ])
+      return res.status(status).json({
+        config,
+        runs,
+        weekly,
+        running: isRunning(vigKey(proyectoId)),
+        mcp_connected: servers.filter((s) => s.estado === 'conectado').map((s) => s.nombre),
+        normas_activas: normas.filter((n) => n.estado === 'activa').length,
+        ...extra,
+      })
+    }
+
+    if (req.method === 'GET') {
+      const pdf = typeof req.query.pdf === 'string' ? req.query.pdf : ''
+      if (pdf) {
+        const [tipo, id] = pdf.split(':')
+        const owner = tipo === 'semana' ? await getWeekly(id) : await getVigRun(id)
+        if (!owner || owner.proyecto_id !== proyectoId) return res.status(404).json({ error: 'Informe no encontrado' })
+        const file = tipo === 'semana' ? await weeklyPdf(id) : await dailyPdf(id)
+        if (!file) return res.status(409).json({ error: 'El informe aún no ha terminado' })
+        res.setHeader('Content-Type', 'application/pdf')
+        res.setHeader('Content-Disposition', `inline; filename="${file.filename}"`)
+        return res.status(200).send(file.buffer)
+      }
+      const runId = typeof req.query.run === 'string' ? req.query.run : ''
+      if (runId) {
+        const run = await getVigRun(runId)
+        if (!run || run.proyecto_id !== proyectoId) return res.status(404).json({ error: 'Revisión no encontrada' })
+        return res.status(200).json({ run, convs: await listConvReviews(runId) })
+      }
+      return respond()
+    }
+
+    if (user.role !== 'admin') return res.status(403).json({ error: 'Solo administradores' })
+
+    if (req.method === 'PATCH') {
+      const body = patchSchema.parse(req.body || {})
+      await saveVigConfig(proyectoId, body)
+      return respond()
+    }
+
+    if (req.method === 'POST') {
+      const body = postSchema.parse(req.body || {})
+      if (body.action === 'stop') {
+        await stopVigilancia(proyectoId)
+        return respond()
+      }
+      if (body.action === 'map') {
+        const mapping = await remapProject(proyectoId)
+        return respond(200, { mapping })
+      }
+      if (body.action === 'weekly') {
+        const id = await runWeekly(proyectoId, lastWeekStart())
+        if (!id) return respond(409, { error: 'Ya se está haciendo un informe semanal' })
+        return respond(200, { weekly_id: id })
+      }
+      const day = !body.day || body.day === 'hoy' ? todayMadrid() : body.day === 'ayer' ? yesterdayMadrid() : body.day
+      const id = await runVigilancia(proyectoId, day, 'manual')
+      if (!id) return respond(409, { error: 'Ya hay una revisión en marcha' })
+      return respond(200, { run_id: id })
+    }
+
+    return res.status(405).json({ error: 'Method not allowed' })
+  } catch (error) {
+    if (res.headersSent) return
+    if (error instanceof ZodError) return res.status(400).json({ error: error.issues[0]?.message || 'Datos no válidos' })
+    console.error('[retencion/vigilancia]', error)
+    return res.status(500).json({ error: error instanceof Error ? error.message : 'Error interno' })
+  }
+}

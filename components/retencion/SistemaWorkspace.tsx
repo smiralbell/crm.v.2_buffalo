@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Brain, FlaskConical, Lightbulb, Loader2, MessagesSquare, Plus, RotateCcw, Workflow, X } from 'lucide-react'
+import { Brain, FlaskConical, Lightbulb, Loader2, MessagesSquare, Plus, RotateCcw, ShieldCheck, Workflow, X } from 'lucide-react'
 import FlowCanvas, { intervaloLabel, type Flujo } from '@/components/retencion/FlowCanvas'
 import QaWorkspace, { isQaView, type QaView } from '@/components/retencion/qa/QaWorkspace'
 
@@ -30,7 +30,8 @@ export default function SistemaWorkspace({
 }) {
   const base = `/api/retencion/proyectos/${proyectoId}/flujos`
   const [flujos, setFlujos] = useState<Flujo[]>([])
-  const [active, setActive] = useState<'watch' | string>('watch')
+  // La vigilancia del cliente es lo primero que se ve
+  const [active, setActive] = useState<'watch' | string>('vigilancia')
   const [creating, setCreating] = useState(false)
   const [watchHidden, setWatchHidden] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -45,6 +46,11 @@ export default function SistemaWorkspace({
   )
 
   useEffect(() => {
+    onWatchSelected(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
     fetch(base)
       .then(async (r) =>
         r.ok ? ((await r.json()) as { flujos: Flujo[]; watch_hidden?: boolean }) : { flujos: [], watch_hidden: false }
@@ -52,7 +58,7 @@ export default function SistemaWorkspace({
       .then((d) => {
         setFlujos(d.flujos)
         setWatchHidden(Boolean(d.watch_hidden))
-        if (d.watch_hidden && d.flujos[0]) select(d.flujos[0].id)
+        // (la vigilancia sigue elegida; si se quita el informe del sistema no cambia nada)
       })
       .catch(() => setFlujos([]))
       .finally(() => setLoaded(true))
@@ -128,6 +134,9 @@ export default function SistemaWorkspace({
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex shrink-0 items-center gap-2 overflow-x-auto pb-1">
+        <button type="button" className={pill(active === 'vigilancia')} onClick={() => select('vigilancia')}>
+          <ShieldCheck className="h-3.5 w-3.5" /> Vigilancia
+        </button>
         <button type="button" className={pill(active === 'cerebro')} onClick={() => select('cerebro')} data-tour="flujo-cerebro">
           <Brain className="h-3.5 w-3.5" /> Cerebro
         </button>

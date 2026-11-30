@@ -1,0 +1,330 @@
+import { query } from '@/lib/db'
+import type { BrainUsage } from '@/lib/retencion/qa/types'
+import {
+  DEFAULT_VIG_CONFIG,
+  type ConvReview,
+  type Coverage,
+  type DayMetrics,
+  type Estado,
+  type VigConfig,
+  type VigMapping,
+  type VigRun,
+  type VigWeekly,
+  type WeeklyOutput,
+} from './types'
+
+/** Tablas de la vigilancia. Se crean solas la primera vez, como el resto de retención. */
+let ensured: Promise<void> | null = null
+
+export function ensureVigTables(): Promise<void> {
+  if (!ensured) {
+    ensured = (async () => {
+      await query(`
+        CREATE TABLE IF NOT EXISTS retencion_vig_config (
+          proyecto_id        UUID PRIMARY KEY,
+          enabled            BOOLEAN NOT NULL DEFAULT FALSE,
+          mapping            JSONB,
+          max_conversaciones INT NOT NULL DEFAULT 300,
+          updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`)
+      await query(`
+        CREATE TABLE IF NOT EXISTS retencion_vig_runs (
+          id            BIGSERIAL PRIMARY KEY,
+          proyecto_id   UUID NOT NULL,
+          day           DATE NOT NULL,
+          trigger       TEXT NOT NULL,
+          status        TEXT NOT NULL DEFAULT 'running',
+          estado        TEXT,
+          razones       JSONB NOT NULL DEFAULT '[]'::jsonb,
+          coverage      JSONB,
+          metrics       JSONB,
+          progress      JSONB,
+          usage         JSONB,
+          error         TEXT,
+          started_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          heartbeat_at  TIMESTAMPTZ,
+          finished_at   TIMESTAMPTZ
+        )`)
+      await query(`CREATE INDEX IF NOT EXISTS retencion_vig_runs_proyecto ON retencion_vig_runs (proyecto_id, day DESC, started_at DESC)`)
+      await query(`
+        CREATE TABLE IF NOT EXISTS retencion_vig_convs (
+          run_id     BIGINT NOT NULL,
+          proyecto_id UUID NOT NULL,
+          fuente     TEXT NOT NULL,
+          conv_id    TEXT NOT NULL,
+          at         TIMESTAMPTZ,
+          veredicto  TEXT NOT NULL,
+          normas     JSONB NOT NULL DEFAULT '[]'::jsonb,
+          gravedad   TEXT,
+          motivo     TEXT NOT NULL DEFAULT '',
+          nota       INT,
+          resultado  TEXT,
+          mejora     TEXT,
+          PRIMARY KEY (run_id, fuente, conv_id)
+        )`)
+      await query(`CREATE INDEX IF NOT EXISTS retencion_vig_convs_proyecto ON retencion_vig_convs (proyecto_id, at DESC)`)
+      await query(`
+        CREATE TABLE IF NOT EXISTS retencion_vig_weekly (
+          id           BIGSERIAL PRIMARY KEY,
+          proyecto_id  UUID NOT NULL,
+          week_start   DATE NOT NULL,
+          status       TEXT NOT NULL DEFAULT 'running',
+          output       JSONB,
+          usage        JSONB,
+          error        TEXT,
+          started_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          finished_at  TIMESTAMPTZ
+        )`)
+      await query(`CREATE INDEX IF NOT EXISTS retencion_vig_weekly_proyecto ON retencion_vig_weekly (proyecto_id, week_start DESC)`)
+      await query(`CREATE TABLE IF NOT EXISTS retencion_vig_digest (day DATE PRIMARY KEY, sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
+    })().catch((e) => {
+      ensured = null
+      throw e
+    })
+  }
+  return ensured
+}
+
+const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
+const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10))
+
+/* ───────────── configuración ───────────── */
+
+export async function getVigConfig(proyectoId: string): Promise<VigConfig> {
+  await ensureVigTables()
+  const { rows } = await query<{ enabled: boolean; mapping: VigMapping | null; max_conversaciones: number }>(
+    `SELECT enabled, mapping, max_conversaciones FROM retencion_vig_config WHERE proyecto_id = $1`,
+    [proyectoId]
+  )
+  return rows[0] ? { enabled: rows[0].enabled, mapping: rows[0].mapping, max_conversaciones: rows[0].max_conversaciones } : { ...DEFAULT_VIG_CONFIG }
+}
+
+export async function saveVigConfig(proyectoId: string, patch: Partial<VigConfig>): Promise<VigConfig> {
+  const cur = await getVigConfig(proyectoId)
+  const next = { ...cur, ...patch }
+  await query(
+    `INSERT INTO retencion_vig_config (proyecto_id, enabled, mapping, max_conversaciones, updated_at)
+     VALUES ($1, $2, $3::jsonb, $4, NOW())
+     ON CONFLICT (proyecto_id) DO UPDATE
+       SET enabled = EXCLUDED.enabled, mapping = EXCLUDED.mapping,
+           max_conversaciones = EXCLUDED.max_conversaciones, updated_at = NOW()`,
+    [proyectoId, next.enabled, next.mapping ? JSON.stringify(next.mapping) : null, next.max_conversaciones]
+  )
+  return next
+}
+
+export async function listEnabledProjects(): Promise<{ proyecto_id: string; name: string }[]> {
+  await ensureVigTables()
+  const { rows } = await query<{ proyecto_id: string; name: string }>(
+    `SELECT c.proyecto_id::text, COALESCE(p.name, 'Proyecto') AS name
+       FROM retencion_vig_config c LEFT JOIN proyectos p ON p.id = c.proyecto_id
+      WHERE c.enabled = TRUE
+      ORDER BY p.name`
+  )
+  return rows
+}
+
+/* ───────────── ejecuciones del día ───────────── */
+
+type RunRow = Record<string, unknown>
+
+function toRun(r: RunRow): VigRun {
+  return {
+    id: String(r.id),
+    day: day(r.day),
+    trigger: r.trigger === 'cron' ? 'cron' : 'manual',
+    status: (r.status as VigRun['status']) || 'running',
+    estado: (r.estado as Estado | null) ?? null,
+    razones: Array.isArray(r.razones) ? (r.razones as string[]) : [],
+    coverage: (r.coverage as Coverage | null) ?? null,
+    metrics: (r.metrics as DayMetrics | null) ?? null,
+    progress: (r.progress as VigRun['progress']) ?? null,
+    usage: (r.usage as BrainUsage | null) ?? null,
+    error: (r.error as string | null) ?? null,
+    started_at: iso(r.started_at) as string,
+    finished_at: iso(r.finished_at),
+  }
+}
+
+/** Abre una ejecución. Si ya hay una en marcha para ese proyecto (con latido reciente), no abre otra. */
+export async function startVigRun(proyectoId: string, dayIso: string, trigger: 'manual' | 'cron'): Promise<string | null> {
+  await ensureVigTables()
+  await query(
+    `UPDATE retencion_vig_runs SET status = 'error', error = 'Se cortó (reinicio del servidor)', finished_at = NOW()
+      WHERE proyecto_id = $1 AND status = 'running' AND COALESCE(heartbeat_at, started_at) < NOW() - INTERVAL '10 minutes'`,
+    [proyectoId]
+  )
+  const busy = await query(`SELECT 1 FROM retencion_vig_runs WHERE proyecto_id = $1 AND status = 'running' LIMIT 1`, [proyectoId])
+  if (busy.rows.length) return null
+  const { rows } = await query<{ id: string }>(
+    `INSERT INTO retencion_vig_runs (proyecto_id, day, trigger, heartbeat_at) VALUES ($1, $2::date, $3, NOW()) RETURNING id::text`,
+    [proyectoId, dayIso, trigger]
+  )
+  return rows[0]?.id ?? null
+}
+
+export async function vigHeartbeat(runId: string, progress: { done: number; total: number } | null): Promise<void> {
+  await query(`UPDATE retencion_vig_runs SET heartbeat_at = NOW(), progress = $2::jsonb WHERE id = $1`, [runId, progress ? JSON.stringify(progress) : null])
+}
+
+export async function finishVigRun(
+  runId: string,
+  r: { status: VigRun['status']; estado: Estado | null; razones: string[]; coverage: Coverage | null; metrics: DayMetrics | null; usage: BrainUsage | null; error: string | null }
+): Promise<void> {
+  await query(
+    `UPDATE retencion_vig_runs
+        SET status = $2, estado = $3, razones = $4::jsonb, coverage = $5::jsonb, metrics = $6::jsonb,
+            usage = $7::jsonb, error = $8, finished_at = NOW(), heartbeat_at = NOW()
+      WHERE id = $1`,
+    [runId, r.status, r.estado, JSON.stringify(r.razones), r.coverage ? JSON.stringify(r.coverage) : null, r.metrics ? JSON.stringify(r.metrics) : null, r.usage ? JSON.stringify(r.usage) : null, r.error]
+  )
+}
+
+export async function markVigRunsStopped(proyectoId: string): Promise<void> {
+  await ensureVigTables()
+  await query(
+    `UPDATE retencion_vig_runs SET status = 'stopped', error = 'Parado a mano', finished_at = NOW() WHERE proyecto_id = $1 AND status = 'running'`,
+    [proyectoId]
+  )
+}
+
+export async function listVigRuns(proyectoId: string, limit = 21): Promise<VigRun[]> {
+  await ensureVigTables()
+  const { rows } = await query<RunRow>(
+    `SELECT * FROM retencion_vig_runs WHERE proyecto_id = $1 ORDER BY started_at DESC LIMIT $2`,
+    [proyectoId, limit]
+  )
+  return rows.map(toRun)
+}
+
+export async function getVigRun(runId: string): Promise<(VigRun & { proyecto_id: string }) | null> {
+  await ensureVigTables()
+  const { rows } = await query<RunRow>(`SELECT * FROM retencion_vig_runs WHERE id = $1`, [runId])
+  return rows[0] ? { ...toRun(rows[0]), proyecto_id: String(rows[0].proyecto_id) } : null
+}
+
+/** La última ejecución terminada (o en marcha) de un día concreto. */
+export async function latestRunForDay(proyectoId: string, dayIso: string): Promise<VigRun | null> {
+  await ensureVigTables()
+  const { rows } = await query<RunRow>(
+    `SELECT * FROM retencion_vig_runs WHERE proyecto_id = $1 AND day = $2::date ORDER BY started_at DESC LIMIT 1`,
+    [proyectoId, dayIso]
+  )
+  return rows[0] ? toRun(rows[0]) : null
+}
+
+/* ───────────── conversaciones revisadas ───────────── */
+
+export async function saveConvReview(runId: string, proyectoId: string, c: ConvReview): Promise<void> {
+  await query(
+    `INSERT INTO retencion_vig_convs (run_id, proyecto_id, fuente, conv_id, at, veredicto, normas, gravedad, motivo, nota, resultado, mejora)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)
+     ON CONFLICT (run_id, fuente, conv_id) DO UPDATE
+       SET veredicto = EXCLUDED.veredicto, normas = EXCLUDED.normas, gravedad = EXCLUDED.gravedad,
+           motivo = EXCLUDED.motivo, nota = EXCLUDED.nota, resultado = EXCLUDED.resultado, mejora = EXCLUDED.mejora`,
+    [runId, proyectoId, c.fuente, c.conv_id.slice(0, 200), c.at, c.veredicto, JSON.stringify(c.normas), c.gravedad, c.motivo.slice(0, 1000), c.nota, c.resultado, c.mejora]
+  )
+}
+
+function toConv(r: RunRow): ConvReview {
+  return {
+    fuente: String(r.fuente),
+    conv_id: String(r.conv_id),
+    at: iso(r.at),
+    veredicto: r.veredicto as ConvReview['veredicto'],
+    normas: Array.isArray(r.normas) ? (r.normas as string[]) : [],
+    gravedad: (r.gravedad as ConvReview['gravedad']) ?? null,
+    motivo: String(r.motivo || ''),
+    nota: r.nota == null ? null : Number(r.nota),
+    resultado: (r.resultado as string | null) ?? null,
+    mejora: (r.mejora as string | null) ?? null,
+  }
+}
+
+export async function listConvReviews(runId: string): Promise<ConvReview[]> {
+  await ensureVigTables()
+  const { rows } = await query<RunRow>(
+    `SELECT * FROM retencion_vig_convs WHERE run_id = $1
+      ORDER BY CASE veredicto WHEN 'incumple' THEN 0 WHEN 'dudosa' THEN 1 WHEN 'error' THEN 2 ELSE 3 END, at`,
+    [runId]
+  )
+  return rows.map(toConv)
+}
+
+/** Lo revisado en una semana: la última ejecución terminada de cada día. */
+export async function weekData(proyectoId: string, desde: string, hasta: string): Promise<{ runs: VigRun[]; convs: ConvReview[] }> {
+  await ensureVigTables()
+  const { rows } = await query<RunRow>(
+    `SELECT DISTINCT ON (day) * FROM retencion_vig_runs
+      WHERE proyecto_id = $1 AND day >= $2::date AND day < $3::date AND status = 'ok'
+      ORDER BY day, started_at DESC`,
+    [proyectoId, desde, hasta]
+  )
+  const runs = rows.map(toRun)
+  if (!runs.length) return { runs, convs: [] }
+  const c = await query<RunRow>(`SELECT * FROM retencion_vig_convs WHERE run_id = ANY($1::bigint[])`, [runs.map((r) => r.id)])
+  return { runs, convs: c.rows.map(toConv) }
+}
+
+/* ───────────── informe semanal ───────────── */
+
+function toWeekly(r: RunRow): VigWeekly {
+  return {
+    id: String(r.id),
+    week_start: day(r.week_start),
+    status: (r.status as VigWeekly['status']) || 'running',
+    output: (r.output as WeeklyOutput | null) ?? null,
+    usage: (r.usage as BrainUsage | null) ?? null,
+    error: (r.error as string | null) ?? null,
+    started_at: iso(r.started_at) as string,
+    finished_at: iso(r.finished_at),
+  }
+}
+
+export async function startWeekly(proyectoId: string, weekStart: string): Promise<string | null> {
+  await ensureVigTables()
+  await query(
+    `UPDATE retencion_vig_weekly SET status = 'error', error = 'Se cortó', finished_at = NOW()
+      WHERE proyecto_id = $1 AND status = 'running' AND started_at < NOW() - INTERVAL '30 minutes'`,
+    [proyectoId]
+  )
+  const busy = await query(`SELECT 1 FROM retencion_vig_weekly WHERE proyecto_id = $1 AND status = 'running' LIMIT 1`, [proyectoId])
+  if (busy.rows.length) return null
+  const { rows } = await query<{ id: string }>(
+    `INSERT INTO retencion_vig_weekly (proyecto_id, week_start) VALUES ($1, $2::date) RETURNING id::text`,
+    [proyectoId, weekStart]
+  )
+  return rows[0]?.id ?? null
+}
+
+export async function finishWeekly(id: string, r: { status: VigWeekly['status']; output: WeeklyOutput | null; usage: BrainUsage | null; error: string | null }): Promise<void> {
+  await query(
+    `UPDATE retencion_vig_weekly SET status = $2, output = $3::jsonb, usage = $4::jsonb, error = $5, finished_at = NOW() WHERE id = $1`,
+    [id, r.status, r.output ? JSON.stringify(r.output) : null, r.usage ? JSON.stringify(r.usage) : null, r.error]
+  )
+}
+
+export async function listWeekly(proyectoId: string, limit = 8): Promise<VigWeekly[]> {
+  await ensureVigTables()
+  const { rows } = await query<RunRow>(`SELECT * FROM retencion_vig_weekly WHERE proyecto_id = $1 ORDER BY started_at DESC LIMIT $2`, [proyectoId, limit])
+  return rows.map(toWeekly)
+}
+
+export async function getWeekly(id: string): Promise<(VigWeekly & { proyecto_id: string }) | null> {
+  await ensureVigTables()
+  const { rows } = await query<RunRow>(`SELECT * FROM retencion_vig_weekly WHERE id = $1`, [id])
+  return rows[0] ? { ...toWeekly(rows[0]), proyecto_id: String(rows[0].proyecto_id) } : null
+}
+
+export async function hasWeeklyFor(proyectoId: string, weekStart: string): Promise<boolean> {
+  await ensureVigTables()
+  const { rows } = await query(`SELECT 1 FROM retencion_vig_weekly WHERE proyecto_id = $1 AND week_start = $2::date LIMIT 1`, [proyectoId, weekStart])
+  return rows.length > 0
+}
+
+/** Marca el parte del día como enviado. Devuelve false si ya estaba (otro proceso lo mandó). */
+export async function claimDigest(dayIso: string): Promise<boolean> {
+  await ensureVigTables()
+  const { rows } = await query(`INSERT INTO retencion_vig_digest (day) VALUES ($1::date) ON CONFLICT DO NOTHING RETURNING day`, [dayIso])
+  return rows.length > 0
+}

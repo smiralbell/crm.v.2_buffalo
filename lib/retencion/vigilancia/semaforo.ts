@@ -1,0 +1,48 @@
+import type { Coverage, DayMetrics, Estado } from './types'
+
+/**
+ * El semáforo del día, con reglas fijas (la IA no decide el color):
+ *  🔴 incumplimiento grave, incidencia abierta del día o ticket urgente.
+ *  ⚪ no se pueden contar las conversaciones del día (el verde no se puede dar).
+ *  🟠 incumplimientos medios o leves, dudas, o no se ha leído el 100 %.
+ *  🟢 se han leído TODAS y no hay nada.
+ */
+export function semaforo(input: {
+  coverage: Coverage
+  metrics: DayMetrics
+  incumpleAlta: number
+}): { estado: Estado; razones: string[] } {
+  const { coverage: c, metrics: m } = input
+  const rojo: string[] = []
+  if (input.incumpleAlta > 0) rojo.push(`${input.incumpleAlta} incumplimiento${input.incumpleAlta === 1 ? '' : 's'} grave${input.incumpleAlta === 1 ? '' : 's'}`)
+  if (m.incidencias_nuevas > 0) rojo.push(`${m.incidencias_nuevas} incidencia${m.incidencias_nuevas === 1 ? '' : 's'} nueva${m.incidencias_nuevas === 1 ? '' : 's'} sin resolver`)
+  if (m.tickets_urgentes > 0) rojo.push(`${m.tickets_urgentes} ticket${m.tickets_urgentes === 1 ? '' : 's'} urgente${m.tickets_urgentes === 1 ? '' : 's'} abierto${m.tickets_urgentes === 1 ? '' : 's'}`)
+  if (rojo.length) return { estado: 'rojo', razones: rojo }
+
+  if (!c.verificable) return { estado: 'gris', razones: [c.motivo || 'No se pueden contar las conversaciones del día'] }
+
+  const naranja: string[] = []
+  const leves = m.incumplen - input.incumpleAlta
+  if (leves > 0) naranja.push(`${leves} incumplimiento${leves === 1 ? '' : 's'}`)
+  if (m.dudosas > 0) naranja.push(`${m.dudosas} dudosa${m.dudosas === 1 ? '' : 's'}`)
+  if (c.revisadas < c.total) naranja.push(`${c.total - c.revisadas} sin poder leer`)
+  if (c.truncado) naranja.push('la lista llegó al tope: puede haber más')
+  if (naranja.length) return { estado: 'naranja', razones: naranja }
+
+  return { estado: 'verde', razones: [c.total === 0 ? 'Sin conversaciones en el día' : 'Leídas todas, sin incumplimientos'] }
+}
+
+/** La línea de un cliente en el parte de WhatsApp. */
+export function digestLine(name: string, estado: Estado, c: Coverage | null, m: DayMetrics | null, razones: string[]): string {
+  const emoji = { verde: '🟢', naranja: '🟠', rojo: '🔴', gris: '⚪' }[estado]
+  if (estado === 'gris' || !c || !m) return `${emoji} ${name}: ${razones[0] || 'sin verificar'}`
+  const parts = [
+    `${c.revisadas}/${c.total} leídas enteras`,
+    `${m.normas_comprobadas} norma${m.normas_comprobadas === 1 ? '' : 's'}`,
+    `${m.incumplen} incumplimiento${m.incumplen === 1 ? '' : 's'}`,
+  ]
+  if (m.incidencias_abiertas) parts.push(`${m.incidencias_abiertas} incidencia${m.incidencias_abiertas === 1 ? '' : 's'} abierta${m.incidencias_abiertas === 1 ? '' : 's'}`)
+  else parts.push('0 errores')
+  const why = estado === 'verde' ? '' : ` → ${razones.join(', ')}`
+  return `${emoji} ${name}: ${parts.join(' · ')}${why}`
+}

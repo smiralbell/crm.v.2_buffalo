@@ -2,6 +2,7 @@ import { CRM_ASSISTANT_TOOLS, executeCrmAssistantTool } from '@/lib/demos/crm-as
 import { createAssistantContext } from '@/lib/demos/assistant-attachments'
 import * as db from './db-tools'
 import { MCP_TOOL_NAMES, MCP_TOOLS, runMcpTool } from './mcp-tools'
+import { VIGILANCIA_READ_ONLY, VIGILANCIA_TOOL_NAMES, VIGILANCIA_TOOLS, runVigilanciaTool } from './vigilancia-tools'
 import { TASK_READ_ONLY, TASK_TOOL_NAMES, TASK_TOOLS, runTaskTool } from './task-tools'
 import { PERSONAL_INSTRUCTION_TOOLS, REMINDER_CHANGE_TOOL, runPersonalTool } from './personal-tools'
 import { UNDO_TOOLS, recordUndo, runUndoTool, runWithUndo, type UndoStep } from './undo'
@@ -190,6 +191,7 @@ const READ_ONLY = new Set([
   'mis_instrucciones',
   'contexto_persona',
   ...Array.from(NOTIFICATION_READ_ONLY),
+  ...Array.from(VIGILANCIA_READ_ONLY),
   ...TASK_READ_ONLY,
 ])
 
@@ -219,6 +221,8 @@ export function orchestratorTools(): ToolSchema[] {
     ...AGENT_TOOLS,
     ...notificationTools('socio'),
     ...TASK_TOOLS,
+    // Vigilancia de los clientes: semáforo y PDF bajo pedido («informe Vicente»)
+    ...VIGILANCIA_TOOLS,
     ...SECRETARIA_TOOLS.filter((t) => DIRECT_ACTIONS.has(t.function.name)),
   ]
 }
@@ -434,6 +438,8 @@ async function runTool(name: string, args: Record<string, unknown>, ctx: AgentCo
     chatId: ctx.chatId,
   })
   if (notification !== undefined) return notification
+
+  if (VIGILANCIA_TOOL_NAMES.has(name)) return runVigilanciaTool(name, args, ctx.documents)
 
   if (MCP_TOOL_NAMES.has(name)) return runMcpTool(name, args)
 

@@ -18,6 +18,12 @@ export function startRetencionWatchScheduler(): void {
     void runDueFlujos().catch((e) => {
       console.warn('[retencion-flujos]', e instanceof Error ? e.message : e)
     })
+    // Vigilancia del cliente: revisión de cada día, informe semanal y parte de la mañana.
+    void import('@/lib/retencion/vigilancia/delivery')
+      .then((m) => m.runDueVigilancia())
+      .catch((e) => {
+        console.warn('[retencion-vigilancia]', e instanceof Error ? e.message : e)
+      })
     // Calidad: tickets y repositorio del flujo de cambios.
     void import('@/lib/retencion/qa/flow1')
       .then((m) => m.runDueQa())
