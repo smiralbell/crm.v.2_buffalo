@@ -1,3 +1,4 @@
+import { reportWhatsAppSendFailure } from '@/lib/alerts/lead-fallback'
 import { splitText } from '@/lib/telegram-agent/telegram-api'
 import { evolutionApiKey, evolutionBaseUrl, evolutionInstance, normalizePhone } from './config'
 
@@ -52,8 +53,14 @@ function inst(): string {
 
 export async function sendWhatsAppText(phone: string, text: string): Promise<void> {
   const number = normalizePhone(phone)
-  for (const part of splitText(text || '…')) {
-    await call('POST', `/message/sendText/${inst()}`, { number, text: part, linkPreview: false })
+  try {
+    for (const part of splitText(text || '…')) {
+      await call('POST', `/message/sendText/${inst()}`, { number, text: part, linkPreview: false })
+    }
+  } catch (e) {
+    // Canal de respaldo: avisa por correo de que WhatsApp no está enviando.
+    reportWhatsAppSendFailure(e instanceof Error ? e.message : String(e))
+    throw e
   }
 }
 

@@ -1,3 +1,4 @@
+import { sendAiDownAlert } from '@/lib/alerts/lead-fallback'
 import { openRouterDescribeImage, openRouterTranscribeAudio } from '@/lib/openrouter'
 import { runAgent } from '@/lib/telegram-agent/agent'
 import { sendPendingConfirmation } from '@/lib/telegram-agent/confirm'
@@ -114,6 +115,8 @@ async function processMessage(chatId: number, msg: WaIncoming, member: TeamMembe
     } catch (e) {
       console.error('[whatsapp-agent]', e)
       const detail = e instanceof Error ? e.message : String(e)
+      // Canal de respaldo: plantilla por correo (saldo, token o error de la IA)
+      void sendAiDownAlert(detail.slice(0, 300))
       reply = member
         ? // Al equipo no se le enseñan errores internos
           'Ha fallado algo y no he podido terminar. Prueba otra vez en un momento; si sigue, avisa a los socios.'
