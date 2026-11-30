@@ -21,10 +21,17 @@ const TZ = 'Europe/Madrid'
 
 /* ───────────── PDF ───────────── */
 
-const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('es-ES', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '--:--')
+const hora = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString('es-ES', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '--:--'
 const fechaLarga = (dayIso: string) =>
   new Date(`${dayIso}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 const VEREDICTO: Record<ConvReview['veredicto'], string> = { bien: 'Bien', incumple: 'Incumple', dudosa: 'Dudosa', error: 'Sin poder leer' }
+
+/** El periodo revisado («del 29/11 14:05 al 30/11 00:00») o el día, en las revisiones antiguas. */
+function periodo(run: VigRun): string {
+  const c = run.coverage
+  return c?.desde && c.hasta ? `del ${hora(c.desde)} al ${hora(c.hasta)}` : `del ${fechaLarga(run.day)}`
+}
 
 function convLine(c: ConvReview): string {
   return `${c.fuente} ${c.conv_id} · ${hora(c.at)} · ${VEREDICTO[c.veredicto]}${c.normas.length ? ` (${c.normas.join(', ')})` : ''}${c.nota ? ` · nota ${c.nota}/5` : ''} · ${c.motivo}`
@@ -36,15 +43,16 @@ export function dailyPdfOutput(run: VigRun, convs: ConvReview[]): Record<string,
   const m = run.metrics
   const estado = run.estado ? `${ESTADO_LABEL[run.estado]} (${run.estado})` : 'Sin terminar'
   const out: Record<string, unknown> = {
-    resumen: `Estado del ${fechaLarga(run.day)}: ${estado}. ${run.razones.join('. ')}.${
-      c ? ` Se contaron ${c.total} conversaciones y llamadas y se leyeron enteras ${c.revisadas}.` : ''
+    resumen: `Estado ${periodo(run)}: ${estado}. ${run.razones.join('. ')}.${
+      c ? ` Se revisaron las conversaciones y llamadas nuevas desde la revisión anterior: ${c.total}${c.recortado ? ` (las más recientes de ${c.encontradas})` : ''}, y se leyeron enteras ${c.revisadas}.` : ''
     }`,
     como_se_ha_revisado: {
       Recuento: c?.verificable
-        ? 'El sistema listó por el MCP todas las conversaciones y llamadas del día, página a página y sin IA.'
+        ? `El sistema listó por el MCP todas las conversaciones y llamadas nuevas ${periodo(run)}, página a página y sin IA.`
         : `No se pudo contar con seguridad: ${c?.motivo || 'sin datos'}`,
       Lectura: `Cada una se abrió y se leyó entera, una por una, y se comprobó contra ${m?.normas_comprobadas ?? 0} normas del cliente${run.usage ? ` con el modelo ${run.usage.model}` : ''}.`,
-      'Conversaciones del día': c?.total ?? 0,
+      ...(c?.recortado ? { 'Nuevas en el periodo': c.encontradas ?? c.total, Tope: `Se revisan como mucho las ${c.total} más recientes` } : {}),
+      'Conversaciones revisadas': c?.total ?? 0,
       'Leídas enteras': c?.revisadas ?? 0,
       'Sin poder leer': c?.sin_leer ?? 0,
       ...(c && Object.keys(c.por_fuente).length ? Object.fromEntries(Object.entries(c.por_fuente).map(([k, v]) => [`Por fuente: ${k}`, v])) : {}),
@@ -66,7 +74,8 @@ export function dailyPdfOutput(run: VigRun, convs: ConvReview[]): Record<string,
     if (Object.keys(m.por_resultado).length) out.como_acabaron = m.por_resultado
   }
   const inc = convs.filter((x) => x.veredicto === 'incumple')
-  out.incumplimientos = inc.length ? inc.map(convLine) : ['Ninguno.']
+  // Cada fallo viene con la mejora que lo evitaría
+  out.incumplimientos = inc.length ? inc.map((x) => `${convLine(x)}${x.mejora ? ` → Mejora: ${x.mejora}` : ''}`) : ['Ninguno.']
   const dud = convs.filter((x) => x.veredicto === 'dudosa')
   if (dud.length) out.casos_dudosos = dud.map(convLine)
   const err = convs.filter((x) => x.veredicto === 'error')
@@ -75,7 +84,7 @@ export function dailyPdfOutput(run: VigRun, convs: ConvReview[]): Record<string,
   if (ideas.length) out.posibles_mejoras = ideas.slice(0, 30)
   out.anexo_todas_las_conversaciones_revisadas = convs.length
     ? [...convs].sort((a, b) => String(a.at).localeCompare(String(b.at))).map(convLine)
-    : ['No hubo conversaciones en el día.']
+    : ['No hubo conversaciones nuevas en el periodo.']
   return out
 }
 

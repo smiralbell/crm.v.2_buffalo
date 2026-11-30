@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Brain as BrainIcon, CheckCircle2, GitBranch, Loader2, Play, Radar, Sparkles, Square } from 'lucide-react'
+import { Brain as BrainIcon, CheckCircle2, ListChecks, Loader2, Play, Radar, ShieldCheck, Square } from 'lucide-react'
 import s from './qa.module.css'
-import Flow1ConfigForm from './Flow1Config'
-import type { BrainPublic, Flow1Config, TourStep } from '@/lib/retencion/qa/types'
-import { DEFAULT_FLOW1 } from '@/lib/retencion/qa/types'
+import type { BrainPublic, TourStep } from '@/lib/retencion/qa/types'
 
 /**
  * Tutorial guiado de la calidad de un proyecto: ventanas que van indicando el siguiente
- * paso desde el principio (fuentes → rastreo → cerebro listo → flujo de cambios).
+ * paso desde el principio (fuentes → rastreo → cerebro listo → normas).
  */
 
-const NUMBERED: TourStep[] = ['fuentes', 'rastreo', 'cerebro', 'flujo1']
+const NUMBERED: TourStep[] = ['fuentes', 'rastreo', 'cerebro']
 
 function Dots({ step }: { step: TourStep }) {
   const idx = NUMBERED.indexOf(step)
@@ -64,8 +62,6 @@ export default function GuidedTour({
   onStart,
   onStop,
   onOpenSheet,
-  onGoFlow,
-  onSaveFlow1,
   onClose,
 }: {
   projectName: string
@@ -77,9 +73,7 @@ export default function GuidedTour({
   onStep: (s: TourStep) => void
   onStart: () => Promise<void>
   onStop: () => Promise<void>
-  onOpenSheet: (s: 'repo' | 'cerebro' | null) => void
-  onGoFlow: (f: 'cerebro' | 'cambios') => void
-  onSaveFlow1: (c: Flow1Config) => Promise<boolean>
+  onOpenSheet: (s: 'repo' | 'cerebro' | 'normas' | null) => void
   onClose: () => void
 }) {
   const [hidden, setHidden] = useState(false)
@@ -102,25 +96,27 @@ export default function GuidedTour({
     onClose()
   }
 
-  if (finished) {
+  // «flujo1» era el antiguo paso del flujo de cambios: ahora se cierra el tutorial en las normas
+  if (finished || step === 'flujo1') {
     return (
       <div className={s.tourFloat} role="dialog" aria-label="Todo listo">
         <span className={s.eyebrow}>Listo</span>
         <h3 className="text-lg font-semibold tracking-tight text-gray-900">Todo en marcha</h3>
-        <p className="text-sm text-gray-500">Las normas que ha propuesto el cerebro te esperan en la bandeja. Apruébalas y serán la base de las pruebas.</p>
+        <p className="text-sm text-gray-500">Las normas que ha propuesto el cerebro te esperan en «Normas». Apruébalas: Vigilancia revisará cada conversación contra ellas.</p>
         <div className="flex gap-2">
           <button
             type="button"
             className="inline-flex h-10 flex-1 items-center justify-center rounded-full bg-gray-900 px-4 text-sm font-medium text-white"
             onClick={() => {
               setFinished(false)
-              onGoFlow('cambios')
+              if (step !== 'hecho') onStep('hecho')
+              onOpenSheet('normas')
               onClose()
             }}
           >
-            Abrir la bandeja
+            Abrir las normas
           </button>
-          <button type="button" className={s.btn} onClick={() => { setFinished(false); onClose() }}>
+          <button type="button" className={s.btn} onClick={() => { setFinished(false); if (step !== 'hecho') onStep('hecho'); onClose() }}>
             Cerrar
           </button>
         </div>
@@ -143,17 +139,17 @@ export default function GuidedTour({
               </div>
             </div>
             <div className={s.stepRow}>
-              <span className={s.stepNum}><GitBranch className="h-4 w-4" /></span>
+              <span className={s.stepNum}><ListChecks className="h-4 w-4" /></span>
               <div>
-                <p className="text-sm font-semibold text-gray-900">El flujo de cambios</p>
-                <p className="text-sm text-gray-500">Cada mejora se convierte en una norma que se puede probar.</p>
+                <p className="text-sm font-semibold text-gray-900">Las normas</p>
+                <p className="text-sm text-gray-500">Lo que el agente tiene que cumplir. Las propone el cerebro y las apruebas tú.</p>
               </div>
             </div>
             <div className={s.stepRow}>
-              <span className={s.stepNum}><Sparkles className="h-4 w-4" /></span>
+              <span className={s.stepNum}><ShieldCheck className="h-4 w-4" /></span>
               <div>
-                <p className="text-sm font-semibold text-gray-900">Después</p>
-                <p className="text-sm text-gray-500">Vigilar las conversaciones reales y proponer mejoras.</p>
+                <p className="text-sm font-semibold text-gray-900">Vigilancia</p>
+                <p className="text-sm text-gray-500">Cada día lee las conversaciones nuevas contra las normas y, si algo falla, propone la mejora.</p>
               </div>
             </div>
           </div>
@@ -162,7 +158,7 @@ export default function GuidedTour({
               type="button"
               className="inline-flex h-11 flex-1 items-center justify-center rounded-full bg-gray-900 px-5 text-sm font-medium text-white"
               onClick={() => {
-                onGoFlow('cerebro')
+                onOpenSheet(null)
                 onStep('fuentes')
               }}
             >
@@ -311,11 +307,11 @@ export default function GuidedTour({
               type="button"
               className="inline-flex h-11 flex-1 items-center justify-center rounded-full bg-gray-900 px-5 text-sm font-medium text-white"
               onClick={() => {
-                onGoFlow('cambios')
-                onStep('flujo1')
+                onStep('hecho')
+                setFinished(true)
               }}
             >
-              Siguiente: el flujo de cambios
+              Siguiente: las normas
             </button>
             <button
               type="button"
@@ -335,36 +331,6 @@ export default function GuidedTour({
     )
   }
 
-  // flujo1
-  return (
-    <div className={s.tourBackdrop}>
-      <div className={s.tourModal} role="dialog" aria-label="Paso 4: flujo de cambios">
-        <div className="flex items-center justify-between">
-          <span className={s.eyebrow}>Paso 4 · Flujo de cambios</span>
-          <Dots step={step} />
-        </div>
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-gray-900">¿De dónde llegan las mejoras?</h2>
-          <p className="mt-1 text-sm text-gray-500">Elige una o varias. Cada mejora se convierte en una norma que espera tu aprobación.</p>
-        </div>
-        <Flow1ConfigForm
-          initial={DEFAULT_FLOW1}
-          saving={busy}
-          submitLabel="Activar el flujo"
-          onSave={async (c) => {
-            setBusy(true)
-            const ok = await onSaveFlow1(c)
-            setBusy(false)
-            if (ok) {
-              setFinished(true)
-              onStep('hecho')
-            }
-          }}
-        />
-        <button type="button" className="self-start text-[12px] text-gray-400 hover:text-gray-600" onClick={later}>
-          Seguir más tarde
-        </button>
-      </div>
-    </div>
-  )
+
+  return null
 }

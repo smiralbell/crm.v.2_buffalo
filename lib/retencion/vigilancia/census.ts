@@ -3,7 +3,7 @@ import { callMcpTool, inspectMcp, type McpConnection } from '@/lib/retencion/mcp
 import { listMcpServers } from '@/lib/retencion/mcp/store'
 import { extractJson } from '@/lib/retencion/qa/brain-format'
 import { qaChat, type ChatUsage } from '@/lib/retencion/qa/llm'
-import { fillArgs, inPeriod, itemsFromPage, unverifiableReason } from './census-parse'
+import { fillArgs, inPeriod, itemsFromPage, keepNewest, unverifiableReason } from './census-parse'
 import type { CensusItem, SourceMap, VigMapping } from './types'
 
 /**
@@ -21,6 +21,8 @@ export async function projectConnections(proyectoId: string): Promise<Conn[]> {
 }
 
 const MAX_PAGES = 60
+/** Tope de seguridad de lo que se apunta del listado (luego se quedan las `max` más recientes) */
+const HARD_CAP = 5000
 
 const MAP_PROMPT = `Eres un ingeniero que conecta el sistema de vigilancia de Buffalo con el MCP de un cliente.
 Tienes la lista de herramientas (solo lectura) de sus servidores MCP. Hay que poder listar TODAS las conversaciones (chat, WhatsApp, web…) y TODAS las llamadas de un día concreto, y leer cada una entera.
@@ -158,9 +160,15 @@ export type CensusResult = {
   motivo: string | null
   truncado: boolean
   por_fuente: Record<string, number>
+  /** Cuántas había en el periodo antes de quedarse con las `max` más recientes */
+  encontradas: number
+  recortado: boolean
 }
 
-/** Cuenta todas las conversaciones y llamadas del periodo, página a página, sin IA. */
+/**
+ * Cuenta todas las conversaciones y llamadas del periodo, página a página, sin IA, y se
+ * queda con las `max` más recientes (si hay más, lo apunta en `recortado`).
+ */
 export async function runCensus(
   conns: Conn[],
   mapping: VigMapping,
@@ -169,7 +177,7 @@ export async function runCensus(
   max: number,
   check: () => void
 ): Promise<CensusResult> {
-  const out: CensusResult = { items: [], verificable: true, motivo: null, truncado: false, por_fuente: {} }
+  const out: CensusResult = { items: [], verificable: true, motivo: null, truncado: false, por_fuente: {}, encontradas: 0, recortado: false }
   const motivos: string[] = []
   if (!mapping.sources.length) {
     return { ...out, verificable: false, motivo: mapping.problema || 'No se sabe cómo listar las conversaciones de este MCP.' }
@@ -188,7 +196,6 @@ export async function runCensus(
       continue
     }
     const seen = new Set<string>()
-    let count = 0
     for (let page = 0; page < MAX_PAGES; page++) {
       check()
       const args = fillArgs(src.list_args, { desde, hasta, pagina: page + 1, offset: page * src.page_size, limite: src.page_size })
@@ -216,12 +223,11 @@ export async function runCensus(
         fresh++
         if (it.at && new Date(it.at).getTime() < desde.getTime()) older++
         if (!inPeriod(it, desde, hasta, src.date_filter)) continue
-        if (out.items.length >= max) {
+        if (out.items.length >= HARD_CAP) {
           out.truncado = true
           break
         }
         out.items.push(it)
-        count++
       }
       if (out.truncado) break
       // Fin: sin paginación, página vacía, sin nada nuevo, o (sin filtro de fecha) ya todo es anterior al día
@@ -240,9 +246,13 @@ export async function runCensus(
         motivos.push(`«${src.list_tool}» tiene más de ${MAX_PAGES} páginas.`)
       }
     }
-    out.por_fuente[src.fuente] = (out.por_fuente[src.fuente] || 0) + count
   }
   out.motivo = motivos.length ? motivos.join(' ') : null
+  const kept = keepNewest(out.items, max)
+  out.items = kept.items
+  out.encontradas = kept.encontradas
+  out.recortado = kept.recortado
+  for (const it of out.items) out.por_fuente[it.fuente] = (out.por_fuente[it.fuente] || 0) + 1
   return out
 }
 

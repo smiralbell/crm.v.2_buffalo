@@ -10,18 +10,13 @@ export function startRetencionWatchScheduler(): void {
   globalThis.__buffaloRetencionWatch = true
 
   const tick = () => {
-    // El «Informe del sistema» y los flujos propios antiguos ya no se ejecutan (se quitaron de Sistema).
+    // Solo queda Vigilancia: el informe del sistema, los flujos propios, las pruebas de cambios,
+    // conversaciones reales y mejoras ya no se ejecutan (se quitaron de Sistema).
     // Vigilancia del cliente: revisión de cada día, informe semanal y parte de la mañana.
     void import('@/lib/retencion/vigilancia/delivery')
       .then((m) => m.runDueVigilancia())
       .catch((e) => {
         console.warn('[retencion-vigilancia]', e instanceof Error ? e.message : e)
-      })
-    // Calidad: tickets y repositorio del flujo de cambios.
-    void import('@/lib/retencion/qa/flow1')
-      .then((m) => m.runDueQa())
-      .catch((e) => {
-        console.warn('[retencion-qa]', e instanceof Error ? e.message : e)
       })
   }
 

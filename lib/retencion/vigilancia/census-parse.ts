@@ -137,3 +137,23 @@ export function unverifiableReason(src: SourceMap): string | null {
   }
   return null
 }
+
+/** Como mucho se mira esto hacia atrás (la primera vez, o si hace mucho de la última revisión). */
+export const LOOKBACK_DAYS = 7
+
+/**
+ * Desde cuándo se revisa: desde donde llegó la última revisión buena, sin ir más atrás de
+ * LOOKBACK_DAYS. Sin revisión anterior, los últimos LOOKBACK_DAYS días.
+ */
+export function reviewFrom(lastCovered: Date | null, hasta: Date): Date {
+  const floor = new Date(hasta.getTime() - LOOKBACK_DAYS * 86_400_000)
+  if (!lastCovered || lastCovered.getTime() < floor.getTime()) return floor
+  return lastCovered.getTime() > hasta.getTime() ? hasta : lastCovered
+}
+
+/** Se quedan las `max` más recientes (las que no traen fecha, al final). */
+export function keepNewest(items: CensusItem[], max: number): { items: CensusItem[]; encontradas: number; recortado: boolean } {
+  const t = (it: CensusItem) => (it.at ? new Date(it.at).getTime() : Number.NEGATIVE_INFINITY)
+  const sorted = [...items].sort((a, b) => t(b) - t(a))
+  return { items: sorted.slice(0, Math.max(0, max)), encontradas: items.length, recortado: items.length > max }
+}

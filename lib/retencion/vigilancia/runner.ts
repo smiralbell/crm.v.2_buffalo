@@ -6,10 +6,12 @@ import { getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage, Gravedad, Norma } from '@/lib/retencion/qa/types'
 import { RunStopped, checkStop, markFinished, markRunning, raceStop, requestStop } from '@/lib/retencion/run-control'
 import { detectMapping, projectConnections, readConversation, runCensus, type Conn } from './census'
+import { reviewFrom } from './census-parse'
 import { semaforo } from './semaforo'
 import {
   finishVigRun,
   getVigConfig,
+  lastCoveredUntil,
   markVigRunsStopped,
   saveConvReview,
   saveVigConfig,
@@ -77,9 +79,10 @@ Reglas:
 - No escribas nombres, teléfonos, correos ni DNI en tu respuesta.
 - Sé justo: "incumple" solo si hay un fallo claro del agente; "dudosa" si no se puede saber con lo que hay.
 - Escribe en español de España.
+- Si es "incumple" o "dudosa", "mejora" es OBLIGATORIA: el cambio concreto (en el prompt, el flujo, la base de conocimiento o una herramienta) que evitaría que vuelva a pasar. Si es "bien", solo si ves algo claro que mejorar.
 
 Responde SOLO con JSON:
-{"veredicto":"bien|incumple|dudosa","normas_incumplidas":["CÓDIGO"],"motivo":"una o dos frases: qué pasó y por qué","nota":1-5,"resultado":"cita|cualificado|resuelto|derivado|perdido|abandonado|otro","mejora":"una línea si ves algo que mejorar, o null"}`
+{"veredicto":"bien|incumple|dudosa","normas_incumplidas":["CÓDIGO"],"motivo":"una o dos frases: qué pasó y por qué","nota":1-5,"resultado":"cita|cualificado|resuelto|derivado|perdido|abandonado|otro","mejora":"una o dos frases con el cambio concreto, o null"}`
 
 function reviewInput(name: string, brain: string, normas: Norma[], item: CensusItem, text: string): string {
   return [
@@ -139,7 +142,7 @@ async function reviewOne(
     motivo: String(j.motivo || (veredicto === 'bien' ? 'Cumple las normas que aplican.' : '')).slice(0, 600),
     nota: Number.isFinite(nota) && nota >= 1 && nota <= 5 ? Math.round(nota) : null,
     resultado: j.resultado ? String(j.resultado).slice(0, 40) : null,
-    mejora: j.mejora && String(j.mejora).toLowerCase() !== 'null' ? String(j.mejora).slice(0, 300) : null,
+    mejora: j.mejora && String(j.mejora).toLowerCase() !== 'null' ? String(j.mejora).slice(0, 400) : null,
   }
 }
 
@@ -188,7 +191,9 @@ async function execute(runId: string, proyectoId: string, dayIso: string): Promi
   try {
     const cfg = await getVigConfig(proyectoId)
     const conns = await projectConnections(proyectoId)
-    const { desde, hasta } = dayBounds(dayIso)
+    // Desde donde llegó la revisión anterior hasta el final del día (o ahora, si es hoy)
+    const { hasta } = dayBounds(dayIso)
+    const desde = reviewFrom(await lastCoveredUntil(proyectoId, hasta), hasta)
     const [row, normasAll, proj, ops] = await Promise.all([
       getBrainRow(proyectoId),
       listNormas(proyectoId),
@@ -208,7 +213,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string): Promi
     // 2. Recuento sin IA
     const census = conns.length
       ? await runCensus(conns, mapping || { sources: [], problema: null, checked_at: null }, desde, hasta, cfg.max_conversaciones, () => checkStop(key))
-      : { items: [], verificable: false, motivo: 'El proyecto no tiene ningún MCP conectado.', truncado: false, por_fuente: {} }
+      : { items: [], verificable: false, motivo: 'El proyecto no tiene ningún MCP conectado.', truncado: false, por_fuente: {}, encontradas: 0, recortado: false }
 
     // 3. Cada una, leída entera y revisada
     const reviews: ConvReview[] = []
@@ -246,6 +251,10 @@ async function execute(runId: string, proyectoId: string, dayIso: string): Promi
       sin_leer: census.items.length - leidas.length,
       truncado: census.truncado,
       por_fuente: census.por_fuente,
+      desde: desde.toISOString(),
+      hasta: hasta.toISOString(),
+      encontradas: census.encontradas,
+      recortado: census.recortado,
     }
     const metrics: DayMetrics = {
       conversaciones: census.items.length,

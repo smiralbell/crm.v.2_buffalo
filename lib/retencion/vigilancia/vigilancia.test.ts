@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fillArgs, findItems, inPeriod, itemsFromPage, parseDate, parseLoose, unverifiableReason } from './census-parse'
+import { fillArgs, findItems, inPeriod, itemsFromPage, keepNewest, parseDate, parseLoose, reviewFrom, unverifiableReason } from './census-parse'
 import { digestLine, semaforo } from './semaforo'
 import type { Coverage, DayMetrics, SourceMap } from './types'
 
@@ -109,5 +109,36 @@ describe('semáforo con reglas fijas', () => {
     expect(digestLine('Vicente', 'verde', cov({ total: 47, revisadas: 47 }), met(), [])).toBe(
       '🟢 Vicente: 47/47 leídas enteras · 6 normas · 0 incumplimientos · 0 errores'
     )
+  })
+})
+
+describe('cada revisión: las nuevas desde la anterior, como mucho las 200 más recientes', () => {
+  const hasta = new Date('2026-11-30T23:00:00Z')
+
+  it('arranca donde llegó la revisión anterior', () => {
+    const ayer = new Date('2026-11-29T23:00:00Z')
+    expect(reviewFrom(ayer, hasta)).toEqual(ayer)
+  })
+
+  it('sin revisión anterior, o si hace mucho, mira como mucho 7 días', () => {
+    const tope = new Date('2026-11-23T23:00:00Z')
+    expect(reviewFrom(null, hasta)).toEqual(tope)
+    expect(reviewFrom(new Date('2026-10-01T00:00:00Z'), hasta)).toEqual(tope)
+  })
+
+  it('se queda con las más recientes y dice cuántas había', () => {
+    const items = Array.from({ length: 250 }, (_, i) => ({
+      fuente: 'conversaciones',
+      id: String(i),
+      at: new Date(Date.UTC(2026, 10, 30, 0, i)).toISOString(),
+      raw: null,
+    }))
+    const r = keepNewest([{ fuente: 'conversaciones', id: 'sin-fecha', at: null, raw: null }, ...items], 200)
+    expect(r.items).toHaveLength(200)
+    expect(r.encontradas).toBe(251)
+    expect(r.recortado).toBe(true)
+    expect(r.items[0].id).toBe('249')
+    expect(r.items.some((x) => x.id === 'sin-fecha')).toBe(false)
+    expect(keepNewest(items.slice(0, 10), 200)).toMatchObject({ encontradas: 10, recortado: false })
   })
 })

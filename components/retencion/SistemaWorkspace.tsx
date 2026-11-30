@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { Brain, FlaskConical, Lightbulb, MessagesSquare, ShieldCheck } from 'lucide-react'
+import { Brain, ShieldCheck } from 'lucide-react'
 import QaWorkspace, { type QaView } from '@/components/retencion/qa/QaWorkspace'
 
 /**
- * Pestaña Sistema: la vigilancia del cliente y los flujos de calidad (cerebro, pruebas de
- * cambios, conversaciones reales y mejoras). El «Informe del sistema» y los flujos propios
- * antiguos ya no se muestran ni se ejecutan (sus datos siguen guardados).
+ * Pestaña Sistema: Vigilancia (cada día lee las conversaciones nuevas contra las normas y
+ * propone la mejora de cada fallo) y Cerebro (cómo funciona el sistema y sus normas, la
+ * base de la que depende Vigilancia). Los flujos antiguos (informe del sistema, flujos
+ * propios, pruebas de cambios, conversaciones reales y mejoras) ya no se muestran ni se
+ * ejecutan; sus datos siguen guardados.
  */
 export default function SistemaWorkspace({
   proyectoId,
@@ -29,9 +31,6 @@ export default function SistemaWorkspace({
   const tabs: { id: QaView; label: string; icon: typeof Brain; tour?: string }[] = [
     { id: 'vigilancia', label: 'Vigilancia', icon: ShieldCheck },
     { id: 'cerebro', label: 'Cerebro', icon: Brain, tour: 'flujo-cerebro' },
-    { id: 'cambios', label: 'Pruebas de cambios', icon: FlaskConical },
-    { id: 'real', label: 'Conversaciones reales', icon: MessagesSquare },
-    { id: 'mejoras', label: 'Mejoras', icon: Lightbulb },
   ]
 
   return (

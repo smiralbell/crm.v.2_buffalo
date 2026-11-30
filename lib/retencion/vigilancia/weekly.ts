@@ -175,7 +175,7 @@ async function execWeekly(id: string, proyectoId: string, weekStart: string): Pr
       proximos_pasos: strs(j.proximos_pasos),
     }
 
-    // Las mejoras que son reglas de comportamiento van a la bandeja del flujo de cambios
+    // Las mejoras que son reglas de comportamiento van a «Normas» (la bandeja del Cerebro)
     for (let i = 0; i < mejoras.length; i++) {
       const it = mejoras[i]
       if (!it.norma_propuesta) continue

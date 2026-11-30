@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   FileText,
+  ListChecks,
   GitBranch,
   Loader2,
   Lock,
@@ -21,6 +22,7 @@ import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
 import { FanWire, FlowNode, LineWire, ProgressRing, timeAgo, type NodeState } from './FlowBits'
+import NormasSheet from './NormasSheet'
 import type { Brain, BrainEstimate, BrainPhase, BrainPhaseId, BrainPublic, GithubRepo } from '@/lib/retencion/qa/types'
 
 export type BrainSources = {
@@ -32,7 +34,7 @@ export type BrainSources = {
 }
 
 export type BrainData = { brain: BrainPublic; sources: BrainSources }
-export type BrainSheet = 'crm' | 'repo' | 'mcp' | 'arana' | 'cerebro' | null
+export type BrainSheet = 'crm' | 'repo' | 'mcp' | 'arana' | 'cerebro' | 'normas' | null
 
 const PHASE_LABEL: Record<BrainPhaseId, string> = { crm: 'CRM', repo: 'Repositorio', mcp: 'MCP', ia: 'Cerebro' }
 
@@ -62,7 +64,6 @@ export default function BrainPanel({
   onStop,
   onSaved,
   onGoMcp,
-  onGoInbox,
   onTutorial,
 }: {
   proyectoId: string
@@ -74,7 +75,6 @@ export default function BrainPanel({
   onStop: () => Promise<void>
   onSaved: (d: BrainData) => void
   onGoMcp: () => void
-  onGoInbox: () => void
   onTutorial: () => void
 }) {
   const b = data?.brain
@@ -91,6 +91,15 @@ export default function BrainPanel({
   const [starting, setStarting] = useState(false)
   const [estimate, setEstimate] = useState<BrainEstimate | null>(null)
   const [estimating, setEstimating] = useState(false)
+  const [pendientes, setPendientes] = useState<number | null>(null)
+
+  // Propuestas de normas por revisar (para el nodo «Normas»)
+  useEffect(() => {
+    fetch(`/api/retencion/proyectos/${proyectoId}/flujo-cambios`)
+      .then(async (r) => (r.ok ? ((await readJson<any>(r)) as { flow: { inbox: { estado: string }[] } }).flow : null))
+      .then((f) => setPendientes(f ? f.inbox.filter((i) => i.estado === 'pendiente').length : null))
+      .catch(() => setPendientes(null))
+  }, [proyectoId, running])
 
   useEffect(() => {
     setRepo(b?.repo_source || data?.sources.repo_default || '')
@@ -245,6 +254,17 @@ export default function BrainPanel({
             onClick={() => onSheet(sheet === 'cerebro' ? null : 'cerebro')}
             tour="cerebro"
           />
+          <LineWire lit={Boolean(brain) && !running} />
+          <FlowNode
+            icon={ListChecks}
+            title="Normas"
+            sub={pendientes ? `${pendientes} por revisar` : brain ? 'Al día' : 'Pendiente'}
+            badge={pendientes || null}
+            state={running ? 'idle' : brain ? 'done' : 'dim'}
+            selected={sheet === 'normas'}
+            onClick={() => onSheet(sheet === 'normas' ? null : 'normas')}
+            tour="normas"
+          />
         </div>
       </div>
 
@@ -258,14 +278,14 @@ export default function BrainPanel({
       )}
 
       {sheet && (
-        <aside className={`${ws.sheet} ${sheet === 'cerebro' ? ws.sheetWide : ''}`} data-sheet>
+        <aside className={`${ws.sheet} ${sheet === 'cerebro' || sheet === 'normas' ? ws.sheetWide : ''}`} data-sheet>
           <div className={ws.sheetHead}>
             <div>
               <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">
-                {sheet === 'cerebro' ? `Versión ${b?.version ?? 0}` : sheet === 'arana' ? 'Rastreador' : 'Fuente'}
+                {sheet === 'cerebro' ? `Versión ${b?.version ?? 0}` : sheet === 'arana' ? 'Rastreador' : sheet === 'normas' ? 'Lo que tiene que cumplir' : 'Fuente'}
               </p>
               <h3 className="mt-0.5 text-lg font-semibold text-gray-900">
-                {{ crm: 'CRM', repo: 'Repositorio', mcp: 'MCP', arana: 'Araña', cerebro: 'Cerebro' }[sheet]}
+                {{ crm: 'CRM', repo: 'Repositorio', mcp: 'MCP', arana: 'Araña', cerebro: 'Cerebro', normas: 'Normas' }[sheet]}
               </h3>
             </div>
             <button type="button" className={ws.hudBtn} onClick={() => onSheet(null)} aria-label="Cerrar">
@@ -380,9 +400,11 @@ export default function BrainPanel({
               </>
             )}
 
+            {sheet === 'normas' && <NormasSheet proyectoId={proyectoId} isAdmin={isAdmin} onCount={setPendientes} />}
+
             {sheet === 'cerebro' &&
               (brain ? (
-                <BrainView proyectoId={proyectoId} brain={brain} docsCount={b?.docs_count ?? 0} onGoInbox={onGoInbox} />
+                <BrainView proyectoId={proyectoId} brain={brain} docsCount={b?.docs_count ?? 0} onGoInbox={() => onSheet('normas')} />
               ) : (
                 <p className="text-sm text-gray-500">Lanza el rastreo para construirlo.</p>
               ))}
@@ -627,7 +649,7 @@ function BrainView({ proyectoId, brain, docsCount, onGoInbox }: { proyectoId: st
       {brain.normas_propuestas.length > 0 && (
         <button type="button" className={ws.hudBtn} onClick={onGoInbox}>
           <Check className="h-3.5 w-3.5" />
-          Revisar normas propuestas en la bandeja
+          Revisar las normas propuestas
         </button>
       )}
 

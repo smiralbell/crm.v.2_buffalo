@@ -27,6 +27,8 @@ const VEREDICTO: Record<ConvReview['veredicto'], { t: string; cls: string }> = {
   error: { t: 'Sin leer', cls: '' },
 }
 
+const fechaHora = (iso: string) =>
+  new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const dia = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })
 const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '')
 
@@ -296,27 +298,27 @@ export default function VigilanciaPanel({
                   </select>
                 </div>
                 <div className={ws.field}>
-                  <label>Tope de conversaciones por día</label>
+                  <label>Máximo de conversaciones por revisión</label>
                   <select
                     value={cfg.max_conversaciones}
                     disabled={!isAdmin || busy === 'config'}
                     onChange={(e) => void call('config', 'PATCH', { max_conversaciones: Number(e.target.value) })}
                   >
-                    {[100, 300, 600, 1000, 2000].map((n) => (
+                    {[50, 100, 200, 300, 500, 1000].map((n) => (
                       <option key={n} value={n}>
                         {n}
                       </option>
                     ))}
                   </select>
                 </div>
-                <p className="text-[13px] text-gray-500">Si un día hay más conversaciones que el tope, el estado sale naranja y lo dice: nunca se da por bueno algo que no se ha leído.</p>
+                <p className="text-[13px] text-gray-500">Cada revisión coge las conversaciones nuevas desde la anterior. Si hay más que el máximo, se leen las más recientes y el informe dice cuántas había.</p>
               </>
             )}
 
             {sheet === 'recuento' && (
               <>
                 <p className="text-sm text-gray-600">
-                  El sistema lista por el MCP todas las conversaciones y llamadas del día, página a página y sin IA, y apunta cuántas hay. La IA solo ayuda una vez a entender qué herramienta lista y cómo; después se comprueba con una llamada real.
+                  El sistema lista por el MCP todas las conversaciones y llamadas nuevas desde la revisión anterior (como mucho, las {cfg?.max_conversaciones ?? 200} más recientes), página a página y sin IA, y apunta cuántas hay. La IA solo ayuda una vez a entender qué herramienta lista y cómo; después se comprueba con una llamada real.
                 </p>
                 {!mcpOk ? (
                   <>
@@ -469,6 +471,12 @@ export default function VigilanciaPanel({
                         </div>
                       </div>
                     )}
+                    {shown.coverage?.desde && shown.coverage.hasta && (
+                      <p className="text-[13px] text-gray-500">
+                        Conversaciones nuevas del {fechaHora(shown.coverage.desde)} al {fechaHora(shown.coverage.hasta)}
+                        {shown.coverage.recortado ? ` · había ${shown.coverage.encontradas}: se han leído las ${shown.coverage.total} más recientes` : ''}
+                      </p>
+                    )}
                     {shown.coverage && !shown.coverage.verificable && (
                       <p className="flex items-start gap-2 rounded-2xl bg-gray-100 px-3 py-2 text-[13px] text-gray-700">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -524,7 +532,7 @@ export default function VigilanciaPanel({
             {sheet === 'semana' && (
               <>
                 <p className="text-sm text-gray-600">
-                  Los lunes se revisa la semana entera: números frente a la anterior, qué ha fallado, la calidad, lo que funciona y las posibles mejoras, ordenadas por impacto. Las que son normas nuevas entran en la bandeja del Cerebro.
+                  Los lunes se revisa la semana entera: números frente a la anterior, qué ha fallado, la calidad, lo que funciona y las posibles mejoras, ordenadas por impacto. Las que son normas nuevas entran en «Normas», dentro del Cerebro.
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {data?.weekly.slice(0, 8).map((w) => (
@@ -572,7 +580,7 @@ export default function VigilanciaPanel({
                             </span>
                           </span>
                           <span className="whitespace-pre-wrap text-[13px] leading-relaxed text-gray-700">{m.detalle}</span>
-                          {m.norma_propuesta && <span className={s.liSub}>Norma propuesta (en la bandeja): {m.norma_propuesta}</span>}
+                          {m.norma_propuesta && <span className={s.liSub}>Norma propuesta (en Normas): {m.norma_propuesta}</span>}
                           {m.conversaciones.length > 0 && <span className={s.src}>{m.conversaciones.join(' · ')}</span>}
                         </div>
                       ))}

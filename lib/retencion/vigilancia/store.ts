@@ -24,7 +24,7 @@ export function ensureVigTables(): Promise<void> {
           proyecto_id        UUID PRIMARY KEY,
           enabled            BOOLEAN NOT NULL DEFAULT FALSE,
           mapping            JSONB,
-          max_conversaciones INT NOT NULL DEFAULT 300,
+          max_conversaciones INT NOT NULL DEFAULT 200,
           updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )`)
       await query(`
@@ -77,6 +77,9 @@ export function ensureVigTables(): Promise<void> {
         )`)
       await query(`CREATE INDEX IF NOT EXISTS retencion_vig_weekly_proyecto ON retencion_vig_weekly (proyecto_id, week_start DESC)`)
       await query(`CREATE TABLE IF NOT EXISTS retencion_vig_digest (day DATE PRIMARY KEY, sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
+      // Regla nueva: como mucho las 200 más recientes desde la revisión anterior (antes, 300 por día)
+      await query(`ALTER TABLE retencion_vig_config ALTER COLUMN max_conversaciones SET DEFAULT 200`)
+      await query(`UPDATE retencion_vig_config SET max_conversaciones = 200 WHERE max_conversaciones = 300 AND updated_at < '2026-12-01'`)
     })().catch((e) => {
       ensured = null
       throw e
@@ -144,6 +147,24 @@ function toRun(r: RunRow): VigRun {
     started_at: iso(r.started_at) as string,
     finished_at: iso(r.finished_at),
   }
+}
+
+/**
+ * Hasta dónde llegó la última revisión buena antes de `antes` (de ahí arranca la siguiente).
+ * Las revisiones antiguas no guardaban el periodo: se toma el final de su día. Estricto (<) para
+ * que repetir un día vuelva a revisar el mismo periodo en vez de quedarse vacío.
+ */
+export async function lastCoveredUntil(proyectoId: string, antes: Date): Promise<Date | null> {
+  await ensureVigTables()
+  const { rows } = await query<{ t: Date | null }>(
+    `SELECT MAX(h) AS t FROM (
+       SELECT COALESCE((coverage->>'hasta')::timestamptz, ((day + 1)::timestamp AT TIME ZONE 'Europe/Madrid')) AS h
+         FROM retencion_vig_runs
+        WHERE proyecto_id = $1 AND status = 'ok' AND coverage IS NOT NULL AND (coverage->>'verificable')::boolean IS TRUE
+     ) x WHERE h < $2`,
+    [proyectoId, antes]
+  )
+  return rows[0]?.t ? new Date(rows[0].t) : null
 }
 
 /** Abre una ejecución. Si ya hay una en marcha para ese proyecto (con latido reciente), no abre otra. */

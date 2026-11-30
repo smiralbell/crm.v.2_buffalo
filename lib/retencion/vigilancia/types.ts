@@ -43,7 +43,8 @@ export type VigConfig = {
   max_conversaciones: number
 }
 
-export const DEFAULT_VIG_CONFIG: VigConfig = { enabled: false, mapping: null, max_conversaciones: 300 }
+/** Cada revisión lee las conversaciones nuevas desde la anterior: como mucho, las 200 más recientes. */
+export const DEFAULT_VIG_CONFIG: VigConfig = { enabled: false, mapping: null, max_conversaciones: 200 }
 
 /** Una conversación o llamada del día, tal como la cuenta el recuento. */
 export type CensusItem = {
@@ -64,6 +65,12 @@ export type Coverage = {
   /** La lista llegó al tope de páginas o de conversaciones */
   truncado: boolean
   por_fuente: Record<string, number>
+  /** Periodo revisado (desde la revisión anterior); falta en las revisiones antiguas */
+  desde?: string
+  hasta?: string
+  /** Cuántas nuevas había en el periodo y si se cogieron solo las más recientes (el tope) */
+  encontradas?: number
+  recortado?: boolean
 }
 
 export type Veredicto = 'bien' | 'incumple' | 'dudosa' | 'error'
