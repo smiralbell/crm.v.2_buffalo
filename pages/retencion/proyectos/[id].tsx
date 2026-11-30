@@ -7,8 +7,7 @@ import IncidentsPanel from '@/components/retencion/IncidentsPanel'
 import McpPanel from '@/components/retencion/McpPanel'
 import SistemaWorkspace from '@/components/retencion/SistemaWorkspace'
 import TicketsPanel from '@/components/retencion/TicketsPanel'
-import WatchSystemPanel from '@/components/retencion/WatchSystemPanel'
-import { ArrowLeft, AlertCircle, Link2, Clock, FileText } from 'lucide-react'
+import { ArrowLeft, AlertCircle, Link2 } from 'lucide-react'
 import type { ProyectoRow } from '@/lib/engranaje5/project-services'
 
 type Tab = 'incidencias' | 'tickets' | 'sistema' | 'mcp'
@@ -27,7 +26,6 @@ function isValidTab(v: unknown): v is Tab {
 export default function RetencionProyectoDetailPage() {
   const router = useRouter()
   const { loading: authLoading, user } = useAuth()
-  const [sistemaWatch, setSistemaWatch] = useState(true)
   const { id, tab: urlTab } = router.query
 
   const [activeTab, setActiveTab] = useState<Tab>('incidencias')
@@ -36,8 +34,6 @@ export default function RetencionProyectoDetailPage() {
   const [proyecto, setProyecto] = useState<ProyectoRow | null>(null)
   const [webhookOpen, setWebhookOpen] = useState(false)
   const [connectionOpen, setConnectionOpen] = useState(false)
-  const [scheduleOpen, setScheduleOpen] = useState(false)
-  const [intervalLabel, setIntervalLabel] = useState('Frecuencia')
 
   useEffect(() => {
     if (!router.isReady || authLoading) return
@@ -129,25 +125,6 @@ export default function RetencionProyectoDetailPage() {
                   Conexión
                 </button>
               )}
-              {activeTab === 'sistema' && sistemaWatch && (
-                <div className="flex items-center gap-2">
-                  <Link
-                    href={`/retencion/proyectos/${proyecto.id}/informes`}
-                    className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-gray-50"
-                  >
-                    <FileText className="h-4 w-4" />
-                    Ver informes
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => setScheduleOpen(true)}
-                    className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-gray-50"
-                  >
-                    <Clock className="h-4 w-4" />
-                    {intervalLabel}
-                  </button>
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -183,22 +160,7 @@ export default function RetencionProyectoDetailPage() {
 
         {proyecto && activeTab === 'sistema' && (
           <div className="min-h-0 flex-1 pt-3">
-            <SistemaWorkspace
-              proyectoId={proyecto.id}
-              proyectoName={proyecto.name}
-              onGoMcp={() => switchTab('mcp')}
-              canEdit={user?.role !== 'developer'}
-              onWatchSelected={setSistemaWatch}
-              watchPanel={
-                <WatchSystemPanel
-                  proyectoId={proyecto.id}
-                  onGoIncidents={() => switchTab('incidencias')}
-                  scheduleOpen={scheduleOpen}
-                  onScheduleOpenChange={setScheduleOpen}
-                  onIntervalLabel={setIntervalLabel}
-                />
-              }
-            />
+            <SistemaWorkspace proyectoId={proyecto.id} proyectoName={proyecto.name} onGoMcp={() => switchTab('mcp')} />
           </div>
         )}
 
