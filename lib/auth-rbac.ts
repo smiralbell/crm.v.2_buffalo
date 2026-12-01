@@ -63,6 +63,7 @@ export const DEVELOPER_API_PREFIXES = [
   '/api/tickets/',
   '/api/team-members',
   '/api/tareas',
+  '/api/ayuda/',
 ] as const
 
 export const COMERCIAL_API_PREFIXES = [
@@ -71,6 +72,7 @@ export const COMERCIAL_API_PREFIXES = [
   '/api/pipelines/',
   '/api/developer/invoices',
   '/api/tareas',
+  '/api/ayuda/',
 ] as const
 
 export function isAdmin(user: AuthUser): boolean {

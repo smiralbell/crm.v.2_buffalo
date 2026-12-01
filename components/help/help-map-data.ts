@@ -1,0 +1,597 @@
+import {
+  AlertTriangle,
+  BellRing,
+  Bot,
+  Brain,
+  CalendarDays,
+  Database,
+  Facebook,
+  FileText,
+  FolderKanban,
+  Github,
+  Globe,
+  HardDrive,
+  Instagram,
+  Kanban,
+  Landmark,
+  LayoutDashboard,
+  LifeBuoy,
+  ListTodo,
+  Mail,
+  MapPin,
+  Megaphone,
+  MessageCircle,
+  Mic,
+  Monitor,
+  Newspaper,
+  Phone,
+  Plug,
+  Receipt,
+  Route,
+  Search,
+  Send,
+  Server,
+  ShieldCheck,
+  Sparkles,
+  Undo2,
+  UserCog,
+  Users,
+  Video,
+  Workflow,
+  type LucideIcon,
+} from 'lucide-react'
+
+/**
+ * Datos de los dos mapas de la Ayuda (CRM y Agente de IA). Sacados del código:
+ * páginas de `pages/`, `lib/integrations`, `lib/marketing`, `lib/enable-banking`,
+ * los agentes de `lib/telegram-agent`, `lib/team-agent`, `lib/whatsapp-agent`
+ * y `lib/demos/crm-assistant-*`, y las variables de entorno que leen.
+ */
+
+export type MapGroup = {
+  id: string
+  label: string
+  /** Fondo suave del sector y color del texto del grupo */
+  soft: string
+  strong: string
+}
+
+/** Logo de la tarjeta: un icono o unas letras, en el color de la marca. */
+export type MapLogo = { icon: LucideIcon; color: string } | { text: string; color: string }
+
+export type MapNode = {
+  id: string
+  label: string
+  sub: string
+  group: string
+  ring: 1 | 2
+  logo: MapLogo
+  what: string
+  data: string[]
+  /** Variables o sitio donde se configura */
+  config?: string
+  href?: string
+  hrefLabel?: string
+  /** Clave en /api/ayuda/estado */
+  statusKey?: string
+  links?: string[]
+}
+
+export type MapCenter = { title: string; sub: string; kind: 'crm' | 'agent' }
+
+export type MapSpec = { center: MapCenter; groups: MapGroup[]; nodes: MapNode[] }
+
+const G = {
+  modulos: { id: 'modulos', label: 'Módulos', soft: '#ecfdf5', strong: '#047857' },
+  marketing: { id: 'marketing', label: 'Marketing', soft: '#fdf2f8', strong: '#be185d' },
+  google: { id: 'google', label: 'Google', soft: '#eff6ff', strong: '#1d4ed8' },
+  mensajeria: { id: 'mensajeria', label: 'Mensajería y avisos', soft: '#f0fdf4', strong: '#15803d' },
+  finanzas: { id: 'finanzas', label: 'Banca', soft: '#fffbeb', strong: '#b45309' },
+  ventas: { id: 'ventas', label: 'Voz y reuniones', soft: '#f0f9ff', strong: '#0369a1' },
+  infra: { id: 'infra', label: 'IA y sistema', soft: '#f5f3ff', strong: '#6d28d9' },
+  canales: { id: 'canales', label: 'Canales', soft: '#eef2ff', strong: '#4338ca' },
+  agentes: { id: 'agentes', label: 'Agentes', soft: '#ecfdf5', strong: '#047857' },
+  herramientas: { id: 'herramientas', label: 'Herramientas', soft: '#eaecf0', strong: '#374151' },
+  modelos: { id: 'modelos', label: 'Modelos', soft: '#f5f3ff', strong: '#6d28d9' },
+  mcp: { id: 'mcp', label: 'MCP', soft: '#fff7ed', strong: '#c2410c' },
+} satisfies Record<string, MapGroup>
+
+const BRAND = {
+  whatsapp: '#25D366',
+  telegram: '#229ED9',
+  meta: '#0866FF',
+  instagram: '#E1306C',
+  google: '#4285F4',
+  gmail: '#EA4335',
+  drive: '#1FA463',
+  buffalo: '#059669',
+}
+
+/* ───────────────────────────── CRM ───────────────────────────── */
+
+const CRM_NODES: MapNode[] = [
+  // Módulos (anillo interior)
+  {
+    id: 'm-dashboard', label: 'Dashboard', sub: 'resumen y alertas', group: 'modulos', ring: 1,
+    logo: { icon: LayoutDashboard, color: BRAND.buffalo },
+    what: 'La foto del negocio: ingresos, leads, proyectos y las alertas de operaciones.',
+    data: ['Lee de leads, facturas, proyectos y banco', 'Alertas de operaciones y recordatorios'],
+    href: '/dashboard', links: ['enable_banking', 'push'],
+  },
+  {
+    id: 'm-leads', label: 'Leads', sub: 'contactos y reuniones', group: 'modulos', ring: 1,
+    logo: { icon: Users, color: BRAND.buffalo },
+    what: 'Todos los contactos y leads con su estado, notas, correos y reuniones.',
+    data: ['Entran por formularios de Meta, web y Cal.com', 'Correos de Gmail y reuniones de Fireflies en su historial'],
+    href: '/leads', links: ['meta_leads', 'webforms', 'calcom', 'gmail', 'fireflies', 'm-pipelines'],
+  },
+  {
+    id: 'm-pipelines', label: 'Pipelines', sub: 'kanban de ventas', group: 'modulos', ring: 1,
+    logo: { icon: Kanban, color: BRAND.buffalo },
+    what: 'Los embudos en kanban: cada lead es una tarjeta que avanza por etapas.',
+    data: ['Pipeline global, de web y de cold calling', 'Los leads nuevos caen en el pipeline de su origen'],
+    href: '/pipelines', links: ['m-leads', 'meta_leads', 'webforms'],
+  },
+  {
+    id: 'm-marketing', label: 'Marketing', sub: 'pago, orgánico, outbound', group: 'modulos', ring: 1,
+    logo: { icon: Megaphone, color: BRAND.buffalo },
+    what: 'Panel de marketing: inversión, leads por canal, redes, web, email y planificación.',
+    data: ['Meta Ads, Instagram, YouTube y TikTok', 'Search Console y formularios web', 'Email outreach de Warmbly', 'Calendario de publicaciones'],
+    href: '/marketing', links: ['meta_ads', 'instagram', 'zernio', 'warmbly', 'search_console', 'webforms', 'calcom', 'm-blog'],
+  },
+  {
+    id: 'm-comercial', label: 'Cold calling', sub: 'campañas y llamadas', group: 'modulos', ring: 1,
+    logo: { icon: Phone, color: BRAND.buffalo },
+    what: 'Campañas de llamadas en frío, prospectos, callbacks y comisiones del equipo comercial.',
+    data: ['Prospectos buscados con Google Places', 'Demos preparadas y llamadas con Retell'],
+    href: '/coldcalling', links: ['google_places', 'retell', 'fireflies'],
+  },
+  {
+    id: 'm-proyectos', label: 'Proyectos', sub: 'onboarding y entrega', group: 'modulos', ring: 1,
+    logo: { icon: FolderKanban, color: BRAND.buffalo },
+    what: 'Los proyectos de cada cliente: onboarding, checklist, tareas y developers asignados.',
+    data: ['Un cliente es un proyecto, una firma o un primer pago', 'Carpetas del cliente en Google Drive'],
+    href: '/gestion-proyecto', links: ['m-retencion', 'm-tareas', 'google_drive'],
+  },
+  {
+    id: 'm-retencion', label: 'Retención', sub: 'producción y vigilancia', group: 'modulos', ring: 1,
+    logo: { icon: ShieldCheck, color: BRAND.buffalo },
+    what: 'Los proyectos en producción: incidencias, vigilancia del sistema, flujos y MCP de cada cliente.',
+    data: ['Incidencias que mandan los sistemas de los clientes', 'Informes de vigilancia y QA sobre el repositorio (GitHub)'],
+    href: '/retencion', links: ['m-tickets', 'github', 'openrouter'],
+  },
+  {
+    id: 'm-tickets', label: 'Tickets', sub: 'soporte de clientes', group: 'modulos', ring: 1,
+    logo: { icon: LifeBuoy, color: BRAND.buffalo },
+    what: 'Peticiones de soporte de los clientes, con respuestas y estado.',
+    data: ['Entran por webhook desde los sistemas de los clientes', 'Se responden desde el CRM o desde el agente'],
+    href: '/retencion', hrefLabel: 'Abrir Retención', links: ['m-retencion'],
+  },
+  {
+    id: 'm-finanzas', label: 'Finanzas', sub: 'facturas y banco', group: 'modulos', ring: 1,
+    logo: { icon: Receipt, color: BRAND.buffalo },
+    what: 'Facturas emitidas y recurrentes, gastos, movimientos del banco y KPI.',
+    data: ['Movimientos del banco (Enable Banking)', 'Facturas en PDF a Google Drive y por correo'],
+    href: '/finances', links: ['enable_banking', 'google_drive', 'smtp'],
+  },
+  {
+    id: 'm-tareas', label: 'Tareas', sub: 'y horas', group: 'modulos', ring: 1,
+    logo: { icon: ListTodo, color: BRAND.buffalo },
+    what: 'Tareas del equipo y de los socios con subtareas, y registro de horas.',
+    data: ['Avisos por WhatsApp al asignar o mover', 'Las crean también los agentes de IA'],
+    href: '/tareas', links: ['whatsapp', 'm-proyectos'],
+  },
+  {
+    id: 'm-calendario', label: 'Calendario', sub: 'reuniones', group: 'modulos', ring: 1,
+    logo: { icon: CalendarDays, color: BRAND.buffalo },
+    what: 'Reuniones del CRM sincronizadas con Google Calendar.',
+    data: ['Eventos de Google Calendar', 'Notas de reunión enlazadas al lead'],
+    href: '/calendario', links: ['google_calendar', 'calcom', 'fireflies'],
+  },
+  {
+    id: 'm-blog', label: 'Blog', sub: 'artículos con IA', group: 'modulos', ring: 1,
+    logo: { icon: Newspaper, color: BRAND.buffalo },
+    what: 'Escribe, programa y publica artículos del blog con IA.',
+    data: ['Texto con OpenRouter, imágenes con OpenAI u OpenRouter', 'Publica por FTP en cdmon'],
+    href: '/marketing?tab=blog', links: ['openrouter', 'openai', 'cdmon'],
+  },
+  {
+    id: 'm-demos', label: 'Demos', sub: 'agentes de voz y chat', group: 'modulos', ring: 1,
+    logo: { icon: Bot, color: BRAND.buffalo },
+    what: 'Demos de agentes para clientes: voz con Retell y chat por WhatsApp.',
+    data: ['Llamadas de Retell y su registro', 'Formularios de acceso para la demo'],
+    href: '/demos', links: ['retell', 'whatsapp', 'openrouter'],
+  },
+  {
+    id: 'm-usuarios', label: 'Usuarios', sub: 'roles y accesos', group: 'modulos', ring: 1,
+    logo: { icon: UserCog, color: BRAND.buffalo },
+    what: 'Usuarios del CRM: socios, developers, project managers y comerciales.',
+    data: ['Rol y proyectos de cada uno', 'Su móvil identifica quién escribe al agente'],
+    href: '/usuarios', links: ['google_login'],
+  },
+
+  // Marketing
+  {
+    id: 'meta_ads', label: 'Meta Ads', sub: 'campañas', group: 'marketing', ring: 2,
+    logo: { icon: Facebook, color: BRAND.meta },
+    what: 'Trae la inversión, el alcance y los resultados de las campañas de Meta.',
+    data: ['Campañas y estadísticas diarias', 'Inversión por canal en el Panel general'],
+    config: 'META_ADS_ACCESS_TOKEN · META_AD_ACCOUNT_IDS', href: '/marketing?tab=meta', statusKey: 'meta_ads', links: ['m-marketing'],
+  },
+  {
+    id: 'meta_leads', label: 'Formularios Meta', sub: 'lead ads', group: 'marketing', ring: 2,
+    logo: { icon: Facebook, color: BRAND.meta },
+    what: 'Cada lead de un formulario de Facebook o Instagram entra solo en el CRM.',
+    data: ['Webhook /api/webhooks/meta', 'Crea contacto, lead y tarjeta en el pipeline'],
+    config: 'META_PAGE_ACCESS_TOKEN · META_VERIFY_TOKEN', href: '/leads', statusKey: 'meta_leads', links: ['m-leads', 'm-pipelines'],
+  },
+  {
+    id: 'instagram', label: 'Instagram', sub: 'API de Meta', group: 'marketing', ring: 2,
+    logo: { icon: Instagram, color: BRAND.instagram },
+    what: 'Publicaciones, alcance y seguidores de Instagram por la API de Meta.',
+    data: ['Métricas de cada publicación', 'Publica lo programado en la Planificación'],
+    config: 'META_INSTAGRAM_ID · META_INSTAGRAM_TOKEN', href: '/marketing?tab=instagram', statusKey: 'instagram', links: ['m-marketing'],
+  },
+  {
+    id: 'zernio', label: 'Zernio', sub: 'YouTube y TikTok', group: 'marketing', ring: 2,
+    logo: { text: 'Z', color: '#111827' },
+    what: 'Conecta YouTube Shorts y TikTok: métricas de vídeos y publicación programada.',
+    data: ['Vistas y seguidores por red', 'Publica lo programado en la Planificación'],
+    config: 'ZERNIO_API_KEY', href: '/marketing?tab=youtube', statusKey: 'zernio', links: ['m-marketing'],
+  },
+  {
+    id: 'warmbly', label: 'Warmbly', sub: 'email outreach', group: 'marketing', ring: 2,
+    logo: { text: 'W', color: '#f97316' },
+    what: 'Campañas de correo en frío: envíos, aperturas y respuestas.',
+    data: ['API en mail-marketing.buffaloia.com/v1', 'Respuestas que pasan a leads'],
+    config: 'WARMBLY_API_KEY · WARMBLY_API_URL', href: '/marketing?tab=email', statusKey: 'warmbly', links: ['m-marketing', 'm-leads'],
+  },
+  {
+    id: 'search_console', label: 'Search Console', sub: 'Google OAuth', group: 'marketing', ring: 2,
+    logo: { icon: Search, color: BRAND.google },
+    what: 'Clics, impresiones y búsquedas de las webs en Google.',
+    data: ['Rendimiento por web y por consulta', 'Se conecta con el permiso de Search Console de Google'],
+    config: 'Marketing → Web → Conectar Google', href: '/marketing?tab=web', statusKey: 'search_console', links: ['m-marketing', 'google_login'],
+  },
+  {
+    id: 'webforms', label: 'Formularios web', sub: 'webs de clientes', group: 'marketing', ring: 2,
+    logo: { icon: Globe, color: '#0f766e' },
+    what: 'Los formularios de las webs mandan sus envíos al CRM.',
+    data: ['Webhook /api/webhooks/webform', 'Crea el lead y lo atribuye a su canal'],
+    config: 'WEBFORM_ALLOWED_ORIGINS', href: '/marketing?tab=web', statusKey: 'webforms', links: ['m-leads', 'm-marketing'],
+  },
+  {
+    id: 'calcom', label: 'Cal.com', sub: 'reservas', group: 'marketing', ring: 2,
+    logo: { icon: CalendarDays, color: '#111827' },
+    what: 'Las reservas de reunión de Cal.com llegan al CRM.',
+    data: ['Webhook /api/webhooks/calcom', 'Reunión en el lead y conversión en Marketing'],
+    config: 'CALCOM_WEBHOOK_SECRET', href: '/leads/reuniones', statusKey: 'calcom', links: ['m-leads', 'm-calendario'],
+  },
+
+  // Google
+  {
+    id: 'google_login', label: 'Login con Google', sub: 'OAuth', group: 'google', ring: 2,
+    logo: { text: 'G', color: BRAND.google },
+    what: 'Los socios entran al CRM con su cuenta de Google.',
+    data: ['Solo correos autorizados', 'La misma conexión da permisos de Calendar, Gmail y Search Console'],
+    config: 'GOOGLE_CLIENT_ID · GOOGLE_CLIENT_SECRET', statusKey: 'google_login', links: ['m-usuarios'],
+  },
+  {
+    id: 'google_calendar', label: 'Google Calendar', sub: 'eventos', group: 'google', ring: 2,
+    logo: { icon: CalendarDays, color: BRAND.google },
+    what: 'Lee y crea reuniones en el calendario de cada socio.',
+    data: ['Eventos y asistentes', 'El agente puede crear reuniones'],
+    config: 'Calendario → Conectar Google', href: '/calendario', statusKey: 'google_calendar', links: ['m-calendario'],
+  },
+  {
+    id: 'gmail', label: 'Gmail', sub: 'historial de correos', group: 'google', ring: 2,
+    logo: { icon: Mail, color: BRAND.gmail },
+    what: 'Lee los correos nuevos de cada buzón conectado y los guarda en el lead.',
+    data: ['Solo lectura (gmail.readonly)', 'Se cruza con los contactos por su correo'],
+    config: 'Permiso de Gmail al conectar Google', href: '/leads', statusKey: 'gmail', links: ['m-leads'],
+  },
+  {
+    id: 'google_drive', label: 'Google Drive', sub: 'facturas y clientes', group: 'google', ring: 2,
+    logo: { icon: HardDrive, color: BRAND.drive },
+    what: 'Guarda facturas, gastos y adjuntos en las carpetas de Drive.',
+    data: ['Facturas emitidas y gastos', 'Carpeta de cada cliente'],
+    config: 'GOOGLE_DRIVE_REFRESH_TOKEN', href: '/finances', statusKey: 'google_drive', links: ['m-finanzas', 'm-proyectos'],
+  },
+  {
+    id: 'google_places', label: 'Google Places', sub: 'búsqueda de negocios', group: 'google', ring: 2,
+    logo: { icon: MapPin, color: '#34A853' },
+    what: 'Busca negocios por zona y sector para las campañas de cold calling.',
+    data: ['Nombre, teléfono y web de cada negocio'],
+    config: 'GOOGLE_PLACES_API_KEY', href: '/coldcalling', statusKey: 'google_places', links: ['m-comercial'],
+  },
+
+  // Mensajería
+  {
+    id: 'whatsapp', label: 'WhatsApp', sub: 'Evolution API', group: 'mensajeria', ring: 2,
+    logo: { icon: MessageCircle, color: BRAND.whatsapp },
+    what: 'El número del agente de IA y los avisos al equipo.',
+    data: ['Mensajes, notas de voz y fotos al agente', 'Avisos de tareas, tickets e incidencias'],
+    config: 'EVOLUTION_API_URL · EVOLUTION_API_KEY · WHATSAPP_AGENT', statusKey: 'whatsapp', links: ['m-tareas', 'm-demos'],
+  },
+  {
+    id: 'telegram', label: 'Telegram', sub: 'bot de los socios', group: 'mensajeria', ring: 2,
+    logo: { icon: Send, color: BRAND.telegram },
+    what: 'El bot de los socios: el mismo agente de IA y los avisos del sistema.',
+    data: ['Conversación con el agente de socios', 'Alertas de operaciones'],
+    config: 'TELEGRAM_BOT_TOKEN · TELEGRAM_AGENT', statusKey: 'telegram', links: ['m-dashboard'],
+  },
+  {
+    id: 'smtp', label: 'Correo saliente', sub: 'SMTP', group: 'mensajeria', ring: 2,
+    logo: { icon: Mail, color: '#0f766e' },
+    what: 'Manda facturas, formularios y correos del CRM.',
+    data: ['Facturas a clientes', 'Correos que envía el agente'],
+    config: 'SMTP_* · INVOICES_SMTP_*', statusKey: 'smtp', links: ['m-finanzas'],
+  },
+  {
+    id: 'push', label: 'Notificaciones', sub: 'push del navegador', group: 'mensajeria', ring: 2,
+    logo: { icon: BellRing, color: '#f59e0b' },
+    what: 'Avisos en el móvil o el ordenador aunque el CRM esté cerrado.',
+    data: ['Alertas y recordatorios'],
+    config: 'VAPID_PUBLIC_KEY · VAPID_PRIVATE_KEY', statusKey: 'push', links: ['m-dashboard'],
+  },
+
+  // Banca
+  {
+    id: 'enable_banking', label: 'Enable Banking', sub: 'movimientos del banco', group: 'finanzas', ring: 2,
+    logo: { icon: Landmark, color: '#b45309' },
+    what: 'Lee los movimientos de la cuenta del banco y los categoriza.',
+    data: ['Movimientos diarios', 'El permiso del banco caduca y hay que renovarlo'],
+    config: 'ENABLEBANKING_APP_ID · ENABLEBANKING_PRIVATE_KEY', href: '/finances', statusKey: 'enable_banking', links: ['m-finanzas', 'm-dashboard'],
+  },
+
+  // Voz y reuniones
+  {
+    id: 'retell', label: 'Retell', sub: 'agentes de voz', group: 'ventas', ring: 2,
+    logo: { icon: Mic, color: '#0369a1' },
+    what: 'Llamadas con agentes de voz para las demos y las llamadas salientes.',
+    data: ['Llamadas, grabaciones y métricas', 'Webhook de demos'],
+    config: 'RETELL_API_KEY · RETELL_PHONE_NUMBER', href: '/demos', statusKey: 'retell', links: ['m-demos', 'm-comercial'],
+  },
+  {
+    id: 'fireflies', label: 'Fireflies', sub: 'notas de reunión', group: 'ventas', ring: 2,
+    logo: { icon: Video, color: '#7c3aed' },
+    what: 'Transcribe las reuniones y deja el resumen en el lead.',
+    data: ['Transcripción y resumen', 'Se cruza con el lead por los asistentes'],
+    config: 'FIREFLIES_API_KEY · FIREFLIES_WEBHOOK_SECRET', href: '/leads/reuniones', statusKey: 'fireflies', links: ['m-leads', 'm-calendario', 'm-comercial'],
+  },
+
+  // IA y sistema
+  {
+    id: 'openrouter', label: 'OpenRouter', sub: 'modelos de IA', group: 'infra', ring: 2,
+    logo: { icon: Sparkles, color: '#6d28d9' },
+    what: 'Los modelos de lenguaje de los agentes, el blog, la vigilancia y las demos.',
+    data: ['Texto, voz transcrita e imágenes descritas'],
+    config: 'OPENROUTER_API_KEY · OPENROUTER_MODEL', statusKey: 'openrouter', links: ['m-blog', 'm-retencion', 'm-demos'],
+  },
+  {
+    id: 'openai', label: 'OpenAI', sub: 'imágenes del blog', group: 'infra', ring: 2,
+    logo: { icon: Brain, color: '#111827' },
+    what: 'Genera las imágenes de los artículos del blog (si se elige en su configuración).',
+    data: ['Imagen destacada del artículo'],
+    config: 'OPENAI_API_KEY', href: '/marketing?tab=blog', statusKey: 'openai', links: ['m-blog'],
+  },
+  {
+    id: 'github', label: 'GitHub', sub: 'código de los clientes', group: 'infra', ring: 2,
+    logo: { icon: Github, color: '#111827' },
+    what: 'La QA de Retención lee el repositorio del proyecto para revisar cambios.',
+    data: ['Solo lectura del código'],
+    config: 'GITHUB_TOKEN', href: '/retencion', statusKey: 'github', links: ['m-retencion'],
+  },
+  {
+    id: 'cdmon', label: 'cdmon', sub: 'FTP del blog', group: 'infra', ring: 2,
+    logo: { icon: Server, color: '#0284c7' },
+    what: 'Sube los artículos publicados del blog al hosting.',
+    data: ['HTML e imágenes del artículo'],
+    config: 'CDMON_FTP_HOST · CDMON_FTP_USER', href: '/marketing?tab=blog', statusKey: 'cdmon', links: ['m-blog'],
+  },
+]
+
+export const CRM_MAP: MapSpec = {
+  center: { title: 'Buffalo CRM', sub: 'módulos e integraciones', kind: 'crm' },
+  groups: [G.modulos, G.marketing, G.google, G.mensajeria, G.finanzas, G.ventas, G.infra],
+  nodes: CRM_NODES,
+}
+
+/* ───────────────────────────── Agente de IA ───────────────────────────── */
+
+const AGENT_NODES: MapNode[] = [
+  // Canales
+  {
+    id: 'a-whatsapp', label: 'WhatsApp', sub: 'Evolution API', group: 'canales', ring: 1,
+    logo: { icon: MessageCircle, color: BRAND.whatsapp },
+    what: 'Socios y equipo escriben al número del agente. Evolution API avisa al CRM de cada mensaje.',
+    data: ['Texto, notas de voz (se transcriben), fotos (se describen) y archivos de texto', 'Solo chats privados: en grupos no contesta', 'Webhook /api/webhooks/whatsapp con secreto'],
+    config: 'WHATSAPP_AGENT · WHATSAPP_AGENT_NUMBERS', statusKey: 'whatsapp', links: ['a-router'],
+  },
+  {
+    id: 'a-telegram', label: 'Telegram', sub: 'bot de los socios', group: 'canales', ring: 1,
+    logo: { icon: Send, color: BRAND.telegram },
+    what: 'El mismo agente de los socios por Telegram. El equipo solo usa WhatsApp.',
+    data: ['Mismo historial, herramientas y avisos que por WhatsApp', 'Borrados con botones de confirmación'],
+    config: 'TELEGRAM_BOT_TOKEN · TELEGRAM_AGENT', statusKey: 'telegram', links: ['a-router'],
+  },
+  {
+    id: 'a-claude', label: 'Claude Code', sub: 'o Cursor, en el ordenador', group: 'canales', ring: 1,
+    logo: { icon: Monitor, color: '#d97706' },
+    what: 'Desde el ordenador se trabaja con el CRM conectando Claude Code o Cursor al MCP del CRM.',
+    data: ['No pasa por WhatsApp ni por el agente'],
+    links: ['a-mcpcrm'],
+  },
+
+  // Agentes
+  {
+    id: 'a-router', label: '¿Quién escribe?', sub: 'por el móvil', group: 'agentes', ring: 1,
+    logo: { icon: Route, color: '#047857' },
+    what: 'La identidad sale siempre del número de móvil. La IA nunca decide quién es nadie.',
+    data: ['Móvil de socio → agente de socios', 'Móvil de un developer o PM en Usuarios → agente del equipo', 'Cualquier otro número → no contesta'],
+    href: '/usuarios', hrefLabel: 'Abrir Usuarios', links: ['a-whatsapp', 'a-telegram', 'a-socios', 'a-equipo'],
+  },
+  {
+    id: 'a-socios', label: 'Agente de socios', sub: 'todo el CRM', group: 'agentes', ring: 1,
+    logo: { icon: Bot, color: '#047857' },
+    what: 'Ve y gestiona todo el CRM: leads, proyectos, finanzas, tareas, retención y avisos.',
+    data: ['Consulta los datos con herramientas: no inventa', 'Reúne el contexto de una persona antes de responder', 'Borrar pide confirmación; «deshacer» revierte lo último'],
+    links: ['a-router', 'a-subagentes', 'a-db', 'a-leads', 'a-tareas', 'a-retencion', 'a-tickets', 'a-correo', 'a-docs', 'a-avisos', 'a-memoria', 'a-deshacer', 'a-modelos', 'a-mcpclientes'],
+  },
+  {
+    id: 'a-equipo', label: 'Agente del equipo', sub: 'developers y PM', group: 'agentes', ring: 1,
+    logo: { icon: Users, color: '#047857' },
+    what: 'Cada developer o PM habla con su propio agente, que solo ve lo suyo.',
+    data: ['Sus tareas y subtareas', 'Retención y tickets de sus proyectos', 'Nunca ve finanzas, precios ni la configuración'],
+    href: '/tareas', hrefLabel: 'Abrir Tareas', links: ['a-router', 'a-tareas', 'a-retencion', 'a-tickets', 'a-leads', 'a-docs', 'a-avisos', 'a-modelos', 'a-mcpclientes'],
+  },
+  {
+    id: 'a-subagentes', label: 'Subagentes', sub: 'uno por módulo', group: 'agentes', ring: 1,
+    logo: { icon: Workflow, color: '#047857' },
+    what: 'El agente de socios reparte el trabajo largo entre subagentes especializados.',
+    data: ['Comercial y pipeline · Cold calling · Marketing · Proyectos y onboarding', 'Finanzas · Soporte y operaciones · Agenda y comunicación · Sistema y configuración', 'Cada uno con sus tablas y sus herramientas'],
+    links: ['a-socios', 'a-db'],
+  },
+  {
+    id: 'a-flujos', label: 'Flujos de Sistema', sub: 'agentes programados', group: 'agentes', ring: 1,
+    logo: { icon: Workflow, color: '#0f766e' },
+    what: 'Agentes programados por proyecto: un prompt, herramientas y salida en JSON.',
+    data: ['Usan el MCP del cliente, las incidencias y los tickets', 'Se ejecutan a mano o cada cierto tiempo', 'Pueden mandar el informe en PDF por WhatsApp'],
+    href: '/retencion', hrefLabel: 'Abrir Retención', links: ['a-mcpclientes', 'a-retencion', 'a-docs'],
+  },
+
+  // Herramientas
+  {
+    id: 'a-db', label: 'Base de datos', sub: 'Postgres del CRM', group: 'herramientas', ring: 2,
+    logo: { icon: Database, color: '#374151' },
+    what: 'El agente de socios consulta y cambia la base de datos del CRM.',
+    data: ['db_consultar, db_actualizar, db_insertar, db_ejecutar_sql', 'Los borrados pasan por doble confirmación', 'El agente del equipo no entra directamente'],
+    links: ['a-socios', 'a-subagentes', 'a-mcpcrm'],
+  },
+  {
+    id: 'a-leads', label: 'Leads y pipelines', sub: 'comercial', group: 'herramientas', ring: 2,
+    logo: { icon: Kanban, color: '#374151' },
+    what: 'Busca leads y contactos, añade notas, cambia estados y mueve tarjetas.',
+    data: ['search_leads, get_lead_detail, append_lead_note', 'create_contact_and_lead, pipeline_mover'],
+    href: '/leads', links: ['a-socios', 'a-equipo'],
+  },
+  {
+    id: 'a-tareas', label: 'Tareas', sub: 'equipo y socios', group: 'herramientas', ring: 2,
+    logo: { icon: ListTodo, color: '#374151' },
+    what: 'Las mismas tareas del módulo Tareas: crear, mover, editar y subtareas.',
+    data: ['Avisa por WhatsApp a quien se le asigna', 'Cada persona del equipo gestiona las suyas'],
+    href: '/tareas', links: ['a-socios', 'a-equipo'],
+  },
+  {
+    id: 'a-retencion', label: 'Retención', sub: 'incidencias y vigilancia', group: 'herramientas', ring: 2,
+    logo: { icon: AlertTriangle, color: '#374151' },
+    what: 'Lo que pasa con los proyectos en producción de cada cliente.',
+    data: ['Incidencias: ver y resolver', 'Informes de vigilancia del sistema'],
+    href: '/retencion', links: ['a-socios', 'a-equipo', 'a-flujos', 'a-mcpclientes'],
+  },
+  {
+    id: 'a-tickets', label: 'Tickets', sub: 'soporte', group: 'herramientas', ring: 2,
+    logo: { icon: LifeBuoy, color: '#374151' },
+    what: 'Lee los tickets de los clientes, los responde y cambia su estado.',
+    data: ['El equipo solo responde los que tiene asignados'],
+    href: '/retencion', hrefLabel: 'Abrir Retención', links: ['a-socios', 'a-equipo'],
+  },
+  {
+    id: 'a-correo', label: 'Correo y agenda', sub: 'Gmail y Calendar', group: 'herramientas', ring: 2,
+    logo: { icon: Mail, color: '#374151' },
+    what: 'Manda correos y crea reuniones en Google Calendar.',
+    data: ['send_email, create_calendar_meeting', 'Lee los correos del lead para dar contexto'],
+    href: '/calendario', links: ['a-socios'],
+  },
+  {
+    id: 'a-docs', label: 'Documentos', sub: 'respuesta y PDF', group: 'herramientas', ring: 2,
+    logo: { icon: FileText, color: '#374151' },
+    what: 'Contesta por el mismo canal: texto corto o documento adjunto.',
+    data: ['Listados y exportaciones como documento', 'Informes en PDF con el estilo Buffalo'],
+    links: ['a-socios', 'a-equipo', 'a-flujos'],
+  },
+  {
+    id: 'a-avisos', label: 'Avisos', sub: 'programados y automáticos', group: 'herramientas', ring: 2,
+    logo: { icon: BellRing, color: '#374151' },
+    what: 'Lo que el agente manda sin que se lo pidas en ese momento.',
+    data: ['«Cada lunes a las 9, mis tareas»', 'Tareas que vencen, incidencias, tickets asignados'],
+    links: ['a-socios', 'a-equipo'],
+  },
+  {
+    id: 'a-memoria', label: 'Memoria', sub: 'instrucciones personales', group: 'herramientas', ring: 2,
+    logo: { icon: Brain, color: '#374151' },
+    what: 'Recuerda la conversación y cómo quiere que le hable cada persona.',
+    data: ['Historial de cada chat (/nuevo empieza otro)', 'Instrucciones guardadas por persona'],
+    links: ['a-socios'],
+  },
+  {
+    id: 'a-deshacer', label: 'Confirmar y deshacer', sub: 'seguridad', group: 'herramientas', ring: 2,
+    logo: { icon: Undo2, color: '#374151' },
+    what: 'Los borrados piden confirmación y los cambios se pueden revertir.',
+    data: ['/pendientes: borrados por confirmar', '/deshacer: revierte lo último'],
+    links: ['a-socios'],
+  },
+
+  // Modelos
+  {
+    id: 'a-modelos', label: 'OpenRouter', sub: 'modelos de IA', group: 'modelos', ring: 2,
+    logo: { icon: Sparkles, color: '#6d28d9' },
+    what: 'El modelo que piensa y elige herramientas; otro más ligero para los subagentes.',
+    data: ['Texto, notas de voz transcritas y fotos descritas'],
+    config: 'OPENROUTER_API_KEY · TELEGRAM_AGENT_MODEL · TELEGRAM_SUBAGENT_MODEL', statusKey: 'openrouter', links: ['a-socios', 'a-equipo'],
+  },
+
+  // MCP
+  {
+    id: 'a-mcpcrm', label: 'MCP del CRM', sub: 'mcp/buffalo-crm', group: 'mcp', ring: 2,
+    logo: { icon: Plug, color: '#c2410c' },
+    what: 'Servidor MCP propio del CRM para usarlo desde Claude Code o Cursor.',
+    data: ['Leer, escribir y borrar en la base de datos', 'Borrados con doble confirmación (código de 10 minutos)', 'Se arranca con npm run mcp:crm'],
+    links: ['a-claude', 'a-db'],
+  },
+]
+
+/** Nodo genérico cuando no hay MCP de clientes que listar (o no se pueden ver). */
+export const CLIENT_MCP_PLACEHOLDER: MapNode = {
+  id: 'a-mcpclientes', label: 'MCP de clientes', sub: 'solo lectura', group: 'mcp', ring: 2,
+  logo: { icon: Plug, color: '#c2410c' },
+  what: 'El servidor de consulta de cada cliente: sus llamadas, leads, costes, conversaciones…',
+  data: ['Se conecta en Retención → proyecto → MCP', 'Solo se usa si todas sus herramientas son de lectura', 'Lo usan los dos agentes y los flujos de Sistema'],
+  href: '/retencion', hrefLabel: 'Abrir Retención', links: ['a-socios', 'a-equipo', 'a-flujos', 'a-retencion'],
+}
+
+export type ClientMcpInfo = { id: number; nombre: string; proyecto: string | null; herramientas: number }
+
+export function clientMcpNode(m: ClientMcpInfo): MapNode {
+  return {
+    id: `mcp-${m.id}`,
+    label: m.proyecto || m.nombre,
+    sub: m.proyecto ? m.nombre : 'MCP de cliente',
+    group: 'mcp',
+    ring: 2,
+    logo: { text: (m.proyecto || m.nombre).trim().slice(0, 2).toUpperCase(), color: '#c2410c' },
+    what: `MCP de solo lectura del cliente${m.proyecto ? ` ${m.proyecto}` : ''}: el agente lo consulta para responder sobre su sistema.`,
+    data: [`${m.herramientas} herramienta(s) de lectura`, 'Lo usan los dos agentes y los flujos de Sistema', 'Se gestiona en Retención → proyecto → MCP'],
+    href: '/retencion',
+    hrefLabel: 'Abrir Retención',
+    statusKey: `mcp-${m.id}`,
+    links: ['a-socios', 'a-equipo', 'a-flujos', 'a-retencion'],
+  }
+}
+
+export function agentMap(clientMcps: ClientMcpInfo[] | null): MapSpec {
+  const mcps = clientMcps && clientMcps.length ? clientMcps.map(clientMcpNode) : [CLIENT_MCP_PLACEHOLDER]
+  // Los enlaces a «a-mcpclientes» apuntan a cada MCP de cliente cuando existen.
+  const ids = mcps.map((n) => n.id)
+  const nodes = [...AGENT_NODES, ...mcps].map((n) =>
+    n.links?.includes('a-mcpclientes') && ids[0] !== 'a-mcpclientes'
+      ? { ...n, links: [...n.links.filter((l) => l !== 'a-mcpclientes'), ...ids] }
+      : n
+  )
+  return {
+    center: { title: 'Agente de IA', sub: 'canales, herramientas y MCP', kind: 'agent' },
+    groups: [G.canales, G.agentes, G.herramientas, G.modelos, G.mcp],
+    nodes,
+  }
+}
+
