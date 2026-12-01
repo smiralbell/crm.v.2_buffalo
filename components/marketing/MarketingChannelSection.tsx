@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { CHANNEL_COLORS, CHANNEL_LABELS, type ChannelBreakdownRow, type ChannelKey, type LeadsAnalytics } from '@/lib/leads/analytics.types'
 import { AttributionDialog, ChannelChip } from '@/components/marketing/LeadAttribution'
+import type { DateRange } from '@/lib/marketing/date-range'
 import { PLAN_CHANNELS, PLAN_FORMATS, PLAN_STATUSES, labelOf, type PlanChannel, type PlanMonth } from '@/lib/marketing/plan.types'
 
 const eur = (n: number) => n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
@@ -14,6 +15,7 @@ const eur = (n: number) => n.toLocaleString('es-ES', { style: 'currency', curren
  */
 export default function MarketingChannelSection({
   period,
+  range,
   title,
   description,
   channels,
@@ -21,6 +23,8 @@ export default function MarketingChannelSection({
   emptyHint,
 }: {
   period: string
+  /** Si llega, las cifras y los leads son de estas fechas */
+  range?: DateRange | null
   title: string
   description: string
   channels: ChannelKey[]
@@ -37,7 +41,7 @@ export default function MarketingChannelSection({
     let alive = true
     setRows(null)
     setError(null)
-    fetch(`/api/leads/analytics?period=${encodeURIComponent(period)}`)
+    fetch(`/api/leads/analytics?period=${encodeURIComponent(period)}${range ? `&since=${range.since}&until=${range.until}` : ''}`)
       .then(async (r) => {
         const j = await r.json().catch(() => ({}))
         if (!r.ok) throw new Error(j.error || 'No se pudo cargar')
@@ -55,7 +59,7 @@ export default function MarketingChannelSection({
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period, channels.join(','), planChannels.join(','), reload])
+  }, [period, range?.since, range?.until, channels.join(','), planChannels.join(','), reload])
 
   const pieces = (plan?.items ?? []).filter((i) => planChannels.includes(i.canal))
   const leads = (rows ?? []).flatMap((r) => r.lead_items)
@@ -94,13 +98,13 @@ export default function MarketingChannelSection({
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="shadow-sm">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-gray-800">Leads de este mes</CardTitle>
+            <CardTitle className="text-sm font-semibold text-gray-800">{range ? 'Leads de estas fechas' : 'Leads de este mes'}</CardTitle>
           </CardHeader>
           <CardContent>
             {rows == null ? (
               <div className="h-24 animate-pulse rounded-xl bg-gray-100" />
             ) : leads.length === 0 ? (
-              <p className="text-sm text-gray-400">{emptyHint || 'Todavía no ha entrado ningún lead por estos canales este mes.'}</p>
+              <p className="text-sm text-gray-400">{emptyHint || 'Todavía no ha entrado ningún lead por estos canales en estas fechas.'}</p>
             ) : (
               <ul className="divide-y divide-gray-50">
                 {leads.map((l) => (

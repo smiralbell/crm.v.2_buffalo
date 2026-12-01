@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, Check, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { RANGE_PRESETS, isIsoDay, normalizeRange, presetRange, rangeLabel, toIsoDay, type DateRange, type RangePreset } from '@/lib/marketing/date-range'
+import { PLAN_PRESETS, RANGE_PRESETS, isIsoDay, normalizeRange, presetRange, rangeLabel, toIsoDay, type DateRange, type RangePreset } from '@/lib/marketing/date-range'
 import { cn } from '@/lib/utils'
 
 /** Filtro de fechas: atajos (7 días, 30 días…) y rango personalizado. */
@@ -12,11 +12,15 @@ export default function DateRangeFilter({
   preset,
   range,
   onChange,
+  planning,
 }: {
   preset: RangePreset
   range: DateRange
   onChange: (preset: RangePreset, range: DateRange) => void
+  /** Atajos hacia delante (Planificación) */
+  planning?: boolean
 }) {
+  const presets = planning ? PLAN_PRESETS : RANGE_PRESETS
   const [open, setOpen] = useState(false)
   const [since, setSince] = useState(range.since)
   const [until, setUntil] = useState(range.until)
@@ -41,7 +45,7 @@ export default function DateRangeFilter({
     }
   }, [open])
 
-  const presetName = preset === 'custom' ? 'Personalizado' : RANGE_PRESETS.find((p) => p.id === preset)?.label
+  const presetName = preset === 'custom' ? 'Personalizado' : [...presets, ...RANGE_PRESETS, ...PLAN_PRESETS].find((p) => p.id === preset)?.label
   const valid = isIsoDay(since) && isIsoDay(until)
   const today = toIsoDay(new Date())
 
@@ -62,7 +66,7 @@ export default function DateRangeFilter({
       {open && (
         <div className="absolute left-0 top-11 z-40 flex w-[min(92vw,460px)] sm:left-auto sm:right-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl sm:flex-row">
           <div className="border-b border-gray-100 p-2 sm:w-44 sm:border-b-0 sm:border-r">
-            {RANGE_PRESETS.map((p) => (
+            {presets.map((p) => (
               <button
                 key={p.id}
                 type="button"
@@ -84,11 +88,11 @@ export default function DateRangeFilter({
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Personalizado</p>
             <label className="block text-xs text-gray-500">
               Desde
-              <Input type="date" value={since} max={until || today} onChange={(e) => setSince(e.target.value)} className="mt-1 h-9 rounded-xl" />
+              <Input type="date" value={since} max={until || (planning ? undefined : today)} onChange={(e) => setSince(e.target.value)} className="mt-1 h-9 rounded-xl" />
             </label>
             <label className="block text-xs text-gray-500">
               Hasta
-              <Input type="date" value={until} min={since} max={today} onChange={(e) => setUntil(e.target.value)} className="mt-1 h-9 rounded-xl" />
+              <Input type="date" value={until} min={since} max={planning ? undefined : today} onChange={(e) => setUntil(e.target.value)} className="mt-1 h-9 rounded-xl" />
             </label>
             <Button
               type="button"

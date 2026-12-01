@@ -1,26 +1,53 @@
 import { getLeadsAnalytics } from '@/lib/leads/analytics'
 import { totalsOf } from '@/lib/marketing/overview'
-import type { OverviewTrendPoint } from '@/lib/marketing/overview-trend.types'
+import { normalizeRange, type DateRange } from '@/lib/marketing/date-range'
+import type { OverviewTrendBucket, OverviewTrendPoint } from '@/lib/marketing/overview-trend.types'
 
 const cache = new Map<string, { at: number; point: OverviewTrendPoint }>()
 
-function monthsBack(end: string, n: number): string[] {
-  const [y, m] = end.split('-').map(Number)
-  return Array.from({ length: n }, (_, i) => {
-    const d = new Date(y, m - 1 - (n - 1 - i), 1)
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-  })
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const day = (s: string) => {
+  const [y, m, d] = s.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
+
+/** Trozos del rango: días (hasta 2 semanas), semanas (hasta 4 meses) o meses; los extremos se recortan al rango. */
+export function trendBuckets(range: DateRange): { bucket: OverviewTrendBucket; parts: DateRange[] } {
+  const { since, until } = normalizeRange(range)
+  const start = day(since)
+  const end = day(until)
+  const days = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1
+  const parts: DateRange[] = []
+  if (days <= 14) {
+    for (let d = start; d <= end; d = addDays(d, 1)) parts.push({ since: iso(d), until: iso(d) })
+    return { bucket: 'day', parts }
+  }
+  if (days <= 120) {
+    for (let d = start; d <= end; d = addDays(d, 7)) {
+      const e = addDays(d, 6)
+      parts.push({ since: iso(d), until: iso(e > end ? end : e) })
+    }
+    return { bucket: 'week', parts }
+  }
+  for (let d = new Date(start.getFullYear(), start.getMonth(), 1); d <= end; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    const e = new Date(d.getFullYear(), d.getMonth() + 1, 0)
+    parts.push({ since: iso(d < start ? start : d), until: iso(e > end ? end : e) })
+  }
+  return { bucket: 'month', parts }
 }
 
-async function monthPoint(period: string, current: string): Promise<OverviewTrendPoint> {
-  // Meses cerrados casi no cambian: 6 h en memoria; el mes en curso, 10 min
-  const ttl = period === current ? 10 * 60_000 : 6 * 60 * 60_000
-  const hit = cache.get(period)
+async function rangePoint(r: DateRange, today: string): Promise<OverviewTrendPoint> {
+  // Trozos ya cerrados casi no cambian: 6 h en memoria; los recientes, 10 min
+  const key = `${r.since}|${r.until}`
+  const recent = r.until >= iso(addDays(day(today), -45))
+  const ttl = recent ? 10 * 60_000 : 6 * 60 * 60_000
+  const hit = cache.get(key)
   if (hit && Date.now() - hit.at < ttl) return hit.point
-  const a = await getLeadsAnalytics(period)
+  const a = await getLeadsAnalytics(r.until.slice(0, 7), r)
   const t = totalsOf(a.by_channel)
   const point: OverviewTrendPoint = {
-    date: `${period}-01`,
+    date: r.since,
     spend: t.spend_eur,
     leads: t.leads,
     clients: t.clients,
@@ -30,16 +57,16 @@ async function monthPoint(period: string, current: string): Promise<OverviewTren
     cac: t.cac_eur,
     roi: t.roi_pct,
   }
-  cache.set(period, { at: Date.now(), point })
+  cache.set(key, { at: Date.now(), point })
   return point
 }
 
-export async function getOverviewTrend(endPeriod: string, months: number): Promise<OverviewTrendPoint[]> {
-  const now = new Date()
-  const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-  const periods = monthsBack(endPeriod, Math.min(24, Math.max(3, months)))
-  const out: OverviewTrendPoint[] = []
+/** Evolución del Panel general dentro de las fechas elegidas. */
+export async function getOverviewTrend(range: DateRange): Promise<{ bucket: OverviewTrendBucket; points: OverviewTrendPoint[] }> {
+  const { bucket, parts } = trendBuckets(range)
+  const today = iso(new Date())
+  const points: OverviewTrendPoint[] = []
   // De tres en tres para no cargar la base de datos
-  for (let i = 0; i < periods.length; i += 3) out.push(...(await Promise.all(periods.slice(i, i + 3).map((p) => monthPoint(p, current)))))
-  return out
+  for (let i = 0; i < parts.length; i += 3) points.push(...(await Promise.all(parts.slice(i, i + 3).map((p) => rangePoint(p, today)))))
+  return { bucket, points }
 }

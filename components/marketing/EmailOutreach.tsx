@@ -14,6 +14,7 @@ import {
 } from '@/lib/marketing/email-outreach.types'
 import { ErrorBox, call, field, json } from '@/components/marketing/shared'
 import SyncConnect from '@/components/marketing/SyncConnect'
+import type { DateRange } from '@/lib/marketing/date-range'
 
 const eur = (n: number | null) => (n == null ? '—' : n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }))
 const pc = (n: number | null) => (n == null ? '—' : `${n.toLocaleString('es-ES')} %`)
@@ -46,12 +47,15 @@ const Pill = ({ tone, children }: { tone: Tone; children: React.ReactNode }) => 
 /** Email outreach con datos de Warmbly. Lo que manda es la reunión, no la apertura. */
 export default function EmailOutreach({
   period,
+  range,
   nicho,
   onNichos,
   goalToken = 0,
   reloadToken = 0,
 }: {
   period: string
+  /** Fechas elegidas en la cabecera (si llegan, mandan sobre el mes) */
+  range?: DateRange | null
   /** Nicho elegido en la cabecera de la página (null = todos) */
   nicho: string | null
   onNichos?: (nichos: string[]) => void
@@ -69,6 +73,10 @@ export default function EmailOutreach({
   const load = useCallback(() => {
     setError(null)
     const q = new URLSearchParams({ period })
+    if (range) {
+      q.set('since', range.since)
+      q.set('until', range.until)
+    }
     if (nicho) q.set('nicho', nicho)
     if (demo) q.set('demo', '1')
     return call<EmailOutreachData>(`/api/marketing/email-outreach?${q}`)
@@ -78,7 +86,7 @@ export default function EmailOutreach({
       })
       .catch((e) => setError(e.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period, nicho, demo])
+  }, [period, range?.since, range?.until, nicho, demo])
   useEffect(() => {
     setData(null)
     void load()
@@ -165,7 +173,7 @@ export default function EmailOutreach({
                   </div>
                 ))}
                 <p className="pt-1 text-xs text-gray-400">
-                  {f.reuniones_por_100 == null ? 'Sin contactos este mes' : `${f.reuniones_por_100.toLocaleString('es-ES')} reuniones por cada 100 contactos`} · las aperturas no se usan
+                  {f.reuniones_por_100 == null ? 'Sin contactos en estas fechas' : `${f.reuniones_por_100.toLocaleString('es-ES')} reuniones por cada 100 contactos`} · las aperturas no se usan
                 </p>
               </CardContent>
             </Card>
@@ -177,7 +185,7 @@ export default function EmailOutreach({
                 {(
                   [
                     ['Rebotes', pc(s.rebotes_pct), lowerIsBetter(s.rebotes_pct, THRESHOLDS.rebotes), 'Verde por debajo del 2 %, rojo por encima del 5 %'],
-                    ['Bajas', pc(s.bajas_pct), lowerIsBetter(s.bajas_pct, THRESHOLDS.bajas), 'Sobre los contactos del mes'],
+                    ['Bajas', pc(s.bajas_pct), lowerIsBetter(s.bajas_pct, THRESHOLDS.bajas), 'Sobre los contactos de estas fechas'],
                     [
                       'Buzones sanos',
                       s.buzones_total ? `${s.buzones_sanos} de ${s.buzones_total}` : '—',
@@ -204,7 +212,7 @@ export default function EmailOutreach({
             </CardHeader>
             <CardContent className="overflow-x-auto">
               {data.campaigns.length === 0 ? (
-                <p className="py-4 text-center text-sm text-gray-400">Sin campañas con envíos este mes.</p>
+                <p className="py-4 text-center text-sm text-gray-400">Sin campañas con envíos en estas fechas.</p>
               ) : (
                 <table className="w-full min-w-[640px] text-sm">
                   <thead>

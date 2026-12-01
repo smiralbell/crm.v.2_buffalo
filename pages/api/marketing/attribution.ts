@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { requireMarketingAPI } from '@/lib/auth'
+import { rangeFromParams } from '@/lib/marketing/date-range'
 import {
   attributionInput,
   clearAttribution,
@@ -35,7 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       const raw = typeof req.query.period === 'string' ? req.query.period : ''
       const period = /^\d{4}-(0[1-9]|1[0-2])$/.test(raw) ? raw : new Date().toISOString().slice(0, 7)
-      return res.status(200).json(await getAttributionMonth(period))
+      return res.status(200).json(await getAttributionMonth(period, rangeFromParams(req.query.since, req.query.until)))
     }
     if (req.method === 'POST') {
       return res.status(201).json(await createManualLead(manualLeadInput.parse(req.body), user.email))

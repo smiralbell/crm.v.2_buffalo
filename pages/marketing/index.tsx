@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { GetServerSideProps } from 'next'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/router'
@@ -15,10 +15,10 @@ import ColdCallScopeToolbar from '@/components/coldcall/ColdCallScopeToolbar'
 import ChannelCostsEditor from '@/components/leads/ChannelCostsEditor'
 import MetaAdsDashboard from '@/components/marketing/MetaAdsDashboard'
 import DateRangeFilter from '@/components/marketing/DateRangeFilter'
-import { periodOfRange, rangeFromQuery, type DateRange, type RangePreset } from '@/lib/marketing/date-range'
+import { PLAN_PRESETS, periodOfRange, presetRange, rangeFromQuery, type DateRange, type RangePreset } from '@/lib/marketing/date-range'
 import MarketingOverview from '@/components/marketing/MarketingOverview'
 import MarketingPlanCalendar from '@/components/marketing/MarketingPlanCalendar'
-import { AddLeadButton, AttributionInbox } from '@/components/marketing/LeadAttribution'
+import { AddLeadButton } from '@/components/marketing/LeadAttribution'
 import SocialMedia from '@/components/marketing/SocialMedia'
 import SyncConnect from '@/components/marketing/SyncConnect'
 import MarkdownContextButton from '@/components/marketing/MarkdownContextButton'
@@ -41,11 +41,6 @@ import type { ColdCallFilter } from '@/lib/coldcall/scope'
 import { useAuth } from '@/components/AuthContext'
 import { canSeeClientPrices } from '@/lib/price-visibility'
 import { cn } from '@/lib/utils'
-
-const LeadsAnalyticsPanel = dynamic(() => import('@/components/leads/LeadsAnalyticsPanel'), {
-  ssr: false,
-  loading: () => <div className="h-40 animate-pulse rounded-2xl bg-gray-100" />,
-})
 
 const BlogWorkspace = dynamic(() => import('@/components/blog/BlogWorkspace'), {
   ssr: false,
@@ -162,15 +157,9 @@ function currentPeriod() {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
-/** 12 meses atrás + 3 adelante (para planificar), más los que tengan datos. */
-function buildPeriods(extra: string[]): string[] {
-  const out = new Set<string>(extra)
-  const now = new Date()
-  for (let i = -3; i <= 12; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    out.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
-  }
-  return Array.from(out).sort().reverse()
+/** Secciones que no dependen de fechas: el blog, cold calling (tiene su propio filtro), seguimiento y revisión semanal */
+function sectionUsesRange(s: SectionId): boolean {
+  return s !== 'blog' && s !== 'coldcalling' && s !== 'seguimiento' && s !== 'revision'
 }
 
 function rangeQuery(preset: RangePreset, range: DateRange): Record<string, string> {
@@ -208,12 +197,16 @@ export default function MarketingPage() {
   const [ccFilter, setCcFilter] = useState<ColdCallFilter>(ccFilterFromUrl)
   const [coldCallLoading, setColdCallLoading] = useState(false)
   const [coldCallReload, setColdCallReload] = useState(0)
-  const [dataPeriods, setDataPeriods] = useState<string[]>([])
-  const [period, setPeriod] = useState(currentPeriod())
+  const [period] = useState(currentPeriod())
   // Paid: rango de fechas (7 días, 30 días… o personalizado), guardado en la URL
+  // Planificación mira hacia delante: sin fechas en la URL, el mes entero
+  const planDefault = sectionFromUrl === 'plan' && !router.query.rango
   const rangeFromUrl = useMemo(
-    () => rangeFromQuery({ rango: router.query.rango, desde: router.query.desde, hasta: router.query.hasta }),
-    [router.query.rango, router.query.desde, router.query.hasta]
+    () =>
+      planDefault
+        ? { preset: 'mes_entero' as RangePreset, range: presetRange('mes_entero') }
+        : rangeFromQuery({ rango: router.query.rango, desde: router.query.desde, hasta: router.query.hasta }),
+    [planDefault, router.query.rango, router.query.desde, router.query.hasta]
   )
   const [paidPreset, setPaidPreset] = useState<RangePreset>(rangeFromUrl.preset)
   const [paidRange, setPaidRange] = useState<DateRange>(rangeFromUrl.range)
@@ -237,7 +230,6 @@ export default function MarketingPage() {
   const [reloadKey, setReloadKey] = useState(0)
   // Al añadir un lead o pulsar Actualizar se recarga también la bandeja de canales
   const [addKey, setAddKey] = useState(0)
-  const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     if (sectionFromUrl !== section) setSection(sectionFromUrl)
@@ -252,24 +244,6 @@ export default function MarketingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [String(ccFilterFromUrl)])
 
-  // Meses con métricas guardadas (para el selector)
-  const loadPeriods = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await fetch('/api/marketing/metrics')
-      if (res.ok) {
-        const json = await res.json()
-        setDataPeriods(json.periods || [])
-      }
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-  useEffect(() => {
-    loadPeriods()
-  }, [loadPeriods])
-
-  const periods = useMemo(() => buildPeriods(dataPeriods), [dataPeriods])
   const group = groupOf(section)
   const groupDef = GROUPS.find((g) => g.id === group)!
   // Panel general es la portada: ahí está la barra de grupos. Cada grupo (Paid, Orgánico…) es su propia página con flecha para volver.
@@ -284,7 +258,9 @@ export default function MarketingPage() {
       query.cc = c
       query.ccUser = ccFilter === 'team' ? 'team' : String(ccFilter)
     }
-    if (s === 'meta' || s === 'google' || s === 'web' || s === 'relaciones' || s === 'redes' || isNetworkSection(s)) Object.assign(query, rangeQuery(paidPreset, paidRange))
+    // Todas las secciones con fechas comparten el rango; a Planificación solo se lleva si es un rango hacia delante o personalizado
+    const forward = PLAN_PRESETS.some((p) => p.id === paidPreset) || paidPreset === 'custom'
+    if (sectionUsesRange(s) && (s !== 'plan' || forward)) Object.assign(query, rangeQuery(paidPreset, paidRange))
     router.push({ pathname: '/marketing', query }, undefined, { shallow: true })
   }
 
@@ -339,16 +315,15 @@ export default function MarketingPage() {
     }
     setReloadKey((n) => n + 1)
     setAddKey((n) => n + 1)
-    loadPeriods()
   }
 
   const isPaid = group === 'paid'
   const isSocial = section === 'redes' || isNetworkSection(section)
   // Paid y las redes van por rango de fechas (7 días, 30 días… o personalizado); el resto, por mes
-  const usesRange = isPaid || isSocial || section === 'web' || section === 'relaciones'
-  const showPeriodSelect = !usesRange && section !== 'blog' && section !== 'coldcalling' && section !== 'seguimiento' && section !== 'revision'
-  // Costes es mensual: en Paid se usa el mes en el que acaba el rango
-  const costsPeriod = isPaid ? periodOfRange(paidRange) : period
+  // Todo Marketing va por rango de fechas (7 días, 30 días… o personalizado) salvo lo que no depende de fechas
+  const usesRange = sectionUsesRange(section)
+  // Costes es mensual: se usa el mes en el que acaba el rango
+  const costsPeriod = usesRange ? periodOfRange(paidRange) : period
 
   // En móvil las secciones van en su propia línea y se deslizan de lado; en pantallas grandes, en la fila de la cabecera
   const sectionPills = (
@@ -392,23 +367,7 @@ export default function MarketingPage() {
       {section === 'coldcalling' && ccSection !== 'equipo' && (
         <ColdCallScopeToolbar filter={ccFilter} onFilterChange={setColdCallFilter} onRefresh={refresh} loading={coldCallLoading} />
       )}
-      {showPeriodSelect && (
-        <div className="relative">
-          <select
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            className="h-9 cursor-pointer appearance-none rounded-xl border border-gray-200 bg-white px-3 pr-8 text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-200"
-          >
-            {periods.map((p) => (
-              <option key={p} value={p}>
-                {periodLabel(p)}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-2 top-2.5 h-4 w-4 text-gray-400" />
-        </div>
-      )}
-      {usesRange && <DateRangeFilter preset={paidPreset} range={paidRange} onChange={setPaidDates} />}
+      {usesRange && <DateRangeFilter preset={paidPreset} range={paidRange} onChange={setPaidDates} planning={section === 'plan'} />}
       {(section === 'meta' || section === 'google' || section === 'email') && (
         <ChannelCostsEditor
           period={costsPeriod}
@@ -508,7 +467,7 @@ export default function MarketingPage() {
           size="sm"
           className="h-9 rounded-xl"
           onClick={refresh}
-          disabled={loading || coldCallLoading || metaSyncing || socialSyncing}
+          disabled={coldCallLoading || metaSyncing || socialSyncing}
           title={
             section === 'meta'
               ? 'Traer de Meta los datos de estas fechas'
@@ -519,7 +478,7 @@ export default function MarketingPage() {
                   : 'Actualizar'
           }
         >
-          <RefreshCw className={cn('h-4 w-4', (loading || coldCallLoading || metaSyncing || socialSyncing) && 'animate-spin')} />
+          <RefreshCw className={cn('h-4 w-4', (coldCallLoading || metaSyncing || socialSyncing) && 'animate-spin')} />
         </Button>
       )}
     </div>
@@ -592,24 +551,16 @@ export default function MarketingPage() {
         {section === 'panel' && (
           <div className="space-y-6">
             {showClientPrices ? (
-              <>
-                <MarketingOverview key={`ov-${reloadKey}`} period={period} onOpenPlan={() => go('plan')} />
-                <AttributionInbox key={`in-${addKey}`} period={period} onChanged={() => setReloadKey((n) => n + 1)} />
-                {/* Detalle completo (el mismo bloque que Dashboard → Analítica de leads) */}
-                <LeadsAnalyticsPanel key={`la-${reloadKey}`} period={period} onPeriodChange={setPeriod} hidePeriodSelect defaultOpen={false} />
-              </>
+              <MarketingOverview key={`ov-${reloadKey}`} range={paidRange} onOpenPlan={() => go('plan')} />
             ) : (
-              <>
-                <p className="rounded-xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
-                  El panel general incluye lo cobrado a clientes y solo lo ven los administradores. Tienes acceso a cada canal y a Planificación.
-                </p>
-                <AttributionInbox key={`in-${addKey}`} period={period} />
-              </>
+              <p className="rounded-xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+                El panel general incluye lo cobrado a clientes y solo lo ven los administradores. Tienes acceso a cada canal y a Planificación.
+              </p>
             )}
           </div>
         )}
 
-        {section === 'embudo' && <SalesFunnel key={`em-${reloadKey}`} period={period} />}
+        {section === 'embudo' && <SalesFunnel key={`em-${reloadKey}`} range={paidRange} />}
         {section === 'seguimiento' && <FollowUps key={`se-${reloadKey}`} />}
         {section === 'revision' && <WeeklyReview key={`re-${reloadKey}`} />}
 
@@ -656,12 +607,13 @@ export default function MarketingPage() {
         )}
         {section === 'email' && (
           <div className="space-y-8">
-            <EmailOutreach period={period} nicho={emailNicho} onNichos={setEmailNichos} goalToken={emailGoal} reloadToken={reloadKey} />
+            <EmailOutreach period={periodOfRange(paidRange)} range={paidRange} nicho={emailNicho} onNichos={setEmailNichos} goalToken={emailGoal} reloadToken={reloadKey} />
             <MarketingChannelSection
               key={`email-${reloadKey}`}
-              period={period}
+              period={periodOfRange(paidRange)}
+              range={paidRange}
               title="Leads del canal"
-              description="Quién ha llegado por email este mes. Pulsa la etiqueta para corregir el canal. Los costes (Evaboot, dominios, buzones) se apuntan en «Costes»."
+              description="Quién ha llegado por email en estas fechas. Pulsa la etiqueta para corregir el canal. Los costes (Evaboot, dominios, buzones) se apuntan en «Costes»."
               channels={['email']}
             />
           </div>
@@ -671,7 +623,7 @@ export default function MarketingPage() {
         {section === 'relaciones' && <RelationsDashboard range={paidRange} reloadToken={reloadKey + addKey} />}
 
         {/* ── Planificación ── */}
-        {section === 'plan' && <MarketingPlanCalendar key={`plan-${period}-${reloadKey}`} period={period} />}
+        {section === 'plan' && <MarketingPlanCalendar key={`plan-${reloadKey}`} range={paidRange} />}
       </div>
     </Layout>
   )

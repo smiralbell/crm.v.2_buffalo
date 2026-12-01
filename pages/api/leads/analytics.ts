@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuthAPI } from '@/lib/auth'
 import { canSeeClientPrices } from '@/lib/price-visibility'
 import { currentPeriod, getLeadsAnalytics, listRecentPeriods } from '@/lib/leads/analytics'
+import { rangeFromParams } from '@/lib/marketing/date-range'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -22,7 +23,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const period = /^\d{4}-\d{2}$/.test(raw) ? raw : currentPeriod()
 
   try {
-    const data = await getLeadsAnalytics(period)
+    // ?since&until (YYYY-MM-DD) para un rango de días; si no, el mes
+    const data = await getLeadsAnalytics(period, rangeFromParams(req.query.since, req.query.until))
     return res.status(200).json({
       ...data,
       periods: listRecentPeriods(14),

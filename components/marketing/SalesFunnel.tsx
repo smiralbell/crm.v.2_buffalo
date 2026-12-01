@@ -6,6 +6,7 @@ import { CHANNEL_COLORS } from '@/lib/leads/analytics.types'
 import type { FunnelData, FunnelRow } from '@/lib/marketing/sales.types'
 import { OutcomeChips, OutcomeDialog } from '@/components/marketing/LeadOutcome'
 import { ErrorBox, call, shortDay } from '@/components/marketing/shared'
+import type { DateRange } from '@/lib/marketing/date-range'
 
 const eur = (n: number | null) =>
   n == null ? '—' : n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
@@ -30,8 +31,7 @@ function Cells({ r, bold }: { r: FunnelRow; bold?: boolean }) {
 }
 
 /** Embudo por canal hasta el cierre, leído del pipeline de ventas. */
-export default function SalesFunnel({ period }: { period: string }) {
-  const [months, setMonths] = useState<1 | 3 | 6>(3)
+export default function SalesFunnel({ range }: { range: DateRange }) {
   const [data, setData] = useState<FunnelData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [canal, setCanal] = useState('')
@@ -39,10 +39,10 @@ export default function SalesFunnel({ period }: { period: string }) {
 
   const load = useCallback(() => {
     setError(null)
-    return call<FunnelData>(`/api/marketing/funnel?period=${period}&months=${months}`)
+    return call<FunnelData>(`/api/marketing/funnel?since=${range.since}&until=${range.until}`)
       .then(setData)
       .catch((e) => setError(e.message))
-  }, [period, months])
+  }, [range.since, range.until])
   useEffect(() => {
     setData(null)
     void load()
@@ -58,18 +58,6 @@ export default function SalesFunnel({ period }: { period: string }) {
           Leads que entraron en el periodo y hasta dónde han llegado en vuestro pipeline.
           {data && ` Del ${shortDay(data.from)} al ${shortDay(data.to)}.`}
         </p>
-        <div className="inline-flex rounded-full border border-gray-200 bg-white p-0.5">
-          {([1, 3, 6] as const).map((n) => (
-            <button
-              key={n}
-              type="button"
-              onClick={() => setMonths(n)}
-              className={cn('rounded-full px-3 py-1 text-xs font-medium', months === n ? 'bg-gray-900 text-white' : 'text-gray-500 hover:text-gray-800')}
-            >
-              {n === 1 ? 'Este mes' : `${n} meses`}
-            </button>
-          ))}
-        </div>
       </div>
       <ErrorBox text={error} />
       {!data && !error && <div className="h-64 animate-pulse rounded-2xl bg-gray-100" />}

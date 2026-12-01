@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { rangeLabel } from '@/lib/marketing/date-range'
 import { isCalBookingsTableAvailable } from '@/lib/marketing/cal-bookings'
 import { query } from '@/lib/db'
 import { normalizeChannel } from '@/lib/leads/channel-normalize'
@@ -632,8 +633,16 @@ const TIMELINE_ALWAYS_CHANNELS: ChannelKey[] = ['meta_ads', 'web', 'email', 'col
 /**
  * Analítica de leads para un mes calendario (YYYY-MM).
  */
-export async function getLeadsAnalytics(period: string): Promise<LeadsAnalytics> {
-  const { start, end, label } = periodBounds(period)
+/** Límites de un rango de días (YYYY-MM-DD, ambos incluidos, hora local). */
+export function rangeBounds(range: { since: string; until: string }): { start: Date; end: Date; label: string } {
+  const [ys, ms, ds] = range.since.split('-').map(Number)
+  const [yu, mu, du] = range.until.split('-').map(Number)
+  return { start: new Date(ys, ms - 1, ds, 0, 0, 0, 0), end: new Date(yu, mu - 1, du, 23, 59, 59, 999), label: rangeLabel(range) }
+}
+
+/** Analítica de un mes (period) o, si llega, de un rango de días cualquiera. */
+export async function getLeadsAnalytics(period: string, range?: { since: string; until: string } | null): Promise<LeadsAnalytics> {
+  const { start, end, label } = range ? rangeBounds(range) : periodBounds(period)
   const [leads, scheduledIds, payments, meetings, attributed] = await Promise.all([
     prisma.lead.findMany({
       where: { created_at: { gte: start, lte: end } },

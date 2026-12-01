@@ -1,6 +1,9 @@
 import OverviewTrend from '@/components/marketing/OverviewTrend'
+import SpendBreakdownDialog from '@/components/marketing/SpendBreakdownDialog'
 import { Fragment, useEffect, useState } from 'react'
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Info, Minus } from 'lucide-react'
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Minus, PieChart } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import type { DateRange } from '@/lib/marketing/date-range'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import type { MarketingOverview as Overview, OverviewTotals } from '@/lib/marketing/overview'
@@ -10,11 +13,11 @@ const eur = (n: number | null) =>
   n == null ? '—' : n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
 const int = (n: number | null) => (n == null ? '—' : n.toLocaleString('es-ES'))
 
-/** Variación respecto al mes anterior. `lowerIsBetter` para costes. */
+/** Variación respecto al mismo número de días justo antes. `lowerIsBetter` para costes. */
 function Delta({ cur, prev, lowerIsBetter = false }: { cur: number | null; prev: number | null; lowerIsBetter?: boolean }) {
   if (cur == null || prev == null) return <span className="text-xs text-gray-400">sin comparación</span>
-  if (prev === 0 && cur === 0) return <span className="text-xs text-gray-400">igual que el mes pasado</span>
-  if (prev === 0) return <span className="text-xs text-gray-500">nuevo este mes</span>
+  if (prev === 0 && cur === 0) return <span className="text-xs text-gray-400">igual que antes</span>
+  if (prev === 0) return <span className="text-xs text-gray-500">antes: 0</span>
   const pct = Math.round(((cur - prev) / Math.abs(prev)) * 100)
   if (pct === 0)
     return (
@@ -28,34 +31,8 @@ function Delta({ cur, prev, lowerIsBetter = false }: { cur: number | null; prev:
     <span className={cn('inline-flex items-center gap-1 text-xs font-medium', good ? 'text-emerald-600' : 'text-red-600')}>
       {up ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
       {up ? '+' : ''}
-      {pct} % vs mes anterior
+      {pct} % vs anterior
     </span>
-  )
-}
-
-function Kpi({
-  label,
-  value,
-  tip,
-  delta,
-}: {
-  label: string
-  value: string
-  tip: string
-  delta: React.ReactNode
-}) {
-  return (
-    <div className="relative rounded-2xl border border-gray-200/80 bg-white px-4 py-4 shadow-sm">
-      <span className="group absolute right-2.5 top-2.5">
-        <Info className="h-3.5 w-3.5 cursor-help text-gray-300 group-hover:text-gray-600" />
-        <span className="pointer-events-none absolute right-0 top-6 z-30 hidden w-56 rounded-xl bg-gray-900 px-3 py-2 text-left text-[11px] leading-snug text-white shadow-lg group-hover:block">
-          {tip}
-        </span>
-      </span>
-      <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">{label}</p>
-      <p className="mt-1.5 text-2xl font-semibold tabular-nums text-gray-900">{value}</p>
-      <div className="mt-1">{delta}</div>
-    </div>
   )
 }
 
@@ -79,12 +56,13 @@ function GoalBar({ label, cur, goal }: { label: string; cur: number; goal: numbe
 }
 
 export default function MarketingOverview({
-  period,
+  range,
   onOpenPlan,
 }: {
-  period: string
+  range: DateRange
   onOpenPlan?: () => void
 }) {
+  const [breakdown, setBreakdown] = useState(false)
   const [data, setData] = useState<Overview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -93,7 +71,7 @@ export default function MarketingOverview({
     let alive = true
     setLoading(true)
     setError(null)
-    fetch(`/api/marketing/overview?period=${encodeURIComponent(period)}`)
+    fetch(`/api/marketing/overview?period=${range.until.slice(0, 7)}&since=${range.since}&until=${range.until}`)
       .then(async (r) => {
         const j = await r.json().catch(() => ({}))
         if (!r.ok) throw new Error(j.error || 'No se pudo cargar el panel')
@@ -105,7 +83,7 @@ export default function MarketingOverview({
     return () => {
       alive = false
     }
-  }, [period])
+  }, [range.since, range.until])
 
   if (loading)
     return (
@@ -124,20 +102,33 @@ export default function MarketingOverview({
 
   return (
     <div className="space-y-6">
-      {/* Cifras del mes */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <Kpi label="Inversión" value={eur(t.spend_eur)} tip="Gasto en captación del mes: anuncios, email y comisiones de cold calling." delta={<Delta cur={t.spend_eur} prev={p.spend_eur} lowerIsBetter />} />
-        <Kpi label="Leads" value={int(t.leads)} tip="Leads creados este mes, de todos los canales." delta={<Delta cur={t.leads} prev={p.leads} />} />
-        <Kpi label="Coste por lead" value={eur(t.cpl_eur)} tip="Inversión ÷ leads, solo de los canales donde se ha invertido." delta={<Delta cur={t.cpl_eur} prev={p.cpl_eur} lowerIsBetter />} />
-        <Kpi label="Reuniones hechas" value={int(data.meetings)} tip="Reuniones ya celebradas este mes (calendario)." delta={<Delta cur={data.meetings} prev={data.prev_meetings} />} />
-        <Kpi label="Clientes nuevos" value={int(t.clients)} tip="Leads del mes que ya han pagado la 1ª factura." delta={<Delta cur={t.clients} prev={p.clients} />} />
-        <Kpi label="Cobrado de esos clientes" value={eur(t.won_eur)} tip="1ª factura cobrada de los clientes nuevos del mes." delta={<Delta cur={t.won_eur} prev={p.won_eur} />} />
-        <Kpi label="Coste por cliente" value={eur(t.cac_eur)} tip="Inversión ÷ clientes nuevos, solo de canales con gasto." delta={<Delta cur={t.cac_eur} prev={p.cac_eur} lowerIsBetter />} />
-        <Kpi label="Retorno" value={t.roi_pct == null ? '—' : `${t.roi_pct.toLocaleString('es-ES')} %`} tip="(Cobrado − invertido) ÷ invertido, en los canales con gasto. Los clientes tardan semanas en pagar: el mes en curso suele salir bajo." delta={<Delta cur={t.roi_pct} prev={p.roi_pct} />} />
+      {/* Una tarjeta por cifra (con su variación frente al periodo anterior); al pulsarla, su línea en la gráfica */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">Resultados · {data.period_label}</h3>
+            <p className="text-xs text-gray-400">Pulsa una cifra para ver u ocultar su línea. Comparado con los mismos días justo antes.</p>
+          </div>
+          <Button variant="outline" size="sm" className="h-8 gap-1.5 rounded-xl" onClick={() => setBreakdown(true)}>
+            <PieChart className="h-3.5 w-3.5" /> Desglose de la inversión
+          </Button>
+        </div>
+        <OverviewTrend
+          range={range}
+          totals={{ spend: t.spend_eur, leads: t.leads, clients: t.clients, meetings: data.meetings, won: t.won_eur, cpl: t.cpl_eur, cac: t.cac_eur, roi: t.roi_pct }}
+          deltas={{
+            spend: <Delta cur={t.spend_eur} prev={p.spend_eur} lowerIsBetter />,
+            leads: <Delta cur={t.leads} prev={p.leads} />,
+            clients: <Delta cur={t.clients} prev={p.clients} />,
+            meetings: <Delta cur={data.meetings} prev={data.prev_meetings} />,
+            won: <Delta cur={t.won_eur} prev={p.won_eur} />,
+            cpl: <Delta cur={t.cpl_eur} prev={p.cpl_eur} lowerIsBetter />,
+            cac: <Delta cur={t.cac_eur} prev={p.cac_eur} lowerIsBetter />,
+            roi: <Delta cur={t.roi_pct} prev={p.roi_pct} />,
+          }}
+        />
       </div>
-
-      {/* Inversión, leads y clientes mes a mes */}
-      <OverviewTrend period={period} />
+      <SpendBreakdownDialog open={breakdown} onOpenChange={setBreakdown} range={range} />
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Embudo por canal */}
@@ -148,7 +139,7 @@ export default function MarketingOverview({
           </CardHeader>
           <CardContent className="overflow-x-auto">
             {data.groups.length === 0 ? (
-              <p className="py-6 text-center text-sm text-gray-400">Todavía no hay leads ni gasto este mes.</p>
+              <p className="py-6 text-center text-sm text-gray-400">Todavía no hay leads ni gasto en estas fechas.</p>
             ) : (
               <table className="w-full min-w-[640px] text-sm">
                 <thead>
@@ -168,7 +159,15 @@ export default function MarketingOverview({
                     <Fragment key={g.group}>
                       <tr className="border-t border-gray-100 bg-gray-50/60">
                         <td className="py-2 pl-2 text-xs font-semibold uppercase tracking-wide text-gray-600">{g.label}</td>
-                        <td className="py-2 text-right font-semibold tabular-nums">{eur(g.totals.spend_eur)}</td>
+                        <td className="py-2 text-right font-semibold tabular-nums">
+                          {g.totals.spend_eur > 0 ? (
+                            <button type="button" onClick={() => setBreakdown(true)} className="underline decoration-dotted underline-offset-2 hover:text-gray-600" title="Ver desglose">
+                              {eur(g.totals.spend_eur)}
+                            </button>
+                          ) : (
+                            eur(g.totals.spend_eur)
+                          )}
+                        </td>
                         <td className="py-2 text-right font-semibold tabular-nums">{int(g.totals.leads)}</td>
                         <td className="py-2 text-right font-semibold tabular-nums">{int(g.totals.scheduled)}</td>
                         <td className="py-2 text-right font-semibold tabular-nums">{int(g.totals.clients)}</td>
@@ -197,10 +196,10 @@ export default function MarketingOverview({
         </Card>
 
         <div className="space-y-6">
-          {/* Objetivos y plan del mes */}
+          {/* Objetivos y plan del mes en el que acaban las fechas */}
           <Card className="shadow-sm">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-gray-800">Objetivos y plan del mes</CardTitle>
+              <CardTitle className="text-sm font-semibold text-gray-800">Objetivos y plan · {new Date(`${range.until.slice(0, 7)}-15T12:00:00`).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               {!plan || !plan.ready ? (
@@ -242,7 +241,7 @@ export default function MarketingOverview({
             </CardHeader>
             <CardContent className="space-y-2">
               {data.alerts.length === 0 ? (
-                <p className="text-sm text-gray-400">Nada que destacar este mes.</p>
+                <p className="text-sm text-gray-400">Nada que destacar en estas fechas.</p>
               ) : (
                 data.alerts.map((a, i) => (
                   <div

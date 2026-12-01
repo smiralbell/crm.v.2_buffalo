@@ -60,6 +60,8 @@ export default function TrendChart<T extends TrendRow>({
   derive,
   extraSum,
   months,
+  weeks,
+  deltas,
 }: {
   metrics: TrendMetricDef[]
   points: T[]
@@ -74,6 +76,10 @@ export default function TrendChart<T extends TrendRow>({
   extraSum?: string[]
   /** Cada punto es un mes (eje «ene 26», «feb 26»…) */
   months?: boolean
+  /** Cada punto ya es una semana (la del día que trae) */
+  weeks?: boolean
+  /** Línea pequeña bajo el total de cada tarjeta (p. ej. la variación frente al periodo anterior) */
+  deltas?: Record<string, ReactNode>
 }) {
   const fmtX = months ? shortMonth : shortDay
   const [selected, setSelected] = useState<string[]>(defaultSelected)
@@ -109,6 +115,7 @@ export default function TrendChart<T extends TrendRow>({
               <span className="mt-2 text-xl font-semibold leading-none tabular-nums">
                 {loading ? '…' : formatMetric(m, totals[m.id], currency) ?? <span className={cn('text-sm font-medium', on ? 'text-white/70' : 'text-gray-400')}>—</span>}
               </span>
+              {deltas?.[m.id] && !loading && <span className={cn('mt-1 text-[11px] leading-tight', on ? 'text-white/80 [&_*]:!text-white/90' : '')}>{deltas[m.id]}</span>}
               <TrendTip text={m.tip} />
             </button>
           )
@@ -143,7 +150,7 @@ export default function TrendChart<T extends TrendRow>({
                   if (!on || !payload?.length) return null
                   return (
                     <div className="space-y-1 rounded-xl bg-gray-900 px-3 py-2 text-xs text-white shadow-lg">
-                      <p className="mb-1 text-gray-400">{weekly ? `Semana del ${shortDay(String(label))}` : months ? longMonth(String(label)) : shortDay(String(label))}</p>
+                      <p className="mb-1 text-gray-400">{weekly || weeks ? `Semana del ${shortDay(String(label))}` : months ? longMonth(String(label)) : shortDay(String(label))}</p>
                       {payload.map((p) => {
                         const def = metrics.find((m) => m.id === p.dataKey)!
                         return (

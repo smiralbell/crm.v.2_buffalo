@@ -8,6 +8,7 @@ import {
   type ChannelKey,
 } from '@/lib/leads/analytics.types'
 import { getPlanMonth } from '@/lib/marketing/plan'
+import { previousRange } from '@/lib/marketing/date-range'
 import { summarizePlan, type PlanGoals, type PlanSummary } from '@/lib/marketing/plan.types'
 
 /** Panel general de marketing: solo lectura sobre lo que ya calcula Analítica de leads. */
@@ -107,7 +108,7 @@ export function buildAlerts(rows: OverviewChannelRow[], plan: MarketingOverview[
   const out: OverviewAlert[] = []
   for (const r of rows) {
     if (r.spend_eur > 0 && r.leads === 0) {
-      out.push({ level: 'warn', text: `${r.label}: ${Math.round(r.spend_eur)} € invertidos este mes y ningún lead todavía.` })
+      out.push({ level: 'warn', text: `${r.label}: ${Math.round(r.spend_eur)} € invertidos en estas fechas y ningún lead todavía.` })
     } else if (r.cpl_eur != null && r.prev_cpl_eur != null && r.prev_cpl_eur > 0) {
       const ch = (r.cpl_eur - r.prev_cpl_eur) / r.prev_cpl_eur
       if (ch >= 0.3) {
@@ -117,7 +118,7 @@ export function buildAlerts(rows: OverviewChannelRow[], plan: MarketingOverview[
       }
     }
     if (r.leads >= 3 && r.scheduled === 0) {
-      out.push({ level: 'info', text: `${r.label}: ${r.leads} leads este mes y ninguno en reunión todavía.` })
+      out.push({ level: 'info', text: `${r.label}: ${r.leads} leads en estas fechas y ninguno en reunión todavía.` })
     }
   }
   if (plan?.ready && plan.atrasados > 0) {
@@ -126,12 +127,14 @@ export function buildAlerts(rows: OverviewChannelRow[], plan: MarketingOverview[
   return out
 }
 
-export async function getMarketingOverview(period: string): Promise<MarketingOverview> {
+/** Panel general de un mes o, si llega, de un rango de días; compara con el mismo número de días justo antes. */
+export async function getMarketingOverview(period: string, range?: { since: string; until: string } | null): Promise<MarketingOverview> {
   const prev = prevPeriod(period)
+  const prevRange = range ? previousRange(range) : null
   const [cur, before, planMonth] = await Promise.all([
-    getLeadsAnalytics(period),
-    getLeadsAnalytics(prev),
-    getPlanMonth(period).catch(() => null),
+    getLeadsAnalytics(period, range),
+    getLeadsAnalytics(prev, prevRange),
+    getPlanMonth(range ? range.until.slice(0, 7) : period).catch(() => null),
   ])
 
   const prevBy = new Map(before.by_channel.map((r) => [r.channel, r]))

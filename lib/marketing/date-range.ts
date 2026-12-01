@@ -3,7 +3,7 @@
  * Fechas en formato YYYY-MM-DD y en hora local, igual que el resto de Meta Ads.
  */
 
-export type RangePreset = '7d' | '30d' | '90d' | 'mes' | 'mes_anterior' | 'custom'
+export type RangePreset = '7d' | '30d' | '90d' | 'mes' | 'mes_anterior' | 'mes_entero' | 'mes_siguiente' | 'prox_30d' | 'custom'
 
 export type DateRange = { since: string; until: string }
 
@@ -12,6 +12,14 @@ export const RANGE_PRESETS: { id: Exclude<RangePreset, 'custom'>; label: string 
   { id: '30d', label: 'Últimos 30 días' },
   { id: '90d', label: 'Últimos 90 días' },
   { id: 'mes', label: 'Este mes' },
+  { id: 'mes_anterior', label: 'Mes anterior' },
+]
+
+/** Planificación mira hacia delante: mes entero, el siguiente o los próximos 30 días */
+export const PLAN_PRESETS: { id: Exclude<RangePreset, 'custom'>; label: string }[] = [
+  { id: 'mes_entero', label: 'Este mes' },
+  { id: 'mes_siguiente', label: 'Mes siguiente' },
+  { id: 'prox_30d', label: 'Próximos 30 días' },
   { id: 'mes_anterior', label: 'Mes anterior' },
 ]
 
@@ -47,6 +55,12 @@ export function presetRange(preset: Exclude<RangePreset, 'custom'>, today = new 
       return { since: shift(t, -89), until: t }
     case 'mes':
       return { since: toIsoDay(new Date(today.getFullYear(), today.getMonth(), 1)), until: t }
+    case 'mes_entero':
+      return { since: toIsoDay(new Date(today.getFullYear(), today.getMonth(), 1)), until: toIsoDay(new Date(today.getFullYear(), today.getMonth() + 1, 0)) }
+    case 'mes_siguiente':
+      return { since: toIsoDay(new Date(today.getFullYear(), today.getMonth() + 1, 1)), until: toIsoDay(new Date(today.getFullYear(), today.getMonth() + 2, 0)) }
+    case 'prox_30d':
+      return { since: t, until: shift(t, 29) }
     case 'mes_anterior':
       return {
         since: toIsoDay(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
@@ -101,6 +115,18 @@ export function rangeFromQuery(
   if (rango === 'custom' && isIsoDay(desde) && isIsoDay(hasta)) {
     return { preset: 'custom', range: normalizeRange({ since: desde, until: hasta }) }
   }
-  const preset = RANGE_PRESETS.some((p) => p.id === rango) ? (rango as Exclude<RangePreset, 'custom'>) : (DEFAULT_PRESET as Exclude<RangePreset, 'custom'>)
+  const preset = [...RANGE_PRESETS, ...PLAN_PRESETS].some((p) => p.id === rango) ? (rango as Exclude<RangePreset, 'custom'>) : (DEFAULT_PRESET as Exclude<RangePreset, 'custom'>)
   return { preset, range: presetRange(preset, today) }
+}
+
+/** Rango de ?since=YYYY-MM-DD&until=YYYY-MM-DD de una petición; null si no viene o no es válido. */
+export function rangeFromParams(since: unknown, until: unknown): DateRange | null {
+  return isIsoDay(since) && isIsoDay(until) ? normalizeRange({ since, until }) : null
+}
+
+/** Los mismos días justo antes (para comparar). */
+export function previousRange(r: DateRange): DateRange {
+  const { since, until } = normalizeRange(r)
+  const len = daysInRange({ since, until }).length
+  return { since: shift(since, -len), until: shift(since, -1) }
 }

@@ -147,10 +147,17 @@ function toLead(l: LeadRow, a: Attribution | null): AttributionLead {
 }
 
 /** Leads del mes con su canal y cuáles faltan por confirmar (no crea la tabla). */
-export async function getAttributionMonth(period: string): Promise<AttributionMonth> {
+/** Leads de un mes o, si llega, de un rango de días (YYYY-MM-DD, ambos incluidos). */
+export async function getAttributionMonth(period: string, range?: { since: string; until: string } | null): Promise<AttributionMonth> {
   const [y, m] = period.split('-').map(Number)
+  const day = (iso: string, plus = 0) => {
+    const [a, b, c] = iso.split('-').map(Number)
+    return new Date(a, b - 1, c + plus)
+  }
+  const gte = range ? day(range.since) : new Date(y, m - 1, 1)
+  const lt = range ? day(range.until, 1) : new Date(y, m, 1)
   const rows = await prisma.lead.findMany({
-    where: { created_at: { gte: new Date(y, m - 1, 1), lt: new Date(y, m, 1) } },
+    where: { created_at: { gte, lt } },
     select: LEAD_SELECT,
     orderBy: { created_at: 'desc' },
   })

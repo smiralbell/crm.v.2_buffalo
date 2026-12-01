@@ -1,3 +1,4 @@
+import { daysInRange, type DateRange } from '@/lib/marketing/date-range'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -125,15 +126,19 @@ function emptyDraft(fecha: string, canal = 'instagram'): Draft {
   }
 }
 
-function monthGrid(period: string): (string | null)[] {
-  const [y, m] = period.split('-').map(Number)
-  const first = new Date(Date.UTC(y, m - 1, 1))
-  const days = new Date(Date.UTC(y, m, 0)).getUTCDate()
-  const lead = (first.getUTCDay() + 6) % 7 // lunes = 0
+/** Semanas completas (de lunes a domingo) que cubren las fechas; los días fuera del rango quedan en blanco. */
+function rangeGrid(range: DateRange): (string | null)[] {
+  const days = daysInRange(range)
+  const lead = (new Date(`${days[0]}T12:00:00`).getDay() + 6) % 7 // lunes = 0
   const cells: (string | null)[] = Array(lead).fill(null)
-  for (let d = 1; d <= days; d++) cells.push(`${period}-${String(d).padStart(2, '0')}`)
+  cells.push(...days)
   while (cells.length % 7) cells.push(null)
   return cells
+}
+
+/** Meses (YYYY-MM) que toca el rango */
+function monthsOf(range: DateRange): string[] {
+  return Array.from(new Set(daysInRange(range).map((d) => d.slice(0, 7))))
 }
 
 const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -209,7 +214,9 @@ function BlogChip({ b }: { b: PlanBlogItem }) {
   )
 }
 
-export default function MarketingPlanCalendar({ period }: { period: string }) {
+export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
+  // Objetivos y nuevas piezas: el mes en el que acaban las fechas
+  const period = range.until.slice(0, 7)
   const [data, setData] = useState<PlanMonth | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -233,16 +240,30 @@ export default function MarketingPlanCalendar({ period }: { period: string }) {
     setLoading(true)
     setError(null)
     try {
-      const r = await fetch(`/api/marketing/plan?period=${encodeURIComponent(period)}`)
-      const j = await r.json()
-      if (!r.ok) throw new Error(j.error || 'No se pudo cargar')
-      setData(j)
+      const months = monthsOf(range)
+      const all = await Promise.all(
+        months.map(async (p) => {
+          const r = await fetch(`/api/marketing/plan?period=${encodeURIComponent(p)}`)
+          const j = await r.json()
+          if (!r.ok) throw new Error(j.error || 'No se pudo cargar')
+          return j as PlanMonth
+        })
+      )
+      const inRange = (d: string) => d >= range.since && d <= range.until
+      const last = all[all.length - 1]
+      setData({
+        ...last,
+        ready: all.every((m) => m.ready),
+        items: all.flatMap((m) => m.items).filter((i) => inRange(i.fecha)),
+        blog: all.flatMap((m) => m.blog ?? []).filter((b) => inRange(b.fecha)),
+      })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error')
     } finally {
       setLoading(false)
     }
-  }, [period])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range.since, range.until])
   useEffect(() => {
     void load()
   }, [load])
@@ -277,7 +298,7 @@ export default function MarketingPlanCalendar({ period }: { period: string }) {
   }, [data])
   const today = todayStr()
 
-  const openNew = (fecha?: string, canal?: string) => setDraft(emptyDraft(fecha || (today.startsWith(period) ? today : `${period}-01`), canal))
+  const openNew = (fecha?: string, canal?: string) => setDraft(emptyDraft(fecha || (today >= range.since && today <= range.until ? today : range.since), canal))
   const openEdit = (it: PlanItem) =>
     setDraft({
       id: it.id,
@@ -455,7 +476,7 @@ export default function MarketingPlanCalendar({ period }: { period: string }) {
               className={cn('inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium', view === v ? 'bg-gray-900 text-white' : 'text-gray-600 hover:text-gray-900')}
             >
               {v === 'mes' ? <CalendarDays className="h-4 w-4" /> : <List className="h-4 w-4" />}
-              {v === 'mes' ? 'Mes' : 'Agenda'}
+              {v === 'mes' ? 'Calendario' : 'Agenda'}
             </button>
           ))}
         </div>
@@ -507,7 +528,7 @@ export default function MarketingPlanCalendar({ period }: { period: string }) {
       {/* Resumen */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          { l: 'Piezas del mes', v: `${summary.total}${data?.goals.piezas_objetivo != null ? ` / ${data.goals.piezas_objetivo}` : ''}`, s: `${data?.blog?.length ?? 0} artículos del blog aparte` },
+          { l: 'Piezas', v: `${summary.total}${data?.goals.piezas_objetivo != null ? ` / ${data.goals.piezas_objetivo}` : ''}`, s: `${data?.blog?.length ?? 0} artículos del blog aparte` },
           { l: 'Se publican solas', v: String(autoPending), s: 'Instagram, YouTube y TikTok a su hora', icon: Zap },
           { l: 'Publicadas', v: String(summary.publicados), s: `${summary.en_curso} en preparación` },
           { l: errors.length ? 'Con error al publicar' : 'Atrasadas', v: String(errors.length || summary.atrasados), s: errors.length ? 'pulsa la pieza para ver el motivo' : 'fecha pasada sin publicar', warn: errors.length > 0 || summary.atrasados > 0 },
@@ -539,7 +560,7 @@ export default function MarketingPlanCalendar({ period }: { period: string }) {
                 ))}
               </div>
               <div className="grid grid-cols-7">
-                {monthGrid(period).map((day, i) => (
+                {rangeGrid(range).map((day, i) => (
                   <div
                     key={i}
                     onDragOver={(e) => {
@@ -573,6 +594,9 @@ export default function MarketingPlanCalendar({ period }: { period: string }) {
                             )}
                           >
                             {Number(day.slice(8))}
+                            {(day.endsWith('-01') || day === range.since) && (
+                              <span className="ml-0.5">{new Date(`${day}T12:00:00`).toLocaleDateString('es-ES', { month: 'short' }).replace('.', '')}</span>
+                            )}
                           </span>
                           <button
                             type="button"

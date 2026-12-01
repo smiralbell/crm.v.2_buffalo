@@ -245,8 +245,8 @@ const prevPeriod = (p: string) => {
  * Reuniones del canal email en el mes: reservas de Cal de alguien de una campaña (se atribuyen solas)
  * y reuniones de leads con canal email confirmado o detectado.
  */
-async function emailMeetings(period: string, hasContacts: boolean) {
-  const { start, end } = bounds(period)
+async function emailMeetings(win: { start: Date; end: Date }, hasContacts: boolean) {
+  const { start, end } = win
   const pool = getPool()
   const out = new Map<string, { lead_id: number | null; campaign_id: string | null; auto: boolean }>()
   const calOk = (await pool.query<{ ok: boolean }>(`SELECT to_regclass('public.cal_bookings') IS NOT NULL AS ok`)).rows[0]?.ok
@@ -272,8 +272,14 @@ async function emailMeetings(period: string, hasContacts: boolean) {
   return Array.from(out.values())
 }
 
-export async function getEmailOutreach(period: string, nicho: string | null): Promise<EmailOutreachData> {
-  const { start, end, y, m } = bounds(period)
+/** Email outreach de un mes o, si llega, de un rango de días (YYYY-MM-DD, ambos incluidos). Compara con el mismo número de días justo antes. */
+export async function getEmailOutreach(period: string, nicho: string | null, range?: { since: string; until: string } | null): Promise<EmailOutreachData> {
+  const day = (iso: string, plus = 0) => {
+    const [a, b, c] = iso.split('-').map(Number)
+    return new Date(a, b - 1, c + plus)
+  }
+  const { start, end } = range ? { start: day(range.since), end: day(range.until, 1) } : bounds(period)
+  const prevWin = range ? { start: new Date(start.getTime() - (end.getTime() - start.getTime())), end: start } : bounds(prevPeriod(period))
   const pool = getPool()
   const has = await ready()
   const q = <T,>(sql: string, args: unknown[] = []) => (has ? pool.query(sql, args).then((r) => r.rows as T[]) : Promise.resolve([] as T[]))
@@ -296,10 +302,10 @@ export async function getEmailOutreach(period: string, nicho: string | null): Pr
     q<{ reuniones_objetivo: number | null }>(`SELECT reuniones_objetivo FROM email_outreach_goals WHERE period = $1`, [period]),
   ])
   const [meetings, prevMeetings, funnel, spend] = await Promise.all([
-    emailMeetings(period, has),
-    emailMeetings(prevPeriod(period), has),
-    getFunnel(period, 1).catch(() => null),
-    resolveChannelSpend({ period, start, end: new Date(y, m, 0, 23, 59, 59, 999), channelsWithLeads: new Set<ChannelKey>(['email']) }),
+    emailMeetings({ start, end }, has),
+    emailMeetings(prevWin, has),
+    getFunnel(period, 1, range).catch(() => null),
+    resolveChannelSpend({ period, start, end: new Date(end.getTime() - 1), channelsWithLeads: new Set<ChannelKey>(['email']) }),
   ])
   const row = funnel?.rows.find((r) => r.canal === 'email')
   return buildEmailData({

@@ -411,6 +411,54 @@ export async function getChannelCostsDetail(
   return details
 }
 
+/**
+ * Costes de un rango cualquiera (7 días, 30 días, personalizado…). Si es un mes entero, igual que siempre.
+ * Si no: por cada mes que toca, los pagos del banco cuentan por su fecha exacta y los importes mensuales
+ * (manuales o de métricas) se reparten por los días del rango que caen en ese mes.
+ */
+export async function costsDetailForRange(period: string, start: Date, end: Date, filterChannel?: CostChannelKey | null): Promise<CostChannelDetail[]> {
+  const startDay = new Date(start.getFullYear(), start.getMonth(), start.getDate())
+  const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate())
+  const wholeMonth = startDay.getDate() === 1 && startDay.getMonth() === endDay.getMonth() && startDay.getFullYear() === endDay.getFullYear() &&
+    new Date(endDay.getFullYear(), endDay.getMonth() + 1, 0).getDate() === endDay.getDate()
+  if (wholeMonth) return getChannelCostsDetail(period, start, end, filterChannel)
+
+  const parts: { detail: CostChannelDetail[]; factor: number }[] = []
+  for (let cur = new Date(startDay.getFullYear(), startDay.getMonth(), 1); cur <= endDay; cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1)) {
+    const monthStart = cur
+    const monthEnd = new Date(cur.getFullYear(), cur.getMonth() + 1, 0, 23, 59, 59, 999)
+    const from = start > monthStart ? start : monthStart
+    const to = end < monthEnd ? end : monthEnd
+    const days = Math.round((new Date(to.getFullYear(), to.getMonth(), to.getDate()).getTime() - new Date(from.getFullYear(), from.getMonth(), from.getDate()).getTime()) / 86_400_000) + 1
+    const factor = days / new Date(cur.getFullYear(), cur.getMonth() + 1, 0).getDate()
+    const p = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`
+    parts.push({ detail: await getChannelCostsDetail(p, from, to, filterChannel), factor })
+  }
+
+  const merged = new Map<CostChannelKey, CostChannelDetail>()
+  for (const { detail, factor } of parts) {
+    for (const ch of detail) {
+      const acc = merged.get(ch.channel) ?? { ...ch, total_eur: 0, lines: ch.lines.map((l) => ({ ...l, spend_eur: 0, bank_eur: 0, metrics_eur: 0, manual_eur: null as number | null, bank_items: [] as BankItem[] })) }
+      for (const l of ch.lines) {
+        const line = acc.lines.find((x) => x.cost_kind === l.cost_kind)
+        if (!line) continue
+        // Pagos del banco: ya vienen solo de los días del rango. Mensualidades manuales o de métricas: la parte de los días.
+        const spend = l.source === 'manual' ? (l.manual_eur ?? 0) * factor : l.source === 'bank' ? l.bank_eur : l.source === 'marketing_metrics' ? l.metrics_eur * factor : 0
+        line.spend_eur = Math.round((line.spend_eur + spend) * 100) / 100
+        line.bank_eur = Math.round((line.bank_eur + l.bank_eur) * 100) / 100
+        line.metrics_eur = Math.round((line.metrics_eur + l.metrics_eur * factor) * 100) / 100
+        if (l.manual_eur != null) line.manual_eur = Math.round(((line.manual_eur ?? 0) + l.manual_eur * factor) * 100) / 100
+        line.bank_items = [...(line.bank_items ?? []), ...(l.bank_items ?? [])]
+        if (spend > 0) line.source = line.source === 'none' || line.source === l.source ? l.source : 'mixed'
+      }
+      acc.total_eur = Math.round(acc.lines.reduce((s, x) => s + x.spend_eur, 0) * 100) / 100
+      acc.source = channelTotalSource(acc.lines)
+      merged.set(ch.channel, acc)
+    }
+  }
+  return Array.from(merged.values())
+}
+
 /** Agrega el gasto a su canal de leads: Meta Ads, Google Ads, email y cold calling por separado. */
 export async function resolveChannelSpend(input: {
   period: string
@@ -418,7 +466,7 @@ export async function resolveChannelSpend(input: {
   end: Date
   channelsWithLeads: Set<ChannelKey>
 }): Promise<Map<ChannelKey, { spend: number; source: SpendSource }>> {
-  const details = await getChannelCostsDetail(input.period, input.start, input.end)
+  const details = await costsDetailForRange(input.period, input.start, input.end)
   const out = new Map<ChannelKey, { spend: number; source: SpendSource }>()
 
   const byLead = new Map<SpendLeadChannel, CostChannelDetail[]>()

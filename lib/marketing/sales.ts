@@ -231,11 +231,16 @@ async function loadOutcomes(leadIds: number[]): Promise<Map<number, LeadOutcome>
 }
 
 // ——— Embudo ———
-export async function getFunnel(period: string, months: number): Promise<FunnelData> {
+/** Embudo de los leads creados en los últimos meses hasta period o, si llega, en un rango de días. */
+export async function getFunnel(period: string, months: number, range?: { since: string; until: string } | null): Promise<FunnelData> {
   await snapshotPipeline()
   const [y, m] = period.split('-').map(Number)
-  const from = new Date(y, m - months, 1)
-  const to = new Date(y, m, 1)
+  const day = (iso: string, plus = 0) => {
+    const [a, b, c] = iso.split('-').map(Number)
+    return new Date(a, b - 1, c + plus)
+  }
+  const from = range ? day(range.since) : new Date(y, m - months, 1)
+  const to = range ? day(range.until, 1) : new Date(y, m, 1)
   const [rows, attributed] = await Promise.all([
     prisma.lead.findMany({
       where: { created_at: { gte: from, lt: to } },
@@ -278,7 +283,11 @@ export async function getFunnel(period: string, months: number): Promise<FunnelD
   })
   const spend: Partial<Record<ChannelKey, number>> = {}
   const channels = new Set(leads.map((l) => l.canal))
-  for (let i = 0; i < months; i++) {
+  if (range) {
+    const map = await resolveChannelSpend({ period: range.until.slice(0, 7), start: from, end: new Date(to.getTime() - 1), channelsWithLeads: channels })
+    for (const [ch, info] of Array.from(map.entries())) spend[ch] = (spend[ch] || 0) + info.spend
+  }
+  for (let i = 0; !range && i < months; i++) {
     const start = new Date(y, m - months + i, 1)
     const end = new Date(start.getFullYear(), start.getMonth() + 1, 0, 23, 59, 59, 999)
     const p = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`
