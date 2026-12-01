@@ -4,7 +4,9 @@ import Layout from '@/components/Layout'
 import { canSeeClientPrices } from '@/lib/price-visibility'
 import { useAuth } from '@/components/AuthContext'
 import { DeveloperTags } from '@/components/gestion-proyecto/ProjectDevelopersPanel'
-import { AlertCircle, ArrowRight, FolderKanban, Trash2 } from 'lucide-react'
+import { AlertCircle, ArrowRight, FolderKanban, Plus, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import NewProjectDialog from '@/components/gestion-proyecto/NewProjectDialog'
 import type { ProjectListRow } from '@/lib/gestion-proyecto/types'
 
 const fmtEur = (n: number) =>
@@ -55,6 +57,7 @@ export default function GestionProyectoPage() {
   const [error, setError] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [money, setMoney] = useState({ setup_total_eur: 0, monthly_total_eur: 0 })
+  const [newOpen, setNewOpen] = useState(false)
 
   const load = useCallback((silent = false) => {
     if (!silent) setLoading(true)
@@ -142,6 +145,16 @@ export default function GestionProyectoPage() {
   return (
     <Layout>
       <div className="w-full space-y-6 -mt-2 lg:-mt-3">
+        {showMoney && (
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-gray-500">Un proyecto en marcha = un cliente. Se cuenta así en Marketing, el embudo y Finanzas.</p>
+            <Button size="sm" className="h-9 shrink-0 rounded-xl" onClick={() => setNewOpen(true)}>
+              <Plus className="h-4 w-4 sm:mr-1.5" />
+              <span className="hidden sm:inline">Nuevo proyecto</span>
+            </Button>
+          </div>
+        )}
+        <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} />
         <div className={`grid grid-cols-2 gap-3 ${showMoney ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
           {kpis.map((k) => (
             <div key={k.label} className="rounded-xl border border-gray-200 bg-white px-4 py-3">
@@ -164,7 +177,7 @@ export default function GestionProyectoPage() {
           <div className="rounded-2xl border border-gray-200 bg-white py-16 text-center">
             <FolderKanban className="mx-auto mb-3 h-10 w-10 text-gray-300" />
             <p className="text-sm text-gray-500">No hay proyectos Buffalo en marcha.</p>
-            <p className="mt-1 text-xs text-gray-400">Los proyectos aparecen aquí cuando se ponen en marcha.</p>
+            <p className="mt-1 text-xs text-gray-400">Los proyectos aparecen aquí al crearlos con «Nuevo proyecto» o desde la ficha de un lead.</p>
           </div>
         ) : (
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">

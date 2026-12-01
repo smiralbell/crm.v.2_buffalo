@@ -34,6 +34,7 @@ import {
   type ReviewData,
   type ReviewDecision,
   type WeekNumbers,
+  RANK,
 } from '@/lib/marketing/sales.types'
 
 /*
@@ -262,6 +263,19 @@ export async function getFunnel(period: string, months: number, range?: { since:
     loadMeetingLeadIds(from, new Date()),
   ])
   const met = new Set(meetings.leadIds)
+  // Con proyecto en marcha ya es cliente (cuenta como firmado aunque la tarjeta no se haya movido)
+  const inProject = new Set<number>()
+  if (rows.length) {
+    try {
+      const { rows: pr } = await getPool().query<{ lead_id: number }>(
+        `SELECT lead_id FROM proyectos WHERE es_buffalo = TRUE AND status <> 'churned' AND lead_id = ANY($1::int[])`,
+        [rows.map((r) => r.id)]
+      )
+      for (const p of pr) inProject.add(p.lead_id)
+    } catch {
+      // sin tabla de proyectos: se queda con lo del embudo
+    }
+  }
   const leads: FunnelLead[] = rows.map((r) => {
     const c = cards.get(r.contact_id)
     const o = outcomes.get(r.id)
@@ -274,7 +288,7 @@ export async function getFunnel(period: string, months: number, range?: { since:
       canal,
       canal_label: CHANNEL_LABELS[canal],
       stage: c?.stage ?? null,
-      reached: Math.max(c?.reached ?? 0, estadoRank(r.estado), met.has(r.id) ? 3 : 0, 1),
+      reached: Math.max(c?.reached ?? 0, estadoRank(r.estado), met.has(r.id) ? 3 : 0, inProject.has(r.id) ? RANK.firmado : 0, 1),
       perdido: !!o?.perdido || r.estado === 'perdido' || c?.rank === -1,
       motivo: o?.motivo ?? null,
       encaja: o?.encaja ?? null,

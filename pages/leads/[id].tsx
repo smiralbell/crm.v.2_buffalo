@@ -32,6 +32,8 @@ import {
 import { LeadOutcomeField } from '@/components/marketing/LeadOutcome'
 import { LeadAttributionField } from '@/components/marketing/LeadAttribution'
 import EditLeadDialog from '@/components/EditLeadDialog'
+import NewProjectDialog from '@/components/gestion-proyecto/NewProjectDialog'
+import { FolderPlus } from 'lucide-react'
 import CrmActivityTimeline from '@/components/crm/CrmActivityTimeline'
 import LeadContextPanel, { exportLeadContext } from '@/components/leads/LeadContextPanel'
 import LeadArchivos from '@/components/leads/LeadArchivos'
@@ -74,6 +76,8 @@ interface LeadDetailProps {
   }
   bundle: LeadDetailBundle
   metaAds: MetaAdsAttributionView | null
+  /** Puede pasar el lead a proyecto (ve precios) */
+  canStartProject: boolean
 }
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
@@ -139,6 +143,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
     return {
       props: {
+        canStartProject: showPrices,
         lead: {
           id: lead.id,
           estado: lead.estado ?? 'frio',
@@ -259,7 +264,8 @@ function AlertsStrip({ leadId, alerts }: { leadId: number; alerts: LeadAlert[] }
   )
 }
 
-export default function LeadDetail({ lead, bundle, metaAds }: LeadDetailProps) {
+export default function LeadDetail({ lead, bundle, metaAds, canStartProject }: LeadDetailProps) {
+  const [projectOpen, setProjectOpen] = useState(false)
   const router = useRouter()
   const [editOpen, setEditOpen] = useState(false)
   const [reunionOpen, setReunionOpen] = useState(false)
@@ -268,7 +274,9 @@ export default function LeadDetail({ lead, bundle, metaAds }: LeadDetailProps) {
   const [refreshKey, setRefreshKey] = useState(0)
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), [])
   const displayName = lead.contact?.nombre || lead.contact?.email || `Lead #${lead.id}`
-  const esCliente = Boolean(bundle.proyecto) || ['cerrado', 'activo'].includes(lead.estado)
+  // Cliente = tiene proyecto en marcha, ha firmado (cerrado/activo) o ya ha pagado (eso último lo cuenta Analítica)
+  const enProyecto = Boolean(bundle.proyecto?.es_buffalo)
+  const esCliente = enProyecto || ['cerrado', 'activo'].includes(lead.estado)
   const estadoDesfasado = Boolean(bundle.proyecto) && !['cerrado', 'activo', 'perdido'].includes(lead.estado)
 
   useEffect(() => {
@@ -356,6 +364,12 @@ export default function LeadDetail({ lead, bundle, metaAds }: LeadDetailProps) {
                 </p>
               </div>
             )}
+            {canStartProject && !enProyecto && (
+              <Button size="sm" onClick={() => setProjectOpen(true)} className="rounded-xl">
+                <FolderPlus className="mr-2 h-4 w-4" />
+                Pasar a proyecto
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => void exportar()} disabled={exporting} className="rounded-xl">
               <Download className="mr-2 h-4 w-4" />
               {exporting ? 'Exportando…' : 'Exportar contexto'}
@@ -367,6 +381,13 @@ export default function LeadDetail({ lead, bundle, metaAds }: LeadDetailProps) {
           </div>
         </div>
 
+        {canStartProject && (
+          <NewProjectDialog
+            open={projectOpen}
+            onOpenChange={setProjectOpen}
+            lead={{ id: lead.id, name: displayName, empresa: lead.contact?.empresa ?? null, email: lead.contact?.email ?? null }}
+          />
+        )}
         <EditLeadDialog open={editOpen} leadId={lead.id} onOpenChange={setEditOpen} onSaved={() => router.reload()} />
         <LeadReunionDialog leadId={lead.id} open={reunionOpen} onOpenChange={setReunionOpen} onSaved={refresh} />
 

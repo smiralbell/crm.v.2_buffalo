@@ -3,6 +3,8 @@ import { requireAuthAPI } from '@/lib/auth'
 import { canSeeClientPrices } from '@/lib/price-visibility'
 import { prisma } from '@/lib/prisma'
 import { getAccessibleProjectIds, getDevelopersByProjectIds } from '@/lib/project-access'
+import { z } from 'zod'
+import { startProjectForLead, startProjectInput } from '@/lib/gestion-proyecto/start-project'
 
 type ProyectoRow = {
   id: string
@@ -22,6 +24,22 @@ type ProyectoRow = {
  * y marcados con es_buffalo = true.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  // POST { lead_id, name?, service_type, setup_fee_eur?, monthly_fee_eur? } → pasa el lead a proyecto (ya es cliente)
+  if (req.method === 'POST') {
+    try {
+      const user = await requireAuthAPI(req, res)
+      if (!canSeeClientPrices(user.role)) return res.status(403).json({ error: 'Solo administración puede crear proyectos' })
+    } catch {
+      return
+    }
+    try {
+      return res.status(201).json(await startProjectForLead(startProjectInput.parse(req.body)))
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ error: err.errors[0].message })
+      console.error('[api/gestion-proyecto/proyectos POST]', err)
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'No se pudo crear el proyecto' })
+    }
+  }
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
   }

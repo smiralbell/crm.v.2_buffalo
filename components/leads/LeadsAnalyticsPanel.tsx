@@ -231,7 +231,7 @@ export default function LeadsAnalyticsPanel({
         <div>
           <h2 className="text-lg font-semibold text-gray-900">Analítica de leads</h2>
           <p className="text-sm text-gray-500 mt-0.5">
-            Entrada, agenda, 1ª factura (ganados) y cierre
+            Entrada, agenda, clientes (proyecto, firma o 1ª factura) y cierre
             {!panelOpen && data
               ? ` · ${data.kpis.leads_total} leads · ${data.kpis.clients_won} ganados · ${data.kpis.leads_scheduled} en reunión · ${pctLabel(data.kpis.meeting_to_client_pct)} reunión→cliente`
               : ''}
@@ -336,7 +336,7 @@ export default function LeadsAnalyticsPanel({
                   <KpiCard
                     label="Reunión → cliente"
                     value={pctLabel(data.kpis.meeting_to_client_pct)}
-                    hint="% de leads con reunión hecha que pagaron 1ª factura"
+                    hint="% de leads con reunión hecha que ya son clientes"
                     icon={TrendingUp}
                     onClick={() =>
                       openList(
@@ -349,10 +349,10 @@ export default function LeadsAnalyticsPanel({
                   <KpiCard
                     label="Clientes ganados"
                     value={String(data.kpis.clients_won)}
-                    hint="1ª factura de setup cobrada este mes"
+                    hint="Pasaron a cliente este mes: proyecto en marcha, firma o 1ª factura cobrada"
                     icon={UserCheck}
                     onClick={() =>
-                      openList('Clientes ganados (1ª factura)', data.lists.clients_won)
+                      openList('Clientes ganados', data.lists.clients_won)
                     }
                   />
                   <KpiCard
@@ -376,11 +376,11 @@ export default function LeadsAnalyticsPanel({
                   <KpiCard
                     label="Conversión lead → ganado"
                     value={pctLabel(data.kpis.lead_to_client_pct)}
-                    hint="Leads del mes que ya pagaron la 1ª factura"
+                    hint="Leads del mes que ya son clientes (proyecto, firma o pago)"
                     icon={TrendingUp}
                     onClick={() =>
                       openList(
-                        'Leads convertidos (1ª factura)',
+                        'Leads convertidos en clientes',
                         data.lists.converted,
                         `${data.lists.converted.length} de ${data.kpis.leads_total} leads del mes`
                       )
@@ -733,7 +733,7 @@ function ColdCallFunnelCard({
         <h3 className="text-sm font-semibold text-gray-900">Embudo Cold calling</h3>
       </div>
       <p className="text-xs text-gray-500 mb-4">
-        Llamadas del mes → leads CRM → ganados (1ª factura) → cerrados
+        Llamadas del mes → leads CRM → clientes → cerrados
       </p>
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <MiniStat label="Llamadas" value={String(funnel.calls)} />

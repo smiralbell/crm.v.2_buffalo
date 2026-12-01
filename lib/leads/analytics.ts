@@ -264,6 +264,7 @@ async function loadSetupPaymentLeads(start: Date, end: Date): Promise<{
   const closedAny = new Set<number>()
   const secondPaidAny = new Set<number>()
   const firstPaidEurByLead = new Map<number, number>()
+  const firstPaidMsByLead = new Map<number, number>()
   const secondPaidEurByLead = new Map<number, number>()
   const projectByLead = new Map<
     number,
@@ -358,6 +359,7 @@ async function loadSetupPaymentLeads(start: Date, end: Date): Promise<{
       if (paymentN === 1) {
         firstPaidAny.add(r.lead_id)
         firstPaidEurByLead.set(r.lead_id, eur)
+        if (paidMs != null) firstPaidMsByLead.set(r.lead_id, paidMs)
         if (inPeriod) firstPaidInPeriod.push(r.lead_id)
       }
       if (paymentN === 2) {
@@ -378,6 +380,23 @@ async function loadSetupPaymentLeads(start: Date, end: Date): Promise<{
     }
   } catch (err) {
     console.warn('[leads/analytics] setup payments query failed', err)
+  }
+
+  // Cliente también si ya está en Proyectos o ha firmado: cuenta desde lo primero que pase (proyecto, firma o pago)
+  try {
+    const { loadClientStarts } = await import('@/lib/clients/client-starts')
+    const starts = await loadClientStarts()
+    for (const [id, ms] of Array.from(starts.entries())) {
+      const paid = firstPaidMsByLead.get(id)
+      const first = paid != null ? Math.min(paid, ms) : ms
+      firstPaidAny.add(id)
+      const inP = first >= start.getTime() && first <= end.getTime()
+      const idx = firstPaidInPeriod.indexOf(id)
+      if (inP && idx < 0) firstPaidInPeriod.push(id)
+      if (!inP && idx >= 0) firstPaidInPeriod.splice(idx, 1)
+    }
+  } catch (err) {
+    console.warn('[leads/analytics] client starts failed', err)
   }
 
   return {
@@ -566,7 +585,7 @@ function buildSuggestions(input: {
     )
   }
   tips.push(
-    'Cliente ganado = 1ª factura de setup cobrada. Cliente cerrado = 2ª factura cobrada + proyecto finalizado en producción (cuenta el mes de fecha fin real).'
+    'Cliente ganado = lo primero que pase: proyecto en marcha, contrato firmado o 1ª factura de setup cobrada. Cliente cerrado = 2ª factura cobrada + proyecto finalizado en producción (cuenta el mes de fecha fin real).'
   )
   return tips
 }
