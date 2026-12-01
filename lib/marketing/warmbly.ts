@@ -5,7 +5,7 @@ import { dailyFromCohort, listOf, mailboxFrom, replyFromThread, stepsFromStats, 
 
 /*
  * Email outreach ← Warmbly, conexión directa: el CRM pide los datos a la API de Warmbly
- * (https://api.warmbly.com/v1, cabecera Authorization: Bearer wmbly_…) y los guarda en las tablas email_outreach_*,
+ * (https://mail-marketing.buffaloia.com/v1, nuestro dominio de Warmbly; cabecera Authorization: Bearer wmbly_…) y los guarda en las tablas email_outreach_*,
  * las mismas que ya pinta Marketing → Outbound → Email outreach. Sin webhook ni procesos aparte.
  *
  *  - Por campaña y día: enviados, personas contactadas por primera vez (paso 1), respuestas por tipo, rebotes y bajas
@@ -15,17 +15,23 @@ import { dailyFromCohort, listOf, mailboxFrom, replyFromThread, stepsFromStats, 
  *
  * Variables de entorno (servidor):
  *   WARMBLY_API_KEY   clave de Warmbly (Settings → API keys) con permisos de lectura: campañas, contactos, bandeja, analítica y buzones
+ *   WARMBLY_API_URL   (opcional) otra dirección de la API; por defecto https://mail-marketing.buffaloia.com/v1
  *   WARMBLY_SYNC=0    (opcional) apaga la sincronización automática
  */
 
-const BASE = 'https://api.warmbly.com/v1'
+// Nuestro Warmbly va en dominio propio (la API responde en /v1). Se puede cambiar con WARMBLY_API_URL.
+const DEFAULT_BASE = 'https://mail-marketing.buffaloia.com/v1'
+const baseUrl = () => {
+  const raw = (process.env.WARMBLY_API_URL || DEFAULT_BASE).trim().replace(/\/+$/, '')
+  return /\/v1$/.test(raw) ? raw : `${raw}/v1`
+}
 const SOURCE = 'warmbly'
 type Obj = Record<string, unknown>
 
 const apiKey = () => (process.env.WARMBLY_API_KEY || '').trim()
 
 async function call(method: 'GET' | 'POST', path: string, params: Record<string, string> = {}, body?: unknown): Promise<Obj> {
-  const url = new URL(`${BASE}${path}`)
+  const url = new URL(`${baseUrl()}${path}`)
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
   for (let attempt = 0; attempt < 4; attempt++) {
     const res = await fetch(url, {

@@ -1,6 +1,6 @@
 # Email outreach: Warmbly conectado al CRM
 
-La pantalla **Marketing → Outbound → Email outreach** lee los datos de Warmbly ella sola (`lib/marketing/warmbly.ts`, API `https://api.warmbly.com/v1`): cada 2 horas y al pulsar el botón de actualizar. Ya no hace falta montar nada que mande datos al webhook.
+La pantalla **Marketing → Outbound → Email outreach** lee los datos de Warmbly ella sola (`lib/marketing/warmbly.ts`, API `https://mail-marketing.buffaloia.com/v1`, nuestro dominio de Warmbly; se puede cambiar con `WARMBLY_API_URL`): cada 2 horas y al pulsar el botón de actualizar. Ya no hace falta montar nada que mande datos al webhook.
 
 ## Conectar (una vez)
 1. En Warmbly: **Settings → API keys → Create key**. Permisos de lectura: campañas, contactos, bandeja (unibox), analítica y buzones (emails). Sin IP fija ni caducidad, o renuévala antes de que caduque.
