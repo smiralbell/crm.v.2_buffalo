@@ -8,7 +8,7 @@ import { query } from '@/lib/db'
 import Layout from '@/components/Layout'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, MoreVertical, Upload } from 'lucide-react'
+import { ArrowLeft, Link2, MoreVertical, Upload } from 'lucide-react'
 import Link from 'next/link'
 import { format } from 'date-fns'
 import { Badge } from '@/components/ui/badge'
@@ -35,6 +35,8 @@ import {
 import PaymentConceptGuide from '@/components/finances/PaymentConceptGuide'
 import AssignExpenseBuckets from '@/components/finances/AssignExpenseBuckets'
 import ChannelCostsEditor from '@/components/leads/ChannelCostsEditor'
+import PaymentLinkDialog, { PaymentLinkBadge } from '@/components/marketing/PaymentLinkDialog'
+import type { PaymentLink } from '@/lib/leads/payment-links'
 import { Textarea } from '@/components/ui/textarea'
 import { buildExpenseAnalytics, type ExpenseAnalytics } from '@/lib/finance/expense-analytics'
 import { createPlaceholderNotePdfBlob } from '@/lib/pdf/placeholder-note-pdf'
@@ -483,6 +485,19 @@ export default function ExpensesPage({
   const [uploadHasInvoice, setUploadHasInvoice] = useState(true)
   const [uploadNoInvoiceNote, setUploadNoInvoiceNote] = useState('')
   const [unlinkLoadingId, setUnlinkLoadingId] = useState<string | null>(null)
+  // Pagos asociados a un canal de marketing (Meta Ads, Google Ads, Email outreach, Cold calling)
+  const [mktLinks, setMktLinks] = useState<Record<string, PaymentLink>>({})
+  const [mktTarget, setMktTarget] = useState<{ id: string; date: string; amount: number; description: string } | null>(null)
+  const loadMktLinks = async (ids: string[]) => {
+    if (!ids.length) return setMktLinks({})
+    const r = await fetch('/api/marketing/payment-links?ids=' + encodeURIComponent(ids.join(',')))
+    const j = await r.json().catch(() => ({}))
+    if (r.ok) setMktLinks(j.links ?? {})
+  }
+  useEffect(() => {
+    void loadMktLinks(displayExpenses.map((e) => String(e.id)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayExpenses])
   const [opsDetailOpen, setOpsDetailOpen] = useState(false)
   const [opsHighlightMonth, setOpsHighlightMonth] = useState<string | undefined>(undefined)
 
@@ -1021,7 +1036,14 @@ export default function ExpensesPage({
                           <td className="p-3 text-sm text-gray-600">
                             {format(new Date(expense.date), 'dd/MM/yyyy')}
                           </td>
-                          <td className="p-3 text-sm text-gray-900">{expense.description || '-'}</td>
+                          <td className="p-3 text-sm text-gray-900">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              {expense.description || '-'}
+                              {mktLinks[String(expense.id)] && (
+                                <PaymentLinkBadge channel={mktLinks[String(expense.id)].channel} kind={mktLinks[String(expense.id)].cost_kind} />
+                              )}
+                            </span>
+                          </td>
                           <td className="p-3 text-sm text-gray-600">{expense.account_name || '-'}</td>
                           <td
                             className={`p-3 text-right text-sm font-medium ${
@@ -1032,7 +1054,7 @@ export default function ExpensesPage({
                           </td>
                           <td className="p-3 text-center">
                             <div className="flex items-center justify-center gap-0.5">
-                              {!expense.matched ? (
+                              {!expense.matched && (
                                 <Button
                                   variant="ghost"
                                   size="icon"
@@ -1041,30 +1063,40 @@ export default function ExpensesPage({
                                 >
                                   <Upload className="h-4 w-4 text-gray-600" />
                                 </Button>
-                              ) : (
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger asChild>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-8 w-8"
-                                      title="Opciones"
-                                      disabled={unlinkLoadingId === expense.id}
-                                    >
-                                      <MoreVertical className="h-4 w-4 text-gray-600" />
-                                    </Button>
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end">
-                                    <DropdownMenuItem
-                                      onClick={() =>
-                                        handleUnlinkExpense(expense.id, expense.linkedExpenseId)
-                                      }
-                                    >
+                              )}
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    title="Opciones"
+                                    disabled={unlinkLoadingId === expense.id}
+                                  >
+                                    <MoreVertical className="h-4 w-4 text-gray-600" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      setMktTarget({
+                                        id: String(expense.id),
+                                        date: format(new Date(expense.date), 'yyyy-MM-dd'),
+                                        amount: Math.abs(Number(expense.amount) || 0),
+                                        description: expense.description || '',
+                                      })
+                                    }
+                                  >
+                                    <Link2 className="mr-2 h-4 w-4" />
+                                    {mktLinks[String(expense.id)] ? 'Cambiar canal de marketing' : 'Asociar a un canal de marketing'}
+                                  </DropdownMenuItem>
+                                  {expense.matched && (
+                                    <DropdownMenuItem onClick={() => handleUnlinkExpense(expense.id, expense.linkedExpenseId)}>
                                       Desvincular factura
                                     </DropdownMenuItem>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              )}
+                                  )}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                             </div>
                           </td>
                         </tr>
@@ -1291,6 +1323,13 @@ export default function ExpensesPage({
             </form>
           </DialogContent>
         </Dialog>
+
+        <PaymentLinkDialog
+          open={!!mktTarget}
+          payment={mktTarget ? { ...mktTarget, link: mktLinks[mktTarget.id] ?? null } : null}
+          onClose={() => setMktTarget(null)}
+          onSaved={() => void loadMktLinks(displayExpenses.map((e) => String(e.id)))}
+        />
       </div>
     </Layout>
   )

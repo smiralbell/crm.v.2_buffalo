@@ -1,3 +1,4 @@
+import OverviewTrend from '@/components/marketing/OverviewTrend'
 import { Fragment, useEffect, useState } from 'react'
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Info, Minus } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -134,6 +135,9 @@ export default function MarketingOverview({
         <Kpi label="Coste por cliente" value={eur(t.cac_eur)} tip="Inversión ÷ clientes nuevos, solo de canales con gasto." delta={<Delta cur={t.cac_eur} prev={p.cac_eur} lowerIsBetter />} />
         <Kpi label="Retorno" value={t.roi_pct == null ? '—' : `${t.roi_pct.toLocaleString('es-ES')} %`} tip="(Cobrado − invertido) ÷ invertido, en los canales con gasto. Los clientes tardan semanas en pagar: el mes en curso suele salir bajo." delta={<Delta cur={t.roi_pct} prev={p.roi_pct} />} />
       </div>
+
+      {/* Inversión, leads y clientes mes a mes */}
+      <OverviewTrend period={period} />
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Embudo por canal */}

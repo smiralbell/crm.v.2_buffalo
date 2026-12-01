@@ -6,6 +6,10 @@ import {
   type LeadCostChannel,
 } from '@/lib/finance/payment-concepts'
 import { CHANNEL_LABELS, type ChannelKey } from '@/lib/leads/analytics.types'
+import { ensurePaymentLinksTable } from '@/lib/leads/payment-links'
+
+/** Movimiento del banco imputado a un canal. linked = asociado a mano (si no, por el concepto MKT…) */
+export type BankItem = { id?: string; linked?: boolean; description: string; amount: number; date: string }
 
 /** Canal de leads al que se imputa cada coste (Meta y Google ya no van a «web») */
 export type SpendLeadChannel = 'meta_ads' | 'google_ads' | 'email' | 'cold_calling'
@@ -68,7 +72,7 @@ export type CostLineDetail = {
   metrics_eur: number
   manual_eur: number | null
   /** Movimientos bancarios detectados (conceptos MKT…) */
-  bank_items: Array<{ description: string; amount: number; date: string }>
+  bank_items: Array<BankItem>
 }
 
 export type CostChannelDetail = {
@@ -159,20 +163,42 @@ async function loadBankLines(
   end: Date
 ): Promise<{
   totals: Map<LineKey, number>
-  items: Map<LineKey, Array<{ description: string; amount: number; date: string }>>
+  items: Map<LineKey, Array<BankItem>>
 }> {
   const totals = new Map<LineKey, number>()
-  const items = new Map<LineKey, Array<{ description: string; amount: number; date: string }>>()
+  const items = new Map<LineKey, Array<BankItem>>()
   const startStr = start.toISOString().slice(0, 10)
   const endStr = end.toISOString().slice(0, 10)
   try {
-    const { rows } = await query<{ description: string; amount: string; date: string }>(
-      `SELECT description, amount::text AS amount, date::text AS date
-       FROM bank_transactions
-       WHERE date >= $1 AND date <= $2 AND amount < 0`,
+    // Pagos asociados a mano a un canal (Finanzas o Costes): mandan sobre el concepto del banco
+    await ensurePaymentLinksTable().catch(() => undefined)
+    const { rows } = await query<{ id: string; description: string; amount: string; date: string; l_channel: string | null; l_kind: string | null; l_note: string | null }>(
+      `SELECT bt.id::text AS id, bt.description, bt.amount::text AS amount, bt.date::text AS date,
+              l.channel AS l_channel, l.cost_kind AS l_kind, l.note AS l_note
+       FROM bank_transactions bt
+       LEFT JOIN marketing_payment_links l ON l.tx_id = bt.id::text
+       WHERE bt.date >= $1 AND bt.date <= $2 AND bt.amount < 0`,
       [startStr, endStr]
     )
     for (const r of rows) {
+      if (r.l_channel && COST_CHANNEL_KEYS.includes(r.l_channel as CostChannelKey)) {
+        const ch = r.l_channel as CostChannelKey
+        const allowed = COST_CHANNEL_META[ch].kinds
+        const useKind = allowed.includes(r.l_kind as CostKind) ? (r.l_kind as CostKind) : allowed[0]
+        const eur = Math.abs(Number(r.amount) || 0)
+        const key = lineKey(ch, useKind)
+        totals.set(key, (totals.get(key) || 0) + eur)
+        const list = items.get(key) || []
+        list.push({
+          id: r.id,
+          linked: true,
+          description: `${(r.description || '').trim().slice(0, 70)}${r.l_note ? ` · ${r.l_note}` : ''}`,
+          amount: Math.round(eur * 100) / 100,
+          date: (r.date || '').slice(0, 10),
+        })
+        items.set(key, list)
+        continue
+      }
       const parsed = parsePaymentConcept(r.description || '')
       if (parsed.bucket !== 'marketing') continue
       const ch =
@@ -268,7 +294,7 @@ function resolveLine(
   kind: CostKind,
   manual: Map<LineKey, { spend: number; notes: string | null }>,
   bankTotals: Map<LineKey, number>,
-  bankItems: Map<LineKey, Array<{ description: string; amount: number; date: string }>>,
+  bankItems: Map<LineKey, Array<BankItem>>,
   metricsTotal: Map<CostChannelKey, number>
 ): CostLineDetail {
   const key = lineKey(ch, kind)

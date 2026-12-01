@@ -444,9 +444,9 @@ export default function MarketingPlanCalendar({ period }: { period: string }) {
 
   return (
     <div className="space-y-4">
-      {/* Barra: vista, canales y acciones */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-xl border border-gray-200 bg-white p-0.5">
+      {/* Una sola fila: vista, canales (se deslizan si no caben) y acciones */}
+      <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+        <div className="inline-flex shrink-0 rounded-xl border border-gray-200 bg-white p-0.5">
           {(['mes', 'agenda'] as const).map((v) => (
             <button
               key={v}
@@ -459,36 +459,49 @@ export default function MarketingPlanCalendar({ period }: { period: string }) {
             </button>
           ))}
         </div>
-        <div className="ml-auto flex gap-2">
-          <Button variant="outline" size="sm" className="h-9 rounded-xl" onClick={() => { setGoals(data?.goals ?? null); setGoalsOpen(true) }} disabled={!data}>
-            <Target className="h-4 w-4 sm:mr-1.5" />
-            <span className="hidden sm:inline">Objetivos del mes</span>
+        {/* Canales: con su color si se ven; en blanco si están ocultos. Pulsa para ocultar o enseñar */}
+        <div className="hide-scrollbar order-last -mx-1 flex w-full min-w-0 gap-1.5 overflow-x-auto px-1 py-0.5 lg:order-none lg:mx-0 lg:w-auto lg:flex-1 lg:px-0 lg:[mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)] lg:pr-6">
+          {PLAN_CHANNELS.map((c) => {
+            const off = hidden.includes(c.id)
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setHidden((h) => (h.includes(c.id) ? h.filter((x) => x !== c.id) : [...h, c.id]))}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors',
+                  off ? 'border-gray-200 bg-white text-gray-400 line-through decoration-gray-300' : 'border-transparent'
+                )}
+                style={off ? undefined : { background: c.bg, color: c.text }}
+                title={off ? 'Oculto: pulsa para enseñarlo' : 'Pulsa para ocultarlo'}
+              >
+                <ChannelIcon canal={c.id} className="h-3.5 w-3.5" />
+                {c.label}
+                {counts[c.id] ? <span className={cn('rounded-full px-1.5 tabular-nums', off ? 'bg-gray-100' : 'bg-white/25')}>{counts[c.id]}</span> : null}
+              </button>
+            )
+          })}
+        </div>
+        <div className="ml-auto flex shrink-0 gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 rounded-xl"
+            title="Objetivos del mes"
+            onClick={() => {
+              setGoals(data?.goals ?? null)
+              setGoalsOpen(true)
+            }}
+            disabled={!data}
+          >
+            <Target className="h-4 w-4 2xl:mr-1.5" />
+            <span className="hidden 2xl:inline">Objetivos</span>
           </Button>
           <Button size="sm" className="h-9 rounded-xl" onClick={() => openNew()}>
-            <Plus className="mr-1.5 h-4 w-4" /> Nueva pieza
+            <Plus className="h-4 w-4 sm:mr-1.5" />
+            <span className="hidden sm:inline">Nueva pieza</span>
           </Button>
         </div>
-      </div>
-
-      {/* Canales: pulsa para ocultar o enseñar */}
-      <div className="hide-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 md:flex-wrap">
-        {PLAN_CHANNELS.map((c) => {
-          const off = hidden.includes(c.id)
-          return (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setHidden((h) => (h.includes(c.id) ? h.filter((x) => x !== c.id) : [...h, c.id]))}
-              className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-opacity', off && 'opacity-35')}
-              style={{ background: c.bg, color: c.text }}
-              title={off ? 'Pulsa para enseñarlo' : 'Pulsa para ocultarlo'}
-            >
-              <ChannelIcon canal={c.id} className="h-3.5 w-3.5" />
-              {c.label}
-              {counts[c.id] ? <span className="rounded-full bg-white/25 px-1.5 tabular-nums">{counts[c.id]}</span> : null}
-            </button>
-          )
-        })}
       </div>
 
       {/* Resumen */}

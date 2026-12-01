@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loader2, Pencil, RotateCcw, Save } from 'lucide-react'
+import { Link2, Loader2, Pencil, RotateCcw, Save, X } from 'lucide-react'
+import PaymentLinkDialog from '@/components/marketing/PaymentLinkDialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -32,7 +33,7 @@ type CostLine = {
   bank_eur: number
   metrics_eur: number
   manual_eur: number | null
-  bank_items?: Array<{ description: string; amount: number; date: string }>
+  bank_items?: Array<{ id?: string; linked?: boolean; description: string; amount: number; date: string }>
 }
 
 type CostChannel = {
@@ -75,6 +76,13 @@ export function ChannelCostsForm({
   const [error, setError] = useState('')
   const [rows, setRows] = useState<CostChannel[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  // Asociar un pago del banco a este canal (busca el pago y elige setup o mensualidad)
+  const [linking, setLinking] = useState<CostChannelKey | null>(null)
+  const unlink = async (txId: string) => {
+    await fetch(`/api/marketing/payment-links?tx_id=${encodeURIComponent(txId)}`, { method: 'DELETE' })
+    await load()
+    onSaved?.()
+  }
 
   const qs = [
     `period=${encodeURIComponent(period)}`,
@@ -253,14 +261,22 @@ export function ChannelCostsForm({
                         Detectado en banco: {line.bank_eur.toLocaleString('es-ES')} €
                         {line.manual_eur != null ? ' (override manual activo)' : ' → ya aplicado'}
                       </p>
-                      {(line.bank_items || []).slice(0, 3).map((it, i) => (
-                        <p key={i} className="text-[10px] text-gray-400 truncate font-mono">
-                          {it.date} · {it.description} · {it.amount.toLocaleString('es-ES')} €
+                      {(line.bank_items || []).slice(0, 6).map((it, i) => (
+                        <p key={it.id ?? i} className="flex items-center gap-1 text-[10px] text-gray-500">
+                          {it.linked ? <Link2 className="h-3 w-3 shrink-0 text-blue-600" /> : null}
+                          <span className="truncate font-mono">
+                            {it.date} · {it.description} · {it.amount.toLocaleString('es-ES')} €
+                          </span>
+                          {it.linked && it.id && (
+                            <button type="button" onClick={() => void unlink(it.id!)} className="shrink-0 rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-red-600" title="Quitar de este canal">
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
                         </p>
                       ))}
-                      {(line.bank_items || []).length > 3 && (
+                      {(line.bank_items || []).length > 6 && (
                         <p className="text-[10px] text-gray-400">
-                          +{(line.bank_items || []).length - 3} más
+                          +{(line.bank_items || []).length - 6} más
                         </p>
                       )}
                     </div>
@@ -269,27 +285,43 @@ export function ChannelCostsForm({
               )
             })}
           </div>
-          {r.lines.some((l) => l.manual_eur != null) && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="mt-2 h-8 rounded-lg gap-1 text-gray-500 px-0"
-              disabled={saving === r.channel}
-              onClick={() => void clearChannel(r.channel)}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Quitar overrides de {r.label}
+          <div className="mt-2 flex flex-wrap items-center gap-x-3">
+            <Button type="button" size="sm" variant="ghost" className="h-8 gap-1 rounded-lg px-0 text-blue-700" onClick={() => setLinking(r.channel)}>
+              <Link2 className="h-3.5 w-3.5" />
+              Asociar un pago del banco
             </Button>
-          )}
+            {r.lines.some((l) => l.manual_eur != null) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-8 gap-1 rounded-lg px-0 text-gray-500"
+                disabled={saving === r.channel}
+                onClick={() => void clearChannel(r.channel)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Quitar overrides de {r.label}
+              </Button>
+            )}
+          </div>
         </div>
       ))}
+      <PaymentLinkDialog
+        open={!!linking}
+        channel={linking ?? undefined}
+        onClose={() => setLinking(null)}
+        onSaved={() => {
+          void load()
+          onSaved?.()
+        }}
+      />
       <p className="text-[11px] text-gray-400 leading-snug">
         Si el banco trae conceptos tipo <span className="font-mono">MKT META MENSUAL</span>,{' '}
         <span className="font-mono">MKT GOOGLE SETUP</span>,{' '}
         <span className="font-mono">MKT EMAIL MENSUAL</span> o{' '}
         <span className="font-mono">MKT COLDCALL COMISION…</span>, el importe se coloca solo en el
-        campo correspondiente. Solo pulsa “Fijar/Guardar” si quieres un override manual.
+        campo correspondiente. Cualquier otro pago (p. ej. una inversión inicial con otro concepto) se puede asociar con
+        «Asociar un pago del banco» aquí o desde los tres puntos de la lista de gastos de Finanzas. Solo pulsa “Fijar/Guardar” si quieres un override manual.
       </p>
     </div>
   )

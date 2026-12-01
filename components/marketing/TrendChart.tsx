@@ -13,6 +13,13 @@ export function shortDay(iso: string) {
   return `${d} ${MONTHS[m - 1]}`
 }
 
+/** «ene 26» */
+export function shortMonth(iso: string) {
+  const [y, m] = iso.split('-').map(Number)
+  return `${MONTHS[m - 1]} ${String(y).slice(2)}`
+}
+const longMonth = (iso: string) => new Date(`${iso.slice(0, 7)}-15T12:00:00`).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
+
 export function formatMetric(m: Pick<TrendMetricDef, 'money' | 'percent'>, v: number | null | undefined, currency = 'EUR'): string | null {
   if (v == null || Number.isNaN(v)) return null
   if (m.money) return v.toLocaleString('es-ES', { style: 'currency', currency: currency === 'USD' ? 'USD' : 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -52,6 +59,7 @@ export default function TrendChart<T extends TrendRow>({
   extraTile,
   derive,
   extraSum,
+  months,
 }: {
   metrics: TrendMetricDef[]
   points: T[]
@@ -64,7 +72,10 @@ export default function TrendChart<T extends TrendRow>({
   extraTile?: ReactNode
   derive?: (p: T) => Partial<T>
   extraSum?: string[]
+  /** Cada punto es un mes (eje «ene 26», «feb 26»…) */
+  months?: boolean
 }) {
+  const fmtX = months ? shortMonth : shortDay
   const [selected, setSelected] = useState<string[]>(defaultSelected)
   const { points: data, weekly } = useMemo(() => bucketWeekly(points, metrics, derive, extraSum), [points, metrics, derive, extraSum])
   const active = metrics.filter((m) => selected.includes(m.id))
@@ -112,7 +123,7 @@ export default function TrendChart<T extends TrendRow>({
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
               <CartesianGrid stroke="#f3f4f6" vertical={false} />
-              <XAxis dataKey="date" tickFormatter={shortDay} tick={{ fontSize: 11, fill: '#9CA3AF' }} axisLine={false} tickLine={false} minTickGap={24} />
+              <XAxis dataKey="date" tickFormatter={fmtX} tick={{ fontSize: 11, fill: '#9CA3AF' }} axisLine={false} tickLine={false} minTickGap={24} />
               {active.map((m, i) => (
                 <YAxis
                   key={m.id}
@@ -132,7 +143,7 @@ export default function TrendChart<T extends TrendRow>({
                   if (!on || !payload?.length) return null
                   return (
                     <div className="space-y-1 rounded-xl bg-gray-900 px-3 py-2 text-xs text-white shadow-lg">
-                      <p className="mb-1 text-gray-400">{weekly ? `Semana del ${shortDay(String(label))}` : shortDay(String(label))}</p>
+                      <p className="mb-1 text-gray-400">{weekly ? `Semana del ${shortDay(String(label))}` : months ? longMonth(String(label)) : shortDay(String(label))}</p>
                       {payload.map((p) => {
                         const def = metrics.find((m) => m.id === p.dataKey)!
                         return (
