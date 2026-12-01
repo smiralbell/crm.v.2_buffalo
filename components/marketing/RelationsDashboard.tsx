@@ -139,7 +139,7 @@ export default function RelationsDashboard({ range, reloadToken = 0 }: { range: 
             </CardHeader>
             <CardContent>
               <div className="max-h-[440px] overflow-auto">
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[560px] text-sm">
                   <thead className="sticky top-0 bg-white">
                     <tr className="text-left text-[11px] uppercase tracking-wide text-gray-400">
                       <th className="py-2 font-medium">Lead</th>

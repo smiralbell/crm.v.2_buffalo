@@ -21,13 +21,14 @@ export default function TutorialButton({ title, intro, steps }: { title: string;
         variant="outline"
         size="sm"
         className="h-9 gap-1.5 rounded-xl"
+        title="Tutorial: cómo funciona esta pantalla"
         onClick={() => {
           setI(0)
           setOpen(true)
         }}
       >
         <GraduationCap className="h-3.5 w-3.5" />
-        Tutorial
+        <span className="hidden 2xl:inline">Tutorial</span>
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>

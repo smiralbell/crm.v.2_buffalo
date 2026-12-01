@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Calendar, ChevronDown, ChevronRight, Euro, Mail, RefreshCw, Target } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,6 +13,7 @@ import {
   type Tone,
 } from '@/lib/marketing/email-outreach.types'
 import { ErrorBox, call, field, json } from '@/components/marketing/shared'
+import SyncConnect from '@/components/marketing/SyncConnect'
 
 const eur = (n: number | null) => (n == null ? '—' : n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }))
 const pc = (n: number | null) => (n == null ? '—' : `${n.toLocaleString('es-ES')} %`)
@@ -43,9 +44,22 @@ const Pill = ({ tone, children }: { tone: Tone; children: React.ReactNode }) => 
 )
 
 /** Email outreach con datos de Warmbly. Lo que manda es la reunión, no la apertura. */
-export default function EmailOutreach({ period }: { period: string }) {
-  const [nicho, setNicho] = useState<string | null>(null)
-  const [demo, setDemo] = useState(false)
+export default function EmailOutreach({
+  period,
+  nicho,
+  onNichos,
+  goalToken = 0,
+  reloadToken = 0,
+}: {
+  period: string
+  /** Nicho elegido en la cabecera de la página (null = todos) */
+  nicho: string | null
+  onNichos?: (nichos: string[]) => void
+  /** Cada vez que cambia (> 0) se abre el diálogo de objetivo de reuniones */
+  goalToken?: number
+  reloadToken?: number
+}) {
+  const demo = false
   const [data, setData] = useState<EmailOutreachData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
@@ -58,13 +72,26 @@ export default function EmailOutreach({ period }: { period: string }) {
     if (nicho) q.set('nicho', nicho)
     if (demo) q.set('demo', '1')
     return call<EmailOutreachData>(`/api/marketing/email-outreach?${q}`)
-      .then(setData)
+      .then((d) => {
+        setData(d)
+        onNichos?.(d.nichos ?? [])
+      })
       .catch((e) => setError(e.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [period, nicho, demo])
   useEffect(() => {
     setData(null)
     void load()
-  }, [load])
+  }, [load, reloadToken])
+  // Objetivo: el botón está en la cabecera de la página
+  const goalSeen = useRef(goalToken)
+  useEffect(() => {
+    if (goalToken === goalSeen.current) return
+    goalSeen.current = goalToken
+    setGoal(data?.kpis?.objetivo_reuniones != null ? String(data.kpis.objetivo_reuniones) : '')
+    setGoalOpen(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goalToken])
 
   const saveGoal = async () => {
     try {
@@ -80,58 +107,21 @@ export default function EmailOutreach({ period }: { period: string }) {
   const f = data?.funnel
   const s = data?.salud
   const delta = k ? k.reuniones - k.reuniones_prev : 0
-  const nichos = data?.nichos ?? []
-
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          {[null, ...nichos].map((n) => (
-            <button
-              key={n ?? 'todos'}
-              type="button"
-              onClick={() => setNicho(n)}
-              className={cn('rounded-full px-3.5 py-1.5 text-sm font-medium', nicho === n ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200')}
-            >
-              {n ?? 'Todos'}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
-          <span className="inline-flex items-center gap-1">
-            <RefreshCw className="h-3.5 w-3.5" /> Warmbly · {demo ? 'ejemplo' : ago(data?.last_sync ?? null)}
-          </span>
-          {data?.demo && <Pill tone="warn">Datos de ejemplo</Pill>}
-          <Button variant="outline" size="sm" className="rounded-xl" onClick={() => setDemo((d) => !d)}>
-            {demo ? 'Ver datos reales' : 'Ver ejemplo'}
-          </Button>
-          {!demo && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="rounded-xl"
-              onClick={() => {
-                setGoal(k?.objetivo_reuniones != null ? String(k.objetivo_reuniones) : '')
-                setGoalOpen(true)
-              }}
-            >
-              <Target className="mr-1 h-4 w-4" /> Objetivo
-            </Button>
-          )}
-        </div>
-      </div>
-
       <ErrorBox text={error} />
       {!data && !error && <div className="h-72 animate-pulse rounded-2xl bg-gray-100" />}
-      {data && !data.demo && !data.connected && (
-        <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-5 py-5 text-sm text-gray-600">
-          <p className="font-medium text-gray-900">Warmbly todavía no está conectado</p>
-          <p className="mt-1">
-            Las reuniones, propuestas y costes ya salen del CRM. Los envíos, respuestas y la salud de los buzones aparecerán cuando Warmbly empiece a mandar
-            datos (lo conecta Santi). Mientras tanto puedes pulsar «Ver ejemplo».
+      {data && !data.connected && (
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-5 py-4 text-sm text-gray-600">
+          <p className="font-medium text-gray-900">Warmbly todavía no ha mandado datos</p>
+          <p className="mb-2 mt-1">
+            Las reuniones, propuestas y costes ya salen del CRM. Los envíos, respuestas y la salud de los buzones llegan de Warmbly en cuanto esté la clave en el
+            servidor.
           </p>
+          <SyncConnect source="warmbly" onSynced={() => void load()} />
         </div>
       )}
+      {data?.connected && data.last_sync && <p className="-mt-2 text-right text-[11px] text-gray-400">Datos de Warmbly de {ago(data.last_sync)}</p>}
 
       {data && k && f && s && (
         <>

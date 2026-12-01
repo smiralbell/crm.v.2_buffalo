@@ -1,8 +1,22 @@
-# Email outreach: conectar Warmbly con el CRM
+# Email outreach: Warmbly conectado al CRM
 
-La pantalla **Marketing → Outbound → Email outreach** ya está hecha. Ahora mismo enseña lo que sale del propio CRM (reuniones, propuestas, clientes y costes); el resto aparece en cuanto Warmbly empieza a mandar datos. Mientras tanto, el botón «Ver ejemplo» la enseña con datos inventados.
+La pantalla **Marketing → Outbound → Email outreach** lee los datos de Warmbly ella sola (`lib/marketing/warmbly.ts`, API `https://api.warmbly.com/v1`): cada 2 horas y al pulsar el botón de actualizar. Ya no hace falta montar nada que mande datos al webhook.
 
-Lo único que falta es que Warmbly **envíe datos** a una dirección del CRM. Las tablas se crean solas la primera vez.
+## Conectar (una vez)
+1. En Warmbly: **Settings → API keys → Create key**. Permisos de lectura: campañas, contactos, bandeja (unibox), analítica y buzones (emails). Sin IP fija ni caducidad, o renuévala antes de que caduque.
+2. Servidor (EasyPanel → Environment): `WARMBLY_API_KEY=wmbly_…` y **Deploy**.
+3. CRM: Outbound → Email outreach → botón de actualizar (flechas). La primera vez trae 60 días; después, los últimos 14 en cada pasada.
+
+## Qué trae
+- **Por campaña y día:** los correos enviados ese día con todo lo que han traído: respuestas por tipo (positiva, ahora no, negativa, fuera de oficina), rebotes y bajas. El paso 1 de la secuencia cuenta como «personas contactadas por primera vez» (`GET /analytics/campaigns/:id?from=día&to=día`).
+- **Pasos de cada secuencia** con su asunto (`GET /analytics/campaigns/:id` y `GET /campaigns/:id/ab-variants`).
+- **Buzones:** salud y envíos de hoy (`GET /analytics/accounts`).
+- **Contactos de cada campaña** para que las reservas de Cal se atribuyan solas (`POST /contacts/search`).
+- **Respuestas de la bandeja** para avisar de positivas sin contestar (`GET /unibox`). El tipo sale de la intención o las etiquetas de Warmbly.
+- Nicho: de los nombres de campaña («Fincas …» → Administradores de fincas, «Inmobiliarias …» → Inmobiliarias).
+
+## Webhook (alternativa antigua)
+Lo de abajo sigue funcionando si algún día se prefiere empujar datos desde fuera en vez de que el CRM los pida.
 
 ## 1. Configuración
 

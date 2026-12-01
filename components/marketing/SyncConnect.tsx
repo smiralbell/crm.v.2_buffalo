@@ -13,6 +13,7 @@ const when = (iso: string) => {
 
 const SOURCES = {
   instagram: { name: 'Instagram', short: 'Instagram', endpoint: '/api/marketing/instagram', envVar: 'META_INSTAGRAM_TOKEN' },
+  warmbly: { name: 'Warmbly', short: 'Warmbly', endpoint: '/api/marketing/warmbly', envVar: 'WARMBLY_API_KEY' },
   zernio: { name: 'YouTube y TikTok', short: 'YouTube/TikTok', endpoint: '/api/marketing/zernio', envVar: 'ZERNIO_API_KEY' },
 } as const
 export type SyncSource = keyof typeof SOURCES

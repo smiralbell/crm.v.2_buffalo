@@ -53,6 +53,7 @@ export default function MarkdownContextButton({
         variant="outline"
         size="sm"
         className="h-9 gap-1.5 rounded-xl"
+        title="Sacar todo en Markdown para pegarlo en Claude"
         disabled={disabled}
         onClick={() => {
           setText(build())
@@ -61,7 +62,7 @@ export default function MarkdownContextButton({
         }}
       >
         <FileText className="h-3.5 w-3.5" />
-        Markdown
+        <span className="hidden 2xl:inline">Markdown</span>
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>

@@ -53,13 +53,14 @@ export default function DateRangeFilter({
         className="inline-flex h-9 items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
       >
         <CalendarDays className="h-4 w-4 text-gray-400" />
-        <span className="text-gray-500">{presetName}</span>
-        <span className="hidden text-gray-900 sm:inline">· {rangeLabel(range)}</span>
+        {/* En móvil, el atajo; en pantallas medianas, las fechas; en grandes, las dos cosas */}
+        <span className="text-gray-500 sm:hidden 2xl:inline">{presetName}</span>
+        <span className="hidden text-gray-900 sm:inline"><span className="hidden 2xl:inline">· </span>{rangeLabel(range)}</span>
         <ChevronDown className={cn('h-4 w-4 text-gray-400 transition-transform', open && 'rotate-180')} />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-11 z-40 flex w-[min(92vw,460px)] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl sm:flex-row">
+        <div className="absolute left-0 top-11 z-40 flex w-[min(92vw,460px)] sm:left-auto sm:right-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl sm:flex-row">
           <div className="border-b border-gray-100 p-2 sm:w-44 sm:border-b-0 sm:border-r">
             {RANGE_PRESETS.map((p) => (
               <button

@@ -6,7 +6,7 @@ import { requireAuth } from '@/lib/auth'
 import Layout from '@/components/Layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { RefreshCw, ChevronDown, ArrowLeft } from 'lucide-react'
+import { RefreshCw, ChevronDown, ArrowLeft, Target } from 'lucide-react'
 import WebMarketingTab from '@/components/WebMarketingTab'
 import ColdCallingDashboard from '@/components/coldcall/ColdCallingDashboard'
 import ColdCallTeamDashboard from '@/components/coldcall/ColdCallTeamDashboard'
@@ -226,6 +226,10 @@ export default function MarketingPage() {
   const [metaHeader, setMetaHeader] = useState<MetaHeader | null>(null)
   const [webData, setWebData] = useState<WebTabData | null>(null)
   const [socialSyncing, setSocialSyncing] = useState(false)
+  // Email outreach: nicho y objetivo se eligen en la cabecera
+  const [emailNicho, setEmailNicho] = useState<string | null>(null)
+  const [emailNichos, setEmailNichos] = useState<string[]>([])
+  const [emailGoal, setEmailGoal] = useState(0)
   // Web: qué web se mira (toda, buffaloia.com, Academy o Creative), guardado en la URL
   const webSite = typeof router.query.sitio === 'string' ? router.query.sitio : 'all'
   const [metaSync, setMetaSync] = useState(0)
@@ -313,6 +317,16 @@ export default function MarketingPage() {
       setMetaSync((n) => n + 1)
       return
     }
+    if (section === 'email') {
+      // Actualizar en Email outreach = traer ya los datos de Warmbly y recargar
+      setSocialSyncing(true)
+      void fetch('/api/marketing/warmbly', { method: 'POST' }).finally(() => {
+        setSocialSyncing(false)
+        setReloadKey((n) => n + 1)
+        setAddKey((n) => n + 1)
+      })
+      return
+    }
     if (section === 'redes' || isNetworkSection(section)) {
       // Actualizar en redes = traer ya los datos de Instagram (Meta) y de YouTube/TikTok (Zernio) y recargar
       const sources = section === 'redes' ? ['instagram', 'zernio'] : section === 'instagram' ? ['instagram'] : section === 'linkedin' ? [] : ['zernio']
@@ -336,8 +350,9 @@ export default function MarketingPage() {
   // Costes es mensual: en Paid se usa el mes en el que acaba el rango
   const costsPeriod = isPaid ? periodOfRange(paidRange) : period
 
+  // En móvil las secciones van en su propia línea y se deslizan de lado; en pantallas grandes, en la fila de la cabecera
   const sectionPills = (
-    <>
+    <div className="hide-scrollbar -mx-1 flex w-full items-center gap-1.5 overflow-x-auto px-1 py-0.5 md:mx-0 md:w-auto md:min-w-0 md:px-0 md:pr-6 md:[mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]">
       {groupDef.sections.length > 1 &&
         groupDef.sections.map((s) => (
           <button
@@ -345,7 +360,7 @@ export default function MarketingPage() {
             type="button"
             onClick={() => go(s.id)}
             className={cn(
-              'rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
+              'shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors',
               section === s.id ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
             )}
           >
@@ -366,11 +381,11 @@ export default function MarketingPage() {
           ))}
         </div>
       )}
-    </>
+    </div>
   )
 
   const controls = (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 md:justify-end">
+    <div className="flex w-full flex-wrap items-center gap-2 md:w-auto md:shrink-0 md:flex-nowrap md:justify-end">
       {section === 'coldcalling' && ccSection === 'dashboard' && (
         <ChannelCostsEditor period={period} periodLabel={periodLabel(period)} filterChannel="cold_calling" triggerLabel="Costes" dialogTitle="Costes Cold calling" />
       )}
@@ -420,6 +435,33 @@ export default function MarketingPage() {
           </select>
           <ChevronDown className="pointer-events-none absolute right-2 top-2.5 h-4 w-4 text-gray-400" />
         </div>
+      )}
+      {section === 'email' && (
+        <>
+          {emailNichos.length > 0 && (
+            <div className="relative">
+              <select
+                value={emailNicho ?? ''}
+                onChange={(e) => setEmailNicho(e.target.value || null)}
+                aria-label="Nicho"
+                className="h-9 max-w-[220px] cursor-pointer appearance-none truncate rounded-xl border border-gray-200 bg-white px-3 pr-8 text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-200"
+              >
+                <option value="">Todos los nichos</option>
+                {emailNichos.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2 top-2.5 h-4 w-4 text-gray-400" />
+            </div>
+          )}
+          <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-xl" onClick={() => setEmailGoal((n) => n + 1)}>
+            <Target className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Objetivo</span>
+          </Button>
+          <SyncConnect source="warmbly" compact onlyIfProblem onSynced={() => setReloadKey((n) => n + 1)} />
+        </>
       )}
       {section === 'meta' && metaHeader && (
         <>
@@ -515,8 +557,8 @@ export default function MarketingPage() {
           </div>
         ) : (
           // Todo en una fila: volver, título, secciones (o el resumen de Meta Ads) a la izquierda y los controles a la derecha
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 md:flex-nowrap">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 md:flex-1 md:flex-nowrap">
               <button
                 type="button"
                 onClick={() => go('panel')}
@@ -525,7 +567,7 @@ export default function MarketingPage() {
               >
                 <ArrowLeft className="h-4 w-4" />
               </button>
-              <h2 className="mr-2 text-lg font-semibold text-gray-900">{groupDef.label}</h2>
+              <h2 className="mr-2 shrink-0 whitespace-nowrap text-lg font-semibold text-gray-900">{groupDef.label}</h2>
               {section === 'meta' && metaHeader && (
                 <div className="min-w-0 border-l border-gray-200 pl-3 leading-tight">
                   <p className="truncate text-sm font-semibold text-gray-900">{metaHeader.title}</p>
@@ -614,7 +656,7 @@ export default function MarketingPage() {
         )}
         {section === 'email' && (
           <div className="space-y-8">
-            <EmailOutreach key={`eo-${reloadKey}`} period={period} />
+            <EmailOutreach period={period} nicho={emailNicho} onNichos={setEmailNichos} goalToken={emailGoal} reloadToken={reloadKey} />
             <MarketingChannelSection
               key={`email-${reloadKey}`}
               period={period}

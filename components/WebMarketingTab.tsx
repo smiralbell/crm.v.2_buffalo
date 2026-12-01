@@ -99,7 +99,8 @@ function GscTable({ rows, kind, limit }: { rows: Row[]; kind: 'query' | 'page'; 
   )
   if (!rows.length) return <p className="py-6 text-center text-sm text-gray-400">Sin datos de Google en estas fechas.</p>
   return (
-    <table className="w-full text-sm">
+    <div className="overflow-x-auto">
+    <table className="w-full min-w-[460px] text-sm">
       <thead className="sticky top-0 bg-white">
         <tr className="text-left text-[11px] uppercase tracking-wide text-gray-400">
           <th className="px-2 py-2 font-medium">{kind === 'query' ? 'Búsqueda' : 'Página'}</th>
@@ -132,6 +133,7 @@ function GscTable({ rows, kind, limit }: { rows: Row[]; kind: 'query' | 'page'; 
         ))}
       </tbody>
     </table>
+    </div>
   )
 }
 
