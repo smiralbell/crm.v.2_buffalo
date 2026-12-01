@@ -6,10 +6,14 @@ import {
   PLAN_PILLARS,
   PLAN_SECTORS,
   PLAN_STATUSES,
+  type PlanBlogItem,
   type PlanGoals,
   type PlanItem,
   type PlanMonth,
 } from '@/lib/marketing/plan.types'
+import { publicBaseUrl } from '@/lib/marketing/plan-media'
+import * as blogStore from '@/lib/blog/store'
+import type { Post as BlogPost } from '@/lib/blog/types'
 
 /*
  * Planificación de marketing. Dos tablas NUEVAS (no tocan nada existente):
@@ -37,6 +41,18 @@ CREATE TABLE IF NOT EXISTS marketing_plan_items (
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_marketing_plan_items_fecha ON marketing_plan_items (fecha);
+-- Publicación automática (Instagram, YouTube, TikTok) y más canales
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS hora TEXT;
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS texto TEXT;
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS media JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS auto_publicar BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS yt_titulo TEXT;
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS tiktok_ok BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS pub_estado TEXT;
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS pub_error TEXT;
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS pub_intentos INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS pub_at TIMESTAMPTZ;
+ALTER TABLE marketing_plan_items ADD COLUMN IF NOT EXISTS pub_externo TEXT;
 CREATE TABLE IF NOT EXISTS marketing_plan_goals (
   period              TEXT PRIMARY KEY,
   piezas_objetivo     INTEGER,
@@ -94,6 +110,29 @@ export const planItemInput = z.object({
   responsable: optText(120),
   enlace: optText(1000),
   notas: optText(5000),
+  hora: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora inválida (HH:MM)')
+    .nullable()
+    .optional()
+    .transform((v) => v || null),
+  texto: optText(5000),
+  media: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(80),
+        url: z.string().url().max(2000),
+        mime: z.string().max(120),
+        kind: z.enum(['image', 'video']),
+        name: z.string().max(300),
+        size: z.number().int().min(0),
+      })
+    )
+    .max(10)
+    .optional(),
+  auto_publicar: z.boolean().optional(),
+  yt_titulo: optText(100),
+  tiktok_ok: z.boolean().optional(),
 })
 export type PlanItemInput = z.infer<typeof planItemInput>
 
@@ -110,7 +149,8 @@ export const planGoalsInput = z.object({
 // ——— Lectura ———
 
 const ITEM_COLS = `id, to_char(fecha, 'YYYY-MM-DD') AS fecha, titulo, formato, canal, pilar, sector, estado,
-  responsable, enlace, notas, created_by, created_at::text AS created_at, updated_at::text AS updated_at`
+  responsable, enlace, notas, hora, texto, media, auto_publicar, yt_titulo, tiktok_ok, pub_estado, pub_error, pub_at::text AS pub_at,
+  created_by, created_at::text AS created_at, updated_at::text AS updated_at`
 
 function monthBounds(period: string): { from: string; to: string } {
   const [y, m] = period.split('-').map(Number)
@@ -141,7 +181,42 @@ export async function getPlanMonth(period: string, opts: { create?: boolean } = 
       [period]
     ),
   ])
-  return { period, items: items.rows, goals: goals.rows[0] ?? emptyGoals(period), ready: true }
+  const blog = await blogInMonth(from, to).catch(() => [])
+  return {
+    period,
+    items: items.rows,
+    blog,
+    publishing: {
+      instagram: Boolean(process.env.META_INSTAGRAM_TOKEN || process.env.META_PAGE_ACCESS_TOKEN || process.env.META_PAGE_TOKENS || process.env.META_ADS_ACCESS_TOKEN),
+      zernio: Boolean((process.env.ZERNIO_API_KEY || '').trim()),
+      media: Boolean(publicBaseUrl()),
+    },
+    goals: goals.rows[0] ?? emptyGoals(period),
+    ready: true,
+  }
+}
+
+/** Artículos del blog programados o publicados entre dos fechas (los pone el módulo Blog; aquí solo se enseñan). */
+async function blogInMonth(from: string, to: string): Promise<PlanBlogItem[]> {
+  const posts = await blogStore.list<BlogPost>('posts')
+  const out: PlanBlogItem[] = []
+  for (const p of posts) {
+    if (p.status === 'rechazado') continue
+    const when = p.publishedAt || p.scheduledAt
+    if (!when) continue
+    const day = new Date(when).toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
+    if (day < from || day > to) continue
+    const hora = new Date(when).toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' })
+    out.push({
+      id: p.id,
+      fecha: day,
+      hora,
+      titulo: p.title,
+      estado: p.status,
+      url: p.status === 'publicado' && p.slug ? `https://buffaloia.com/blog/${p.slug}/` : null,
+    })
+  }
+  return out.sort((a, b) => `${a.fecha}${a.hora}`.localeCompare(`${b.fecha}${b.hora}`))
 }
 
 // ——— Escritura (solo sobre las tablas de planificación) ———
@@ -150,8 +225,9 @@ export async function createPlanItem(input: PlanItemInput, by: string | null): P
   await ensureMarketingPlanTables()
   const { rows } = await getPool().query<PlanItem>(
     `INSERT INTO marketing_plan_items
-       (fecha, titulo, formato, canal, pilar, sector, estado, responsable, enlace, notas, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       (fecha, titulo, formato, canal, pilar, sector, estado, responsable, enlace, notas, created_by,
+        hora, texto, media, auto_publicar, yt_titulo, tiktok_ok, pub_estado)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16,$17,$18)
      RETURNING ${ITEM_COLS}`,
     [
       input.fecha,
@@ -165,6 +241,13 @@ export async function createPlanItem(input: PlanItemInput, by: string | null): P
       input.enlace ?? null,
       input.notas ?? null,
       by,
+      input.hora ?? null,
+      input.texto ?? null,
+      JSON.stringify(input.media ?? []),
+      !!input.auto_publicar,
+      input.yt_titulo ?? null,
+      !!input.tiktok_ok,
+      input.auto_publicar ? 'pendiente' : null,
     ]
   )
   return rows[0]
@@ -181,7 +264,15 @@ const PATCHABLE = [
   'responsable',
   'enlace',
   'notas',
+  'hora',
+  'texto',
+  'media',
+  'auto_publicar',
+  'yt_titulo',
+  'tiktok_ok',
 ] as const
+
+const PUBLISH_FIELDS = ['fecha', 'hora', 'canal', 'formato', 'texto', 'media', 'auto_publicar', 'yt_titulo', 'tiktok_ok']
 
 export async function updatePlanItem(id: number, patch: z.infer<typeof planItemPatch>): Promise<PlanItem | null> {
   await ensureMarketingPlanTables()
@@ -189,11 +280,22 @@ export async function updatePlanItem(id: number, patch: z.infer<typeof planItemP
   const vals: unknown[] = []
   for (const k of PATCHABLE) {
     if (k in patch) {
-      vals.push((patch as Record<string, unknown>)[k] ?? null)
-      sets.push(`${k} = $${vals.length}`)
+      const v = (patch as Record<string, unknown>)[k]
+      vals.push(k === 'media' ? JSON.stringify(v ?? []) : k === 'auto_publicar' || k === 'tiktok_ok' ? !!v : (v ?? null))
+      sets.push(k === 'media' ? `media = $${vals.length}::jsonb` : `${k} = $${vals.length}`)
     }
   }
   if (!sets.length) return null
+  // Si cambia algo de lo que se publica y aún no se ha publicado: vuelve a «pendiente» (o deja de ser automática)
+  if (PUBLISH_FIELDS.some((k) => k in patch)) {
+    const auto = 'auto_publicar' in patch ? `$${vals.length + 1}` : 'auto_publicar'
+    if ('auto_publicar' in patch) vals.push(!!patch.auto_publicar)
+    sets.push(
+      `pub_estado = CASE WHEN pub_estado = 'publicado' THEN pub_estado WHEN ${auto} THEN 'pendiente' ELSE NULL END`,
+      `pub_error = CASE WHEN pub_estado = 'publicado' THEN pub_error ELSE NULL END`,
+      `pub_intentos = CASE WHEN pub_estado = 'publicado' THEN pub_intentos ELSE 0 END`
+    )
+  }
   vals.push(id)
   const { rows } = await getPool().query<PlanItem>(
     `UPDATE marketing_plan_items SET ${sets.join(', ')}, updated_at = NOW()

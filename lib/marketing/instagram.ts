@@ -62,11 +62,11 @@ function explain(code: number | null, msg: string): string {
   return msg
 }
 
-async function graph(token: string, path: string, params: Record<string, string> = {}): Promise<Obj> {
+export async function graph(token: string, path: string, params: Record<string, string> = {}, method: "GET" | "POST" = "GET"): Promise<Obj> {
   const url = path.startsWith('https://') ? new URL(path) : new URL(`https://graph.facebook.com/${metaGraphVersion()}/${path.replace(/^\//, '')}`)
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
   if (!url.searchParams.has('access_token')) url.searchParams.set('access_token', token)
-  const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+  const res = await fetch(url, { method, signal: AbortSignal.timeout(60_000) })
   const json = (await res.json().catch(() => ({}))) as Obj
   if (!res.ok || json.error) {
     const err = (json.error || {}) as Obj
@@ -76,10 +76,11 @@ async function graph(token: string, path: string, params: Record<string, string>
   return json
 }
 
-type IgTarget = { token: string; tokenName: string; igId: string; username: string | null }
+export type IgTarget = { token: string; tokenName: string; igId: string; username: string | null }
 
 /** Busca la cuenta de Instagram con el primer token que sirva. */
-async function resolveTarget(): Promise<IgTarget> {
+/** Cuenta de Instagram y token con el que leer y publicar. */
+export async function resolveTarget(): Promise<IgTarget> {
   const cands = tokenCandidates()
   if (!cands.length) throw new Error('Falta META_INSTAGRAM_TOKEN en el servidor')
   const fixedId = (process.env.META_INSTAGRAM_ID || '').trim()

@@ -390,6 +390,7 @@ export function demoSocialData(period: string, red: Network | null, today = `${p
   const it = (id: number, dia: number, titulo: string, canal: string, formato: PlanItem['formato'], pilar: PlanPillar, estado: PlanItem['estado']): PlanItem => ({
     id, fecha: `${period}-${String(dia).padStart(2, '0')}`, titulo, formato, canal: canal as PlanItem['canal'], pilar, sector: null, estado,
     responsable: 'Ekaitz', enlace: null, notas: null, created_by: null, created_at: '', updated_at: '',
+    hora: null, texto: null, media: [], auto_publicar: false, yt_titulo: null, tiktok_ok: false, pub_estado: null, pub_error: null, pub_at: null,
   })
   const planItems: PlanItem[] = [
     it(1, 3, '¿Cuántas horas facturables pierde tu despacho?', 'instagram', 'carrusel', 'dolor', 'publicado'),

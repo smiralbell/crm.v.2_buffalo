@@ -9,7 +9,8 @@ const post = (o: Partial<SocialPost>): SocialPost => ({
 })
 const item = (o: Partial<PlanItem>): PlanItem => ({
   id: 1, fecha: '2026-12-03', titulo: 't', formato: 'reel', canal: 'instagram', pilar: 'dolor', sector: null, estado: 'programado', responsable: null, enlace: null, notas: null,
-  created_by: null, created_at: '', updated_at: '', ...o,
+  created_by: null, created_at: '', updated_at: '', hora: null, texto: null, media: [], auto_publicar: false, yt_titulo: null, tiktok_ok: false,
+  pub_estado: null, pub_error: null, pub_at: null, ...o,
 })
 
 describe('redes sociales', () => {
