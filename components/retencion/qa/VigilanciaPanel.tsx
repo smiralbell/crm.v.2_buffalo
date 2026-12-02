@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, BookOpenCheck, Clock, Download, Lightbulb, ListChecks, Loader2, MessageCircle, Play, RefreshCw, Square, X } from 'lucide-react'
+import { AlertTriangle, BookOpenCheck, Clock, Download, FlaskConical, GraduationCap, Lightbulb, ListChecks, Loader2, MessageCircle, Play, RefreshCw, Square, X } from 'lucide-react'
 import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
 import { FlowNode, LineWire, ProgressRing, timeAgo } from './FlowBits'
 import { usd } from './BrainPanel'
+import ModelPicker, { shortModel } from './ModelPicker'
 import { ESTADO_LABEL, type ConvReview, type Estado, type VigConfig, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
 
 type Data = {
@@ -15,7 +16,7 @@ type Data = {
   mcp_connected: string[]
   normas_activas: number
 }
-type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'whatsapp' | null
+type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'whatsapp' | 'pruebas' | null
 type Filtro = 'todas' | 'incumple' | 'dudosa' | 'error' | 'bien'
 
 const DOT: Record<Estado, string> = { verde: 'bg-emerald-500', naranja: 'bg-amber-500', rojo: 'bg-red-500', gris: 'bg-gray-300' }
@@ -32,6 +33,58 @@ const fechaHora = (iso: string) =>
 const dia = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })
 const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '')
 
+/** Cada conversación revisada, con su veredicto, la cita que lo prueba y la mejora; con filtro por veredicto. */
+function ConvList({ convs, filtro, onFiltro, empty }: { convs: ConvReview[] | null; filtro: Filtro; onFiltro: (f: Filtro) => void; empty: string }) {
+  const visibles = (convs || []).filter((c) => filtro === 'todas' || c.veredicto === filtro)
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <p className={s.secTitle}>Cada conversación revisada</p>
+        <div className="flex flex-wrap gap-1">
+          {(['todas', 'incumple', 'dudosa', 'error', 'bien'] as Filtro[]).map((f) => (
+            <button key={f} type="button" onClick={() => onFiltro(f)} className={`${s.tag} ${filtro === f ? 'bg-gray-900 text-white' : ''}`}>
+              {{ todas: 'Todas', incumple: 'Incumplen', dudosa: 'Dudosas', error: 'Sin leer', bien: 'Bien' }[f]}
+            </button>
+          ))}
+        </div>
+      </div>
+      {convs === null ? (
+        <p className="flex items-center gap-2 text-sm text-gray-500">
+          <Loader2 className="h-4 w-4 animate-spin" /> Cargando…
+        </p>
+      ) : visibles.length ? (
+        <div className={s.list}>
+          {visibles.map((c) => (
+            <div key={`${c.fuente}-${c.conv_id}`} className={s.li}>
+              <span className="flex items-start justify-between gap-2">
+                <span className="font-medium">
+                  {c.fuente} {c.conv_id}
+                  <span className="ml-1.5 text-[12px] font-normal text-gray-400">{hora(c.at)}</span>
+                </span>
+                <span className="flex shrink-0 gap-1">
+                  {c.normas.map((n) => (
+                    <span key={n} className={s.tag}>
+                      {n}
+                    </span>
+                  ))}
+                  <span className={`${s.tag} ${VEREDICTO[c.veredicto].cls}`}>{VEREDICTO[c.veredicto].t}</span>
+                  {c.nota && <span className={s.tag}>{c.nota}/5</span>}
+                </span>
+              </span>
+              <span className="text-[13px] leading-relaxed text-gray-700">{c.motivo}</span>
+              {c.evidencia && (c.veredicto === 'incumple' || c.veredicto === 'dudosa') && <span className={s.liSub}>Cita: «{c.evidencia}»</span>}
+              {c.verificacion && <span className={s.liSub}>{c.verificacion}</span>}
+              {c.mejora && <span className={s.liSub}>Mejora: {c.mejora}</span>}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-gray-500">{convs.length ? 'Ninguna con este filtro.' : empty}</p>
+      )}
+    </>
+  )
+}
+
 /**
  * Vigilancia del cliente: un solo flujo que cada día cuenta TODAS las conversaciones por el
  * MCP (sin IA), las lee una a una contra las normas y saca el semáforo con reglas fijas.
@@ -43,12 +96,14 @@ export default function VigilanciaPanel({
   brainReady,
   onGoCerebro,
   onGoMcp,
+  onTutorial,
 }: {
   proyectoId: string
   isAdmin: boolean
   brainReady: boolean
   onGoCerebro: () => void
   onGoMcp?: () => void
+  onTutorial?: () => void
 }) {
   const api = `/api/retencion/proyectos/${proyectoId}/vigilancia`
   const [data, setData] = useState<Data | null>(null)
@@ -59,6 +114,9 @@ export default function VigilanciaPanel({
   const [weekId, setWeekId] = useState<string | null>(null)
   const [convs, setConvs] = useState<ConvReview[] | null>(null)
   const [filtro, setFiltro] = useState<Filtro>('todas')
+  const [testModel, setTestModel] = useState<string | null>(null)
+  const [testLimit, setTestLimit] = useState(200)
+  const [testId, setTestId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -102,27 +160,32 @@ export default function VigilanciaPanel({
   }
 
   const cfg = data?.config
-  const shown = data?.runs.find((r) => r.id === runId) || data?.runs.find((r) => r.status !== 'running') || data?.runs[0]
-  const lastOk = data?.runs.find((r) => r.status === 'ok')
+  // Las pruebas (últimas N conversaciones) van aparte: no cuentan para el semáforo ni el parte
+  const daily = (data?.runs || []).filter((r) => r.trigger !== 'prueba')
+  const tests = (data?.runs || []).filter((r) => r.trigger === 'prueba')
+  const shown = daily.find((r) => r.id === runId) || daily.find((r) => r.status !== 'running') || daily[0]
+  const lastOk = daily.find((r) => r.status === 'ok')
   const current = data?.runs.find((r) => r.status === 'running')
+  const testShown = tests.find((r) => r.id === testId) || tests.find((r) => r.status === 'ok') || tests[0]
   const week = data?.weekly.find((w) => w.id === weekId) || data?.weekly[0]
   const mcpOk = Boolean(data?.mcp_connected.length)
   const mapping = cfg?.mapping
   const mapOk = Boolean(mapping?.sources.length)
 
-  // Las conversaciones del día que se está viendo
+  // Las conversaciones del día (o de la prueba) que se está viendo
+  const viewing = sheet === 'estado' ? shown : sheet === 'pruebas' ? testShown : undefined
   useEffect(() => {
-    if (!shown || shown.status === 'running' || sheet !== 'estado') return
+    if (!viewing || viewing.status === 'running') return
     let cancelled = false
     setConvs(null)
-    fetch(`${api}?run=${shown.id}`)
+    fetch(`${api}?run=${viewing.id}`)
       .then((r) => readJson<any>(r))
       .then((d) => !cancelled && setConvs((d.convs as ConvReview[]) || []))
       .catch(() => !cancelled && setConvs([]))
     return () => {
       cancelled = true
     }
-  }, [api, shown?.id, shown?.status, sheet]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [api, viewing?.id, viewing?.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (day: 'hoy' | 'ayer') => {
     const d = await call('run', 'POST', { action: 'run', day })
@@ -132,10 +195,17 @@ export default function VigilanciaPanel({
     }
   }
 
+  const runTest = async () => {
+    const d = await call('test', 'POST', { action: 'test', limit: testLimit, ...(testModel ? { model: testModel } : {}) })
+    if (d?.run_id) {
+      setTestId(d.run_id)
+      setFiltro('todas')
+    }
+  }
+
   const estadoNode = lastOk?.estado
   const progress = current?.progress
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0
-  const visibles = (convs || []).filter((c) => filtro === 'todas' || c.veredicto === filtro)
 
   return (
     <div className={`${s.canvas} rounded-[28px]`}>
@@ -170,8 +240,18 @@ export default function VigilanciaPanel({
               Parar
             </button>
           )}
+          {onTutorial && (
+            <button type="button" className={s.btn} onClick={onTutorial}>
+              <GraduationCap className="h-3.5 w-3.5" />
+              Tutorial
+            </button>
+          )}
           {isAdmin && (
             <>
+              <button type="button" className={s.btn} disabled={!mcpOk} onClick={() => setSheet(sheet === 'pruebas' ? null : 'pruebas')}>
+                <FlaskConical className="h-3.5 w-3.5" />
+                Pruebas
+              </button>
               <button type="button" className={s.btn} disabled={running || busy === 'run' || !mcpOk} onClick={() => void run('ayer')}>
                 Revisar ayer
               </button>
@@ -250,7 +330,7 @@ export default function VigilanciaPanel({
           <FlowNode
             icon={MessageCircle}
             title="WhatsApp a los socios"
-            sub={cfg?.enabled ? 'Parte a las 8:30' : 'Apagado'}
+            sub={cfg?.enabled ? 'Parte a las 8:30' : 'Apagado · activa la vigilancia'}
             state={cfg?.enabled ? 'done' : 'dim'}
             selected={sheet === 'whatsapp'}
             onClick={() => setSheet(sheet === 'whatsapp' ? null : 'whatsapp')}
@@ -259,7 +339,7 @@ export default function VigilanciaPanel({
       </div>
 
       {sheet && (
-        <aside className={`${ws.sheet} ${sheet === 'estado' || sheet === 'semana' ? ws.sheetWide : ''}`} data-sheet>
+        <aside className={`${ws.sheet} ${sheet === 'estado' || sheet === 'semana' || sheet === 'pruebas' ? ws.sheetWide : ''}`} data-sheet>
           <div className={ws.sheetHead}>
             <div>
               <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">Vigilancia del cliente</p>
@@ -272,6 +352,7 @@ export default function VigilanciaPanel({
                     estado: 'Estado del día',
                     semana: 'Semana y posibles mejoras',
                     whatsapp: 'WhatsApp a los socios',
+                    pruebas: 'Pruebas y comparar modelos',
                   }[sheet]
                 }
               </h3>
@@ -373,8 +454,47 @@ export default function VigilanciaPanel({
             {sheet === 'revision' && (
               <>
                 <p className="text-sm text-gray-600">
-                  Cada conversación se abre y se lee entera, una por una, y se comprueba contra las {data?.normas_activas ?? 0} normas activas del cliente. Cada una queda con su veredicto (bien, incumple o dudosa), la norma, el motivo y una nota del 1 al 5.
+                  Cada conversación se abre y se lee entera, una por una, y se comprueba <b className="text-gray-800">norma por norma</b> ({data?.normas_activas ?? 0} activas). Cada una queda con su veredicto (bien, incumple o dudosa), el motivo y una nota del 1 al 5.
                 </p>
+                <div className={s.list}>
+                  <div className={s.li}>
+                    <span className="font-medium">1 · Norma por norma</span>
+                    <span className={s.liSub}>La IA decide para cada norma: cumple, incumple, no aplica o duda. No juzga «a ojo».</span>
+                  </div>
+                  <div className={s.li}>
+                    <span className="font-medium">2 · Sin cita no hay acusación</span>
+                    <span className={s.liSub}>Todo incumplimiento trae una cita literal de la conversación. El sistema comprueba que esa cita existe de verdad; si no, queda como «dudosa».</span>
+                  </div>
+                  <div className={s.li}>
+                    <span className="font-medium">3 · Segunda lectura</span>
+                    <span className={s.liSub}>Otro auditor intenta demostrar que el fallo no es real. Solo si lo confirma sigue como incumplimiento.</span>
+                  </div>
+                  <div className={s.li}>
+                    <span className="font-medium">4 · Semáforo con reglas fijas</span>
+                    <span className={s.liSub}>El color del día lo calcula el sistema con los números, no la IA.</span>
+                  </div>
+                </div>
+                <div className={ws.field}>
+                  <label>Modelo de IA que lee las conversaciones</label>
+                  <ModelPicker api={api} value={cfg?.model ?? null} disabled={!isAdmin || busy === 'config' || running} onChange={(m) => void call('config', 'PATCH', { model: m })} />
+                </div>
+                <div className={ws.field}>
+                  <label>Segunda lectura de los incumplimientos</label>
+                  <select
+                    value={cfg?.verificar === false ? '0' : '1'}
+                    disabled={!isAdmin || busy === 'config'}
+                    onChange={(e) => void call('config', 'PATCH', { verificar: e.target.value === '1' })}
+                  >
+                    <option value="1">Activada (recomendado): menos falsas alarmas</option>
+                    <option value="0">Apagada: más barato, más falsas alarmas</option>
+                  </select>
+                </div>
+                {isAdmin && (
+                  <button type="button" className={ws.hudBtn} onClick={() => setSheet('pruebas')}>
+                    <FlaskConical className="h-3.5 w-3.5" />
+                    Probar modelos con las últimas conversaciones
+                  </button>
+                )}
                 {current && (
                   <div className="flex items-center gap-3">
                     <ProgressRing value={pct} />
@@ -399,9 +519,9 @@ export default function VigilanciaPanel({
 
             {sheet === 'estado' && (
               <>
-                {data?.runs.length ? (
+                {daily.length ? (
                   <div className="flex flex-wrap gap-1.5">
-                    {data.runs.slice(0, 14).map((r) => (
+                    {daily.slice(0, 14).map((r) => (
                       <button
                         key={r.id}
                         type="button"
@@ -483,47 +603,7 @@ export default function VigilanciaPanel({
                         {shown.coverage.motivo}
                       </p>
                     )}
-                    <div className="flex items-center justify-between gap-2">
-                      <p className={s.secTitle}>Cada conversación revisada</p>
-                      <div className="flex flex-wrap gap-1">
-                        {(['todas', 'incumple', 'dudosa', 'error', 'bien'] as Filtro[]).map((f) => (
-                          <button key={f} type="button" onClick={() => setFiltro(f)} className={`${s.tag} ${filtro === f ? 'bg-gray-900 text-white' : ''}`}>
-                            {{ todas: 'Todas', incumple: 'Incumplen', dudosa: 'Dudosas', error: 'Sin leer', bien: 'Bien' }[f]}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    {convs === null ? (
-                      <p className="flex items-center gap-2 text-sm text-gray-500">
-                        <Loader2 className="h-4 w-4 animate-spin" /> Cargando…
-                      </p>
-                    ) : visibles.length ? (
-                      <div className={s.list}>
-                        {visibles.map((c) => (
-                          <div key={`${c.fuente}-${c.conv_id}`} className={s.li}>
-                            <span className="flex items-start justify-between gap-2">
-                              <span className="font-medium">
-                                {c.fuente} {c.conv_id}
-                                <span className="ml-1.5 text-[12px] font-normal text-gray-400">{hora(c.at)}</span>
-                              </span>
-                              <span className="flex shrink-0 gap-1">
-                                {c.normas.map((n) => (
-                                  <span key={n} className={s.tag}>
-                                    {n}
-                                  </span>
-                                ))}
-                                <span className={`${s.tag} ${VEREDICTO[c.veredicto].cls}`}>{VEREDICTO[c.veredicto].t}</span>
-                                {c.nota && <span className={s.tag}>{c.nota}/5</span>}
-                              </span>
-                            </span>
-                            <span className="text-[13px] leading-relaxed text-gray-700">{c.motivo}</span>
-                            {c.mejora && <span className={s.liSub}>Mejora: {c.mejora}</span>}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-gray-500">{convs.length ? 'Ninguna con este filtro.' : 'No hubo conversaciones en el día.'}</p>
-                    )}
+                    <ConvList convs={convs} filtro={filtro} onFiltro={setFiltro} empty="No hubo conversaciones en el día." />
                   </>
                 )}
               </>
@@ -612,6 +692,19 @@ export default function VigilanciaPanel({
 
             {sheet === 'whatsapp' && (
               <>
+                {cfg && !cfg.enabled && (
+                  <div className="flex flex-col gap-2 rounded-2xl bg-amber-50 px-3 py-3 text-[13px] text-amber-900">
+                    <p>
+                      Está apagado porque <b>la vigilancia diaria no está activada</b>: el parte de WhatsApp sale de ella, así que sin vigilancia no hay parte. Actívala y mañana a las 8:30 llegará el primero.
+                    </p>
+                    {isAdmin && (
+                      <button type="button" className={ws.hudBtn} disabled={busy === 'config'} onClick={() => void call('config', 'PATCH', { enabled: true })}>
+                        {busy === 'config' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                        Activar la vigilancia
+                      </button>
+                    )}
+                  </div>
+                )}
                 <p className="text-sm text-gray-600">
                   Cada mañana a las 8:30 los socios reciben un solo mensaje con el semáforo de todos los clientes con vigilancia, y cuántas conversaciones se han leído de cuántas:
                 </p>
@@ -621,6 +714,91 @@ export default function VigilanciaPanel({
                 <p className="text-[13px] text-gray-500">
                   El PDF solo se manda si se pide por WhatsApp: «informe {'<cliente>'}» manda el del día (con el anexo de todas las conversaciones) y «mejoras {'<cliente>'}» el de la semana. Cuándo y cómo llega el parte se cambia en Avisos («Vigilancia de los clientes»).
                 </p>
+              </>
+            )}
+
+            {sheet === 'pruebas' && (
+              <>
+                <p className="text-sm text-gray-600">
+                  Lee las últimas conversaciones y llamadas del cliente (de los últimos 90 días) con el modelo que elijas. <b className="text-gray-800">No cambia el semáforo, ni el parte, ni la semana</b>: es solo para comparar modelos. Pruébalos con la misma cantidad y mira cuál detecta mejor y cuánto cuesta.
+                </p>
+                {isAdmin && (
+                  <div className="flex flex-col gap-3 rounded-2xl border border-gray-100 bg-white p-3">
+                    <div className={ws.field}>
+                      <label>Modelo a probar</label>
+                      <ModelPicker api={api} value={testModel} disabled={Boolean(current)} onChange={setTestModel} />
+                    </div>
+                    <div className={ws.field}>
+                      <label>Cuántas conversaciones (las más recientes)</label>
+                      <select value={testLimit} disabled={Boolean(current)} onChange={(e) => setTestLimit(Number(e.target.value))}>
+                        {[20, 50, 100, 200, 300, 500].map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      className={`${s.btn} ${s.btnDark} justify-center`}
+                      disabled={Boolean(current) || busy === 'test' || !mcpOk}
+                      onClick={() => void runTest()}
+                    >
+                      {busy === 'test' || current ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="h-3.5 w-3.5" />}
+                      {current ? `Leyendo ${progress?.done ?? 0}/${progress?.total ?? '?'}…` : 'Lanzar la prueba'}
+                    </button>
+                    {!mcpOk && <p className="text-[13px] text-amber-800">Sin MCP conectado no hay conversaciones que leer.</p>}
+                  </div>
+                )}
+                {tests.length > 0 && (
+                  <>
+                    <p className={s.secTitle}>Pruebas hechas · {tests.length}</p>
+                    <div className={s.list}>
+                      {tests.slice(0, 12).map((r) => {
+                        const secs = r.finished_at ? Math.max(1, Math.round((new Date(r.finished_at).getTime() - new Date(r.started_at).getTime()) / 1000)) : null
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => {
+                              setTestId(r.id)
+                              setFiltro('todas')
+                            }}
+                            className={`${s.li} text-left ${testShown?.id === r.id ? 'ring-2 ring-gray-900' : ''}`}
+                          >
+                            <span className="flex items-start justify-between gap-2">
+                              <span className="font-medium">{r.usage?.model ? shortModel(r.usage.model) : 'Modelo por defecto'}</span>
+                              <span className="text-[12px] text-gray-400">{fechaHora(r.started_at)}</span>
+                            </span>
+                            {r.status === 'running' ? (
+                              <span className={s.liSub}>Leyendo {r.progress?.done ?? 0}/{r.progress?.total ?? '?'}…</span>
+                            ) : r.status === 'ok' ? (
+                              <span className="flex flex-wrap gap-1">
+                                <span className={s.tag}>{r.metrics?.revisadas ?? 0}/{r.metrics?.conversaciones ?? 0} leídas</span>
+                                <span className={`${s.tag} ${r.metrics?.incumplen ? s.tagRed : ''}`}>{r.metrics?.incumplen ?? 0} incumplen</span>
+                                <span className={`${s.tag} ${r.metrics?.dudosas ? s.tagAmber : ''}`}>{r.metrics?.dudosas ?? 0} dudosas</span>
+                                <span className={s.tag}>nota {r.metrics?.nota_media ?? '—'}</span>
+                                <span className={s.tag}>{r.usage ? usd(r.usage.cost_usd) : '—'}</span>
+                                {secs != null && <span className={s.tag}>{secs >= 120 ? `${Math.round(secs / 60)} min` : `${secs} s`}</span>}
+                              </span>
+                            ) : (
+                              <span className={s.liSub}>{r.status === 'stopped' ? 'La paraste antes de terminar.' : r.error || 'Falló.'}</span>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </>
+                )}
+                {testShown && testShown.status === 'ok' && (
+                  <>
+                    {testShown.coverage?.recortado && (
+                      <p className="text-[13px] text-gray-500">Había {testShown.coverage.encontradas} en los últimos 90 días: se han leído las {testShown.coverage.total} más recientes.</p>
+                    )}
+                    <ConvList convs={convs} filtro={filtro} onFiltro={setFiltro} empty="No había conversaciones que leer." />
+                  </>
+                )}
+                {!tests.length && <p className="text-sm text-gray-500">Todavía no has hecho ninguna prueba.</p>}
               </>
             )}
 

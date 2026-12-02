@@ -4,7 +4,7 @@ import { brainDigest, extractJson, gravedadOf, upgradeBrain } from '@/lib/retenc
 import { qaChat, qaModel } from '@/lib/retencion/qa/llm'
 import { addInbox, getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage } from '@/lib/retencion/qa/types'
-import { finishWeekly, startWeekly, weekData } from './store'
+import { finishWeekly, getVigConfig, startWeekly, weekData } from './store'
 import type { ConvReview, Estado, VigRun, WeeklyItem, WeeklyOutput } from './types'
 
 const TZ = 'Europe/Madrid'
@@ -79,7 +79,8 @@ export async function runWeekly(proyectoId: string, weekStart: string): Promise<
 }
 
 async function execWeekly(id: string, proyectoId: string, weekStart: string): Promise<void> {
-  const usage: BrainUsage = { model: qaModel(), tokens_in: 0, tokens_out: 0, cost_usd: 0, calls: 0 }
+  const model = (await getVigConfig(proyectoId).catch(() => null))?.model || qaModel()
+  const usage: BrainUsage = { model, tokens_in: 0, tokens_out: 0, cost_usd: 0, calls: 0 }
   try {
     const weekEnd = addDays(weekStart, 7)
     const [cur, prev, row, normas, proj] = await Promise.all([
@@ -144,7 +145,7 @@ async function execWeekly(id: string, proyectoId: string, weekStart: string): Pr
         { role: 'system', content: PROMPT },
         { role: 'user', content: input },
       ],
-      { json: true, maxTokens: 8000 }
+      { json: true, maxTokens: 8000, model }
     )
     usage.tokens_in += r.usage.tokens_in
     usage.tokens_out += r.usage.tokens_out

@@ -41,10 +41,14 @@ export type VigConfig = {
   enabled: boolean
   mapping: VigMapping | null
   max_conversaciones: number
+  /** Modelo de OpenRouter que lee las conversaciones (null = el de por defecto) */
+  model: string | null
+  /** Segunda lectura de cada incumplimiento por otro auditor antes de darlo por bueno */
+  verificar: boolean
 }
 
 /** Cada revisión lee las conversaciones nuevas desde la anterior: como mucho, las 200 más recientes. */
-export const DEFAULT_VIG_CONFIG: VigConfig = { enabled: false, mapping: null, max_conversaciones: 200 }
+export const DEFAULT_VIG_CONFIG: VigConfig = { enabled: false, mapping: null, max_conversaciones: 200, model: null, verificar: true }
 
 /** Una conversación o llamada del día, tal como la cuenta el recuento. */
 export type CensusItem = {
@@ -86,6 +90,10 @@ export type ConvReview = {
   nota: number | null
   resultado: string | null
   mejora: string | null
+  /** Cita literal de la conversación que prueba el incumplimiento (comprobada contra el texto) */
+  evidencia?: string | null
+  /** Lo que dijo la segunda lectura del incumplimiento */
+  verificacion?: string | null
 }
 
 export type DayMetrics = {
@@ -107,7 +115,8 @@ export type DayMetrics = {
 export type VigRun = {
   id: string
   day: string
-  trigger: 'manual' | 'cron'
+  /** «prueba»: una revisión de ensayo (últimas N conversaciones); no cuenta para el semáforo, el parte ni la semana */
+  trigger: 'manual' | 'cron' | 'prueba'
   status: 'running' | 'ok' | 'error' | 'stopped'
   estado: Estado | null
   razones: string[]

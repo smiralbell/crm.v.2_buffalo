@@ -4,6 +4,7 @@ import { requireAuthAPI } from '@/lib/auth'
 import { assertProjectAccess } from '@/lib/project-access'
 import { assertRetencionEligible } from '@/lib/retencion/eligibility'
 import { listMcpServers } from '@/lib/retencion/mcp/store'
+import { listModels, qaModel } from '@/lib/retencion/qa/llm'
 import { listNormas } from '@/lib/retencion/qa/store'
 import { isRunning } from '@/lib/retencion/run-control'
 import { dailyPdf, weeklyPdf } from '@/lib/retencion/vigilancia/delivery'
@@ -11,20 +12,31 @@ import { remapProject, runVigilancia, stopVigilancia, todayMadrid, vigKey, yeste
 import { getVigConfig, getVigRun, getWeekly, listConvReviews, listVigRuns, listWeekly, saveVigConfig } from '@/lib/retencion/vigilancia/store'
 import { lastWeekStart, runWeekly } from '@/lib/retencion/vigilancia/weekly'
 
+/** Un id de OpenRouter: «proveedor/modelo» (con «:» y «~» opcionales). */
+const modelId = z.string().trim().regex(/^~?[\w.-]+\/[\w.:-]+$/, 'Modelo no válido').max(120)
+
 const patchSchema = z.object({
   enabled: z.boolean().optional(),
   max_conversaciones: z.number().int().min(10).max(2000).optional(),
+  /** null = volver al modelo por defecto */
+  model: modelId.nullable().optional(),
+  verificar: z.boolean().optional(),
 })
 
 const postSchema = z.object({
-  action: z.enum(['run', 'stop', 'map', 'weekly']),
+  action: z.enum(['run', 'stop', 'map', 'weekly', 'test']),
   day: z.string().regex(/^(hoy|ayer|\d{4}-\d{2}-\d{2})$/).optional(),
+  /** Solo para «test»: el modelo a probar y cuántas de las últimas conversaciones leer */
+  model: modelId.optional(),
+  limit: z.number().int().min(5).max(500).optional(),
 })
 
 /**
  * Vigilancia del cliente.
  * GET: configuración, días revisados, informes semanales (?run=ID → sus conversaciones; ?pdf=dia:ID|semana:ID → el PDF).
- * PATCH: activar / tope · POST {action}: run (day hoy|ayer|fecha), stop, map (volver a detectar el MCP), weekly.
+ * ?modelos=1 → los modelos de OpenRouter con su precio (para elegir cuál lee las conversaciones).
+ * PATCH: activar / tope / modelo / segunda lectura · POST {action}: run (day hoy|ayer|fecha), stop, map (volver a detectar el MCP),
+ * weekly, test (prueba con las últimas `limit` conversaciones y el `model` indicado; no cuenta para el semáforo ni el parte).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -67,6 +79,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         res.setHeader('Content-Disposition', `inline; filename="${file.filename}"`)
         return res.status(200).send(file.buffer)
       }
+      if (req.query.modelos) {
+        const modelos = await listModels()
+        return res.status(200).json({ modelos, por_defecto: qaModel() })
+      }
       const runId = typeof req.query.run === 'string' ? req.query.run : ''
       if (runId) {
         const run = await getVigRun(runId)
@@ -98,6 +114,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const id = await runWeekly(proyectoId, lastWeekStart())
         if (!id) return respond(409, { error: 'Ya se está haciendo un informe semanal' })
         return respond(200, { weekly_id: id })
+      }
+      if (body.action === 'test') {
+        const id = await runVigilancia(proyectoId, todayMadrid(), 'prueba', { model: body.model, limit: body.limit })
+        if (!id) return respond(409, { error: 'Ya hay una revisión en marcha' })
+        return respond(200, { run_id: id })
       }
       const day = !body.day || body.day === 'hoy' ? todayMadrid() : body.day === 'ayer' ? yesterdayMadrid() : body.day
       const id = await runVigilancia(proyectoId, day, 'manual')

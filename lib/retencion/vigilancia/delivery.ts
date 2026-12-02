@@ -34,7 +34,8 @@ function periodo(run: VigRun): string {
 }
 
 function convLine(c: ConvReview): string {
-  return `${c.fuente} ${c.conv_id} · ${hora(c.at)} · ${VEREDICTO[c.veredicto]}${c.normas.length ? ` (${c.normas.join(', ')})` : ''}${c.nota ? ` · nota ${c.nota}/5` : ''} · ${c.motivo}`
+  const cita = c.evidencia && (c.veredicto === 'incumple' || c.veredicto === 'dudosa') ? ` · Cita: «${c.evidencia}»` : ''
+  return `${c.fuente} ${c.conv_id} · ${hora(c.at)} · ${VEREDICTO[c.veredicto]}${c.normas.length ? ` (${c.normas.join(', ')})` : ''}${c.nota ? ` · nota ${c.nota}/5` : ''} · ${c.motivo}${cita}${c.verificacion ? ` · ${c.verificacion}` : ''}`
 }
 
 /** El informe del día, siempre (verde, naranja, rojo o gris), con la prueba de lo revisado. */
@@ -50,7 +51,7 @@ export function dailyPdfOutput(run: VigRun, convs: ConvReview[]): Record<string,
       Recuento: c?.verificable
         ? `El sistema listó por el MCP todas las conversaciones y llamadas nuevas ${periodo(run)}, página a página y sin IA.`
         : `No se pudo contar con seguridad: ${c?.motivo || 'sin datos'}`,
-      Lectura: `Cada una se abrió y se leyó entera, una por una, y se comprobó contra ${m?.normas_comprobadas ?? 0} normas del cliente${run.usage ? ` con el modelo ${run.usage.model}` : ''}.`,
+      Lectura: `Cada una se abrió y se leyó entera, una por una, y se comprobó norma por norma (${m?.normas_comprobadas ?? 0} normas del cliente)${run.usage ? ` con el modelo ${run.usage.model}` : ''}. Cada incumplimiento lleva la cita literal que lo prueba y lo vuelve a leer un segundo auditor antes de darlo por bueno.`,
       ...(c?.recortado ? { 'Nuevas en el periodo': c.encontradas ?? c.total, Tope: `Se revisan como mucho las ${c.total} más recientes` } : {}),
       'Conversaciones revisadas': c?.total ?? 0,
       'Leídas enteras': c?.revisadas ?? 0,
@@ -153,7 +154,7 @@ export async function pdfForProject(proyectoId: string, tipo: 'dia' | 'semana'):
     if (!f) return { error: 'No se pudo generar el PDF.' }
     return { buffer: f.buffer, filename: f.filename, caption: `${f.title} · ${f.proyecto}\n\n${w.output?.resumen || ''}`.slice(0, 1000) }
   }
-  const run = (await listVigRuns(proyectoId, 10)).find((r) => r.status === 'ok')
+  const run = (await listVigRuns(proyectoId, 30)).find((r) => r.status === 'ok' && r.trigger !== 'prueba')
   if (!run) return { error: 'Todavía no hay ninguna revisión terminada de este cliente.' }
   const f = await dailyPdf(run.id)
   if (!f) return { error: 'No se pudo generar el PDF.' }
@@ -166,7 +167,7 @@ export async function statusLines(dayIso?: string): Promise<string[]> {
   const projects = await listEnabledProjects()
   const lines: string[] = []
   for (const p of projects) {
-    const run = dayIso ? await latestRunForDay(p.proyecto_id, dayIso) : (await listVigRuns(p.proyecto_id, 1))[0]
+    const run = dayIso ? await latestRunForDay(p.proyecto_id, dayIso) : (await listVigRuns(p.proyecto_id, 30)).find((r) => r.trigger !== 'prueba')
     lines.push(lineFor(p.name, run || null))
   }
   return lines

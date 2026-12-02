@@ -126,27 +126,45 @@ export async function qaToolTurn(
 }
 
 type Pricing = { prompt: number; completion: number }
-let priceCache: { at: number; byId: Record<string, Pricing> } | null = null
+export type ModelInfo = { id: string; name: string; prompt: number; completion: number; context: number }
+let priceCache: { at: number; byId: Record<string, Pricing>; list: ModelInfo[] } | null = null
 
-/** Precio por token (USD) de un modelo de OpenRouter, con caché de 12 h. */
-export async function modelPricing(model: string): Promise<Pricing | null> {
+async function loadModels(): Promise<typeof priceCache> {
   if (!priceCache || Date.now() - priceCache.at > 12 * 3600_000) {
     try {
       const res = await fetch('https://openrouter.ai/api/v1/models')
-      if (!res.ok) return null
-      const data = (await res.json()) as { data?: { id: string; pricing?: { prompt?: string; completion?: string } }[] }
+      if (!res.ok) return priceCache
+      const data = (await res.json()) as {
+        data?: { id: string; name?: string; context_length?: number; pricing?: { prompt?: string; completion?: string }; architecture?: { output_modalities?: string[] } }[]
+      }
       const byId: Record<string, Pricing> = {}
+      const list: ModelInfo[] = []
       for (const m of data.data || []) {
         const p = Number(m.pricing?.prompt)
         const c = Number(m.pricing?.completion)
-        if (Number.isFinite(p) && Number.isFinite(c)) byId[m.id] = { prompt: p, completion: c }
+        if (!Number.isFinite(p) || !Number.isFinite(c) || p < 0 || c < 0) continue
+        byId[m.id] = { prompt: p, completion: c }
+        const out = m.architecture?.output_modalities
+        if (out && !out.includes('text')) continue
+        list.push({ id: m.id, name: m.name || m.id, prompt: p, completion: c, context: m.context_length || 0 })
       }
-      priceCache = { at: Date.now(), byId }
+      priceCache = { at: Date.now(), byId, list }
     } catch {
-      return null
+      return priceCache
     }
   }
-  return priceCache.byId[model.replace(/^~/, '')] || null
+  return priceCache
+}
+
+/** Precio por token (USD) de un modelo de OpenRouter, con caché de 12 h. */
+export async function modelPricing(model: string): Promise<Pricing | null> {
+  const c = await loadModels()
+  return c?.byId[model.replace(/^~/, '')] || null
+}
+
+/** Los modelos de OpenRouter con su precio, para elegir cuál lee las conversaciones (caché de 12 h). */
+export async function listModels(): Promise<ModelInfo[]> {
+  return (await loadModels())?.list || []
 }
 
 /** Unos 3,5 caracteres por token en español y código. */

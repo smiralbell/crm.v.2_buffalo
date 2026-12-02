@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Brain as BrainIcon, CheckCircle2, ListChecks, Loader2, Play, Radar, ShieldCheck, Square } from 'lucide-react'
 import s from './qa.module.css'
 import type { BrainPublic, TourStep } from '@/lib/retencion/qa/types'
@@ -9,6 +9,26 @@ import type { BrainPublic, TourStep } from '@/lib/retencion/qa/types'
  */
 
 const NUMBERED: TourStep[] = ['fuentes', 'rastreo', 'cerebro']
+
+/**
+ * Cada ventana del tutorial sale una sola vez por persona y navegador: al verla (las grandes) o al
+ * cerrarla (las flotantes) se apunta, y no vuelve a salir sola. Para verlo otra vez está el botón «Tutorial».
+ */
+const seenKey = (proyectoId: string, step: TourStep) => `retencion-tutorial:${proyectoId}:${step}`
+function wasSeen(proyectoId: string, step: TourStep): boolean {
+  try {
+    return window.localStorage.getItem(seenKey(proyectoId, step)) === '1'
+  } catch {
+    return false
+  }
+}
+function markSeen(proyectoId: string, step: TourStep) {
+  try {
+    window.localStorage.setItem(seenKey(proyectoId, step), '1')
+  } catch {
+    /* sin almacenamiento: sale cada vez, como antes */
+  }
+}
 
 function Dots({ step }: { step: TourStep }) {
   const idx = NUMBERED.indexOf(step)
@@ -53,6 +73,7 @@ function Spotlight({ target }: { target: string | null }) {
 }
 
 export default function GuidedTour({
+  proyectoId,
   projectName,
   step,
   brain,
@@ -64,6 +85,7 @@ export default function GuidedTour({
   onOpenSheet,
   onClose,
 }: {
+  proyectoId: string
   projectName: string
   step: TourStep
   brain: BrainPublic | null
@@ -81,17 +103,27 @@ export default function GuidedTour({
   const [err, setErr] = useState('')
   const [finished, setFinished] = useState(false)
 
-  // Cada paso nuevo vuelve a mostrarse aunque se cerrara el anterior: así, si cierras
+  // Pasos que ya se han enseñado en esta visita: se siguen viendo hasta que se cierren aunque ya estén apuntados.
+  const shownNow = useRef(new Set<string>())
+  const alreadySeen = !forced && !shownNow.current.has(step) && typeof window !== 'undefined' && wasSeen(proyectoId, step)
+
+  // Cada paso nuevo se muestra la primera vez aunque se cerrara el anterior: así, si cierras
   // la ventana durante el rastreo, el aviso de «cerebro listo» aparece igual al terminar.
   useEffect(() => {
     setErr('')
     setHidden(false)
-  }, [step, forced])
+    // Las ventanas grandes se apuntan al verlas: no vuelven a salir solas al recargar
+    if (!forced && (step === 'bienvenida' || step === 'cerebro') && !wasSeen(proyectoId, step)) {
+      shownNow.current.add(step)
+      markSeen(proyectoId, step)
+    }
+  }, [step, forced, proyectoId])
 
-  if (!isAdmin || hidden) return null
+  if (!isAdmin || hidden || alreadySeen) return null
   if (step === 'hecho' && !finished) return null
 
   const later = () => {
+    markSeen(proyectoId, step)
     setHidden(true)
     onClose()
   }

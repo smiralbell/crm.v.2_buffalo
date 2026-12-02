@@ -96,6 +96,10 @@ export default function QaWorkspace({
             brainReady={Boolean(data?.brain.brain)}
             onGoCerebro={() => onView('cerebro')}
             onGoMcp={onGoMcp}
+            onTutorial={() => {
+              setTourForced(true)
+              void setTourStep('bienvenida')
+            }}
           />
         </div>
       )}
@@ -122,6 +126,7 @@ export default function QaWorkspace({
 
       {data && (
         <GuidedTour
+          proyectoId={proyectoId}
           projectName={proyectoName}
           step={tourStep}
           brain={data.brain}

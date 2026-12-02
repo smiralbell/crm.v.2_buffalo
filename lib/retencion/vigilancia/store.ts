@@ -80,6 +80,11 @@ export function ensureVigTables(): Promise<void> {
       // Regla nueva: como mucho las 200 más recientes desde la revisión anterior (antes, 300 por día)
       await query(`ALTER TABLE retencion_vig_config ALTER COLUMN max_conversaciones SET DEFAULT 200`)
       await query(`UPDATE retencion_vig_config SET max_conversaciones = 200 WHERE max_conversaciones = 300 AND updated_at < '2026-12-01'`)
+      // Modelo elegible y segunda lectura de los incumplimientos; cita que prueba cada fallo
+      await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS model TEXT`)
+      await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS verificar BOOLEAN NOT NULL DEFAULT TRUE`)
+      await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS evidencia TEXT`)
+      await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS verificacion TEXT`)
     })().catch((e) => {
       ensured = null
       throw e
@@ -95,23 +100,26 @@ const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : 
 
 export async function getVigConfig(proyectoId: string): Promise<VigConfig> {
   await ensureVigTables()
-  const { rows } = await query<{ enabled: boolean; mapping: VigMapping | null; max_conversaciones: number }>(
-    `SELECT enabled, mapping, max_conversaciones FROM retencion_vig_config WHERE proyecto_id = $1`,
+  const { rows } = await query<{ enabled: boolean; mapping: VigMapping | null; max_conversaciones: number; model: string | null; verificar: boolean }>(
+    `SELECT enabled, mapping, max_conversaciones, model, verificar FROM retencion_vig_config WHERE proyecto_id = $1`,
     [proyectoId]
   )
-  return rows[0] ? { enabled: rows[0].enabled, mapping: rows[0].mapping, max_conversaciones: rows[0].max_conversaciones } : { ...DEFAULT_VIG_CONFIG }
+  return rows[0]
+    ? { enabled: rows[0].enabled, mapping: rows[0].mapping, max_conversaciones: rows[0].max_conversaciones, model: rows[0].model || null, verificar: rows[0].verificar !== false }
+    : { ...DEFAULT_VIG_CONFIG }
 }
 
 export async function saveVigConfig(proyectoId: string, patch: Partial<VigConfig>): Promise<VigConfig> {
   const cur = await getVigConfig(proyectoId)
   const next = { ...cur, ...patch }
   await query(
-    `INSERT INTO retencion_vig_config (proyecto_id, enabled, mapping, max_conversaciones, updated_at)
-     VALUES ($1, $2, $3::jsonb, $4, NOW())
+    `INSERT INTO retencion_vig_config (proyecto_id, enabled, mapping, max_conversaciones, model, verificar, updated_at)
+     VALUES ($1, $2, $3::jsonb, $4, $5, $6, NOW())
      ON CONFLICT (proyecto_id) DO UPDATE
        SET enabled = EXCLUDED.enabled, mapping = EXCLUDED.mapping,
-           max_conversaciones = EXCLUDED.max_conversaciones, updated_at = NOW()`,
-    [proyectoId, next.enabled, next.mapping ? JSON.stringify(next.mapping) : null, next.max_conversaciones]
+           max_conversaciones = EXCLUDED.max_conversaciones, model = EXCLUDED.model,
+           verificar = EXCLUDED.verificar, updated_at = NOW()`,
+    [proyectoId, next.enabled, next.mapping ? JSON.stringify(next.mapping) : null, next.max_conversaciones, next.model, next.verificar]
   )
   return next
 }
@@ -135,7 +143,7 @@ function toRun(r: RunRow): VigRun {
   return {
     id: String(r.id),
     day: day(r.day),
-    trigger: r.trigger === 'cron' ? 'cron' : 'manual',
+    trigger: r.trigger === 'cron' ? 'cron' : r.trigger === 'prueba' ? 'prueba' : 'manual',
     status: (r.status as VigRun['status']) || 'running',
     estado: (r.estado as Estado | null) ?? null,
     razones: Array.isArray(r.razones) ? (r.razones as string[]) : [],
@@ -160,7 +168,7 @@ export async function lastCoveredUntil(proyectoId: string, antes: Date): Promise
     `SELECT MAX(h) AS t FROM (
        SELECT COALESCE((coverage->>'hasta')::timestamptz, ((day + 1)::timestamp AT TIME ZONE 'Europe/Madrid')) AS h
          FROM retencion_vig_runs
-        WHERE proyecto_id = $1 AND status = 'ok' AND coverage IS NOT NULL AND (coverage->>'verificable')::boolean IS TRUE
+        WHERE proyecto_id = $1 AND status = 'ok' AND trigger <> 'prueba' AND coverage IS NOT NULL AND (coverage->>'verificable')::boolean IS TRUE
      ) x WHERE h < $2`,
     [proyectoId, antes]
   )
@@ -168,7 +176,7 @@ export async function lastCoveredUntil(proyectoId: string, antes: Date): Promise
 }
 
 /** Abre una ejecución. Si ya hay una en marcha para ese proyecto (con latido reciente), no abre otra. */
-export async function startVigRun(proyectoId: string, dayIso: string, trigger: 'manual' | 'cron'): Promise<string | null> {
+export async function startVigRun(proyectoId: string, dayIso: string, trigger: 'manual' | 'cron' | 'prueba'): Promise<string | null> {
   await ensureVigTables()
   await query(
     `UPDATE retencion_vig_runs SET status = 'error', error = 'Se cortó (reinicio del servidor)', finished_at = NOW()
@@ -209,7 +217,7 @@ export async function markVigRunsStopped(proyectoId: string): Promise<void> {
   )
 }
 
-export async function listVigRuns(proyectoId: string, limit = 21): Promise<VigRun[]> {
+export async function listVigRuns(proyectoId: string, limit = 40): Promise<VigRun[]> {
   await ensureVigTables()
   const { rows } = await query<RunRow>(
     `SELECT * FROM retencion_vig_runs WHERE proyecto_id = $1 ORDER BY started_at DESC LIMIT $2`,
@@ -228,7 +236,7 @@ export async function getVigRun(runId: string): Promise<(VigRun & { proyecto_id:
 export async function latestRunForDay(proyectoId: string, dayIso: string): Promise<VigRun | null> {
   await ensureVigTables()
   const { rows } = await query<RunRow>(
-    `SELECT * FROM retencion_vig_runs WHERE proyecto_id = $1 AND day = $2::date ORDER BY started_at DESC LIMIT 1`,
+    `SELECT * FROM retencion_vig_runs WHERE proyecto_id = $1 AND day = $2::date AND trigger <> 'prueba' ORDER BY started_at DESC LIMIT 1`,
     [proyectoId, dayIso]
   )
   return rows[0] ? toRun(rows[0]) : null
@@ -238,12 +246,28 @@ export async function latestRunForDay(proyectoId: string, dayIso: string): Promi
 
 export async function saveConvReview(runId: string, proyectoId: string, c: ConvReview): Promise<void> {
   await query(
-    `INSERT INTO retencion_vig_convs (run_id, proyecto_id, fuente, conv_id, at, veredicto, normas, gravedad, motivo, nota, resultado, mejora)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)
+    `INSERT INTO retencion_vig_convs (run_id, proyecto_id, fuente, conv_id, at, veredicto, normas, gravedad, motivo, nota, resultado, mejora, evidencia, verificacion)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14)
      ON CONFLICT (run_id, fuente, conv_id) DO UPDATE
        SET veredicto = EXCLUDED.veredicto, normas = EXCLUDED.normas, gravedad = EXCLUDED.gravedad,
-           motivo = EXCLUDED.motivo, nota = EXCLUDED.nota, resultado = EXCLUDED.resultado, mejora = EXCLUDED.mejora`,
-    [runId, proyectoId, c.fuente, c.conv_id.slice(0, 200), c.at, c.veredicto, JSON.stringify(c.normas), c.gravedad, c.motivo.slice(0, 1000), c.nota, c.resultado, c.mejora]
+           motivo = EXCLUDED.motivo, nota = EXCLUDED.nota, resultado = EXCLUDED.resultado, mejora = EXCLUDED.mejora,
+           evidencia = EXCLUDED.evidencia, verificacion = EXCLUDED.verificacion`,
+    [
+      runId,
+      proyectoId,
+      c.fuente,
+      c.conv_id.slice(0, 200),
+      c.at,
+      c.veredicto,
+      JSON.stringify(c.normas),
+      c.gravedad,
+      c.motivo.slice(0, 1000),
+      c.nota,
+      c.resultado,
+      c.mejora,
+      c.evidencia ? c.evidencia.slice(0, 600) : null,
+      c.verificacion ? c.verificacion.slice(0, 600) : null,
+    ]
   )
 }
 
@@ -259,6 +283,8 @@ function toConv(r: RunRow): ConvReview {
     nota: r.nota == null ? null : Number(r.nota),
     resultado: (r.resultado as string | null) ?? null,
     mejora: (r.mejora as string | null) ?? null,
+    evidencia: (r.evidencia as string | null) ?? null,
+    verificacion: (r.verificacion as string | null) ?? null,
   }
 }
 
@@ -277,7 +303,7 @@ export async function weekData(proyectoId: string, desde: string, hasta: string)
   await ensureVigTables()
   const { rows } = await query<RunRow>(
     `SELECT DISTINCT ON (day) * FROM retencion_vig_runs
-      WHERE proyecto_id = $1 AND day >= $2::date AND day < $3::date AND status = 'ok'
+      WHERE proyecto_id = $1 AND day >= $2::date AND day < $3::date AND status = 'ok' AND trigger <> 'prueba'
       ORDER BY day, started_at DESC`,
     [proyectoId, desde, hasta]
   )
