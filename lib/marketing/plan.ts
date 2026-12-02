@@ -13,6 +13,7 @@ import {
 } from '@/lib/marketing/plan.types'
 import { publicBaseUrl } from '@/lib/marketing/plan-media'
 import * as blogStore from '@/lib/blog/store'
+import { zernioInRange } from '@/lib/marketing/zernio-schedule'
 import type { Post as BlogPost } from '@/lib/blog/types'
 
 /*
@@ -181,11 +182,15 @@ export async function getPlanMonth(period: string, opts: { create?: boolean } = 
       [period]
     ),
   ])
-  const blog = await blogInMonth(from, to).catch(() => [])
+  const [blog, external] = await Promise.all([
+    blogInMonth(from, to).catch(() => []),
+    zernioInRange(from, to).catch(() => []),
+  ])
   return {
     period,
     items: items.rows,
     blog,
+    external,
     publishing: {
       instagram: Boolean(process.env.META_INSTAGRAM_TOKEN || process.env.META_PAGE_ACCESS_TOKEN || process.env.META_PAGE_TOKENS || process.env.META_ADS_ACCESS_TOKEN),
       zernio: Boolean((process.env.ZERNIO_API_KEY || '').trim()),

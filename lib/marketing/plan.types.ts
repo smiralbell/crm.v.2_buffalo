@@ -111,6 +111,19 @@ export type PlanItem = {
 /** Artículo del blog en el calendario (solo lectura: el blog se publica desde su módulo). */
 export type PlanBlogItem = { id: string; fecha: string; hora: string | null; titulo: string; estado: string; url: string | null }
 
+/** Publicación programada o publicada desde Zernio (solo lectura: se gestiona en Zernio). */
+export type PlanExternalItem = {
+  id: string
+  fecha: string
+  hora: string | null
+  titulo: string
+  canal: PlanChannel
+  /** Nombre de la red tal y como la da Zernio (facebook, linkedin…) */
+  red: string
+  estado: 'programada' | 'publicando' | 'publicada' | 'parcial' | 'error'
+  url: string | null
+}
+
 export type PlanGoals = {
   /** YYYY-MM */
   period: string
@@ -125,6 +138,8 @@ export type PlanMonth = {
   items: PlanItem[]
   /** Artículos del blog programados o publicados ese mes */
   blog?: PlanBlogItem[]
+  /** Publicaciones programadas desde Zernio (también las que no salen del calendario del CRM) */
+  external?: PlanExternalItem[]
   /** Qué publicaciones automáticas están listas en el servidor */
   publishing?: { instagram: boolean; zernio: boolean; media: boolean }
   goals: PlanGoals

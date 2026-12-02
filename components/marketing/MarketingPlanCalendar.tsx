@@ -48,6 +48,7 @@ import {
   type PlanGoals,
   type PlanItem,
   type PlanMedia,
+  type PlanExternalItem,
   type PlanMonth,
 } from '@/lib/marketing/plan.types'
 import { publishProblems } from '@/lib/marketing/plan-publish.map'
@@ -214,6 +215,33 @@ function BlogChip({ b }: { b: PlanBlogItem }) {
   )
 }
 
+const EXT_ESTADO: Record<PlanExternalItem['estado'], string> = { programada: 'programada en Zernio', publicando: 'publicándose', publicada: 'publicada', parcial: 'publicada en parte', error: 'con error' }
+
+/** Publicación programada o publicada desde Zernio: solo se ve (se gestiona en Zernio). */
+function ExternalChip({ e }: { e: PlanExternalItem }) {
+  const ch = channelMeta(e.canal)
+  const cls = 'flex w-full items-center gap-1 overflow-hidden rounded-md border border-dashed px-1.5 py-1 text-left text-[11px] font-medium shadow-sm'
+  const body = (
+    <>
+      <ChannelIcon canal={e.canal} className="h-3 w-3 shrink-0" />
+      {e.hora && <span className="shrink-0 tabular-nums opacity-80">{e.hora}</span>}
+      <span className="min-w-0 flex-1 truncate">{e.titulo}</span>
+      {e.estado === 'publicada' ? <CheckCircle className="h-3 w-3 shrink-0" /> : e.estado === 'error' ? <AlertCircle className="h-3 w-3 shrink-0" /> : <Clock className="h-3 w-3 shrink-0" />}
+    </>
+  )
+  const style = { background: ch.bg, color: ch.text, borderColor: 'rgba(255,255,255,0.7)' }
+  const title = `Zernio · ${e.red} · ${EXT_ESTADO[e.estado]} · ${e.titulo}`
+  return e.url ? (
+    <a href={e.url} target="_blank" rel="noreferrer" className={cls} style={style} title={title}>
+      {body}
+    </a>
+  ) : (
+    <div className={cls} style={style} title={title}>
+      {body}
+    </div>
+  )
+}
+
 export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
   // Objetivos y nuevas piezas: el mes en el que acaban las fechas
   const period = range.until.slice(0, 7)
@@ -256,6 +284,7 @@ export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
         ready: all.every((m) => m.ready),
         items: all.flatMap((m) => m.items).filter((i) => inRange(i.fecha)),
         blog: all.flatMap((m) => m.blog ?? []).filter((b) => inRange(b.fecha)),
+        external: all.flatMap((m) => m.external ?? []).filter((x) => inRange(x.fecha)),
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error')
@@ -282,6 +311,13 @@ export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
     for (const list of Array.from(m.values())) list.sort((a, b) => (a.hora || '99').localeCompare(b.hora || '99'))
     return m
   }, [items])
+  const external = useMemo(() => (data?.external ?? []).filter((x) => !hidden.includes(x.canal)), [data, hidden])
+  const externalByDay = useMemo(() => {
+    const m = new Map<string, PlanExternalItem[]>()
+    for (const x of external) m.set(x.fecha, [...(m.get(x.fecha) || []), x])
+    for (const list of Array.from(m.values())) list.sort((a, b) => (a.hora || '').localeCompare(b.hora || ''))
+    return m
+  }, [external])
   const blogByDay = useMemo(() => {
     const m = new Map<string, PlanBlogItem[]>()
     for (const b of blog) m.set(b.fecha, [...(m.get(b.fecha) || []), b])
@@ -294,6 +330,7 @@ export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
     const c: Record<string, number> = {}
     for (const i of data?.items ?? []) c[i.canal] = (c[i.canal] || 0) + 1
     c.blog = (c.blog || 0) + (data?.blog?.length ?? 0)
+    for (const x of data?.external ?? []) c[x.canal] = (c[x.canal] || 0) + 1
     return c
   }, [data])
   const today = todayStr()
@@ -459,9 +496,9 @@ export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
       : null
   const locked = draft?.pub_estado === 'publicado' || draft?.pub_estado === 'publicando'
   const agendaDays = useMemo(() => {
-    const set = new Set<string>([...items.map((i) => i.fecha), ...blog.map((b) => b.fecha)])
+    const set = new Set<string>([...items.map((i) => i.fecha), ...blog.map((b) => b.fecha), ...external.map((x) => x.fecha)])
     return Array.from(set).sort()
-  }, [items, blog])
+  }, [items, blog, external])
 
   return (
     <div className="space-y-4">
@@ -620,6 +657,9 @@ export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
                           {(blogByDay.get(day) || []).map((b) => (
                             <BlogChip key={b.id} b={b} />
                           ))}
+                          {(externalByDay.get(day) || []).map((x) => (
+                            <ExternalChip key={x.id} e={x} />
+                          ))}
                         </div>
                       </>
                     )}
@@ -630,7 +670,7 @@ export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
           </div>
           <p className="border-t border-gray-100 px-3 py-2 text-[11px] text-gray-400">
             Arrastra una pieza a otro día para moverla · doble clic en un día para añadir · <Zap className="inline h-3 w-3" /> se publica sola ·{' '}
-            <CheckCircle className="inline h-3 w-3" /> publicada · el blog lo programa su módulo
+            <CheckCircle className="inline h-3 w-3" /> publicada · borde discontinuo = programado en Zernio (solo se ve) · el blog lo programa su módulo
           </p>
         </Card>
       ) : (
@@ -690,6 +730,25 @@ export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
                         </button>
                       )
                     })}
+                    {(externalByDay.get(d) || []).map((x) => (
+                      <div key={x.id} className="flex items-center gap-3 rounded-xl border border-dashed border-gray-200 bg-white px-3 py-2">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: channelMeta(x.canal).bg, color: channelMeta(x.canal).text }}>
+                          <ChannelIcon canal={x.canal} className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-gray-900">{x.titulo}</span>
+                          <span className="block text-xs text-gray-500">
+                            {x.hora ? `${x.hora} · ` : ''}
+                            {x.red} · {EXT_ESTADO[x.estado]}
+                          </span>
+                        </span>
+                        {x.url && (
+                          <a href={x.url} target="_blank" rel="noreferrer" className="shrink-0 text-gray-400 hover:text-gray-700" title="Abrir">
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        )}
+                      </div>
+                    ))}
                     {(blogByDay.get(d) || []).map((b) => (
                       <a
                         key={b.id}
