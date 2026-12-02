@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import Link from 'next/link'
-import { ArrowUpRight, Bot, X } from 'lucide-react'
+import { ArrowUpRight, Bot, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import type { HelpStatus } from '@/lib/help/status'
 import type { MapGroup, MapLogo, MapNode, MapSpec } from './help-map-data'
+import { computeLayout } from './radial-layout'
 
 /**
- * Grafo radial de la Ayuda: un círculo en el centro con el logo y, alrededor,
- * cada pieza como una tarjeta tipo icono de app. Anillo 1 cerca del centro,
- * anillo 2 por fuera; cada grupo ocupa un sector con su color suave.
+ * Mapa radial de la Ayuda: un círculo en el centro con el logo y, alrededor,
+ * cada pieza como una tarjeta tipo icono de app, en anillos. Se puede acercar
+ * y arrastrar. El reparto de nodos está en radial-layout.ts.
  */
 
 type Props = {
@@ -17,43 +18,8 @@ type Props = {
   onSelect: (id: string | null) => void
 }
 
-type Placed = MapNode & { angle: number; r: number }
-type Sector = { group: MapGroup; ring: 1 | 2; a0: number; a1: number }
-
-/** Radios en unidades del lienzo (después se escalan al tamaño de la pantalla). */
-const R1_MIN = 215
-const SLOT1 = 112 // separación mínima entre tarjetas del anillo interior
-const GAP = 200 // distancia mínima entre los dos anillos
-const SLOT2 = 108 // separación mínima entre tarjetas del anillo exterior
-
-function layout(spec: MapSpec): { placed: Placed[]; sectors: Sector[]; r1: number; r2: number; slots: Record<1 | 2, number> } {
-  const placed: Placed[] = []
-  const sectors: Sector[] = []
-  const ring2Count = spec.nodes.filter((n) => n.ring === 2).length
-  const ring1Count = spec.nodes.filter((n) => n.ring === 1).length
-  const r1 = Math.max(R1_MIN, (ring1Count * SLOT1) / (2 * Math.PI))
-  const r2 = Math.max(r1 + GAP, (ring2Count * SLOT2) / (2 * Math.PI))
-  const slots = { 1: (2 * Math.PI * r1) / Math.max(1, ring1Count), 2: (2 * Math.PI * r2) / Math.max(1, ring2Count) }
-  for (const ring of [1, 2] as const) {
-    const ordered = spec.groups.flatMap((g) => spec.nodes.filter((n) => n.ring === ring && n.group === g.id))
-    const total = ordered.length
-    if (!total) continue
-    const step = (Math.PI * 2) / total
-    // El anillo exterior empieza a medio paso para no alinear sus rayos con el interior.
-    const start = -Math.PI / 2 + (ring === 2 ? step / 2 : 0)
-    let i = 0
-    for (const g of spec.groups) {
-      const items = ordered.filter((n) => n.group === g.id)
-      if (!items.length) continue
-      sectors.push({ group: g, ring, a0: start + (i - 0.5) * step, a1: start + (i + items.length - 0.5) * step })
-      for (const n of items) {
-        placed.push({ ...n, angle: start + i * step, r: ring === 1 ? r1 : r2 })
-        i++
-      }
-    }
-  }
-  return { placed, sectors, r1, r2, slots }
-}
+const ZOOM_MIN = 0.8
+const ZOOM_MAX = 3.5
 
 function annulus(cx: number, cy: number, rIn: number, rOut: number, a0: number, a1: number): string {
   const full = a1 - a0 >= Math.PI * 2 - 1e-6
@@ -131,69 +97,133 @@ function CenterLogo({ kind, size }: { kind: MapSpec['center']['kind']; size: num
   )
 }
 
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
+const BAND_IN = { 1: 50, 2: 46, 3: 50 } as const
+const BAND_OUT = { 1: 58, 2: 48, 3: 62 } as const
+
 export default function RadialMap({ spec, status, selected, onSelect }: Props) {
   const boxRef = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [hover, setHover] = useState<string | null>(null)
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const drag = useRef<{ x: number; y: number; px: number; py: number; moved: boolean } | null>(null)
+  const justDragged = useRef(false)
 
   useEffect(() => {
     const el = boxRef.current
     if (!el) return
     const ro = new ResizeObserver(([e]) => setBox({ w: e.contentRect.width, h: e.contentRect.height }))
     ro.observe(el)
-    return () => ro.disconnect()
+    // Ctrl/⌘ + rueda acerca y aleja; la rueda sola sigue haciendo scroll en la página.
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
+      e.preventDefault()
+      setZoom((z) => clamp(z * (e.deltaY > 0 ? 0.9 : 1.1), ZOOM_MIN, ZOOM_MAX))
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      ro.disconnect()
+      el.removeEventListener('wheel', onWheel)
+    }
   }, [])
 
-  const { placed, sectors, r1, r2, slots } = useMemo(() => layout(spec), [spec])
+  const layout = useMemo(() => computeLayout(spec), [spec])
+  const { placed, sectors, radius, slots, extent } = layout
   const byId = useMemo(() => new Map(placed.map((n) => [n.id, n])), [placed])
+  const tree = radius[3] > 0 && spec.nodes.some((n) => n.parent)
 
-  const extent = r2 + 92 // radio del anillo exterior + tarjeta + etiqueta
   const k = box.w && box.h ? Math.min(box.w, box.h) / 2 / extent : 0
-  const cx = box.w / 2
-  const cy = box.h / 2
-  const compact = k < 0.62
-  const tile = Math.round(Math.max(30, Math.min(58, 64 * k)))
-  const centerSize = Math.round(Math.max(64, Math.min(128, 140 * k)))
+  const kz = k * zoom
+  const cx = box.w / 2 + pan.x
+  const cy = box.h / 2 + pan.y
+  const tileFor = (ring: 1 | 2 | 3) => (tree && ring === 1 ? Math.round(clamp(slots[1] * kz * 0.6, 40, 64)) : Math.round(clamp(slots[ring] * kz * 0.54, 26, 58)))
+  const labelFor = (ring: 1 | 2 | 3) => (tree && ring === 1 ? true : slots[ring] * kz >= 58)
+  const labelWidth = (ring: 1 | 2 | 3) => Math.round(clamp(slots[ring] * kz - 4, tree && ring === 1 ? 64 : 40, 96))
+  const centerSize = Math.round(clamp(150 * kz, 64, 140))
 
   const focus = hover || selected
   const focusNode = focus ? byId.get(focus) : undefined
   const related = new Set<string>(focusNode ? [focusNode.id, ...(focusNode.links || [])] : [])
-  // Los enlaces van en las dos direcciones.
   if (focusNode) for (const n of placed) if (n.links?.includes(focusNode.id)) related.add(n.id)
 
-  const pos = (n: Placed) => ({ x: cx + Math.cos(n.angle) * n.r * k, y: cy + Math.sin(n.angle) * n.r * k })
-  const orbit = (r1 + 70) * k
+  const pos = (n: { angle: number; r: number }) => ({ x: cx + Math.cos(n.angle) * n.r * kz, y: cy + Math.sin(n.angle) * n.r * kz })
+  const orbitOf = (ring: 1 | 2 | 3) => (radius[(ring - 1) as 1 | 2] + 62) * kz
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return
+    drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y, moved: false }
+  }
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current
+    if (!d) return
+    const dx = e.clientX - d.x
+    const dy = e.clientY - d.y
+    if (!d.moved && Math.hypot(dx, dy) < 5) return
+    if (!d.moved) {
+      d.moved = true
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        /* ignore */
+      }
+    }
+    setPan({ x: d.px + dx, y: d.py + dy })
+  }
+  const onPointerUp = () => {
+    justDragged.current = Boolean(drag.current?.moved)
+    drag.current = null
+  }
+  const reset = () => {
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+  }
 
   return (
-    <div ref={boxRef} className="relative h-full w-full select-none" onClick={() => onSelect(null)}>
+    <div
+      ref={boxRef}
+      className="relative h-full w-full select-none overflow-hidden"
+      style={{ touchAction: zoom > 1 ? 'none' : 'pan-y', cursor: drag.current?.moved ? 'grabbing' : 'grab' }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onClick={() => {
+        if (justDragged.current) {
+          justDragged.current = false
+          return
+        }
+        onSelect(null)
+      }}
+    >
       {k > 0 && (
         <>
           <svg className="pointer-events-none absolute inset-0" width={box.w} height={box.h} aria-hidden>
-            {sectors.map((s) => {
-              const r = s.ring === 1 ? r1 : r2
-              const inner = (r - 52) * k
-              const outer = (r + 60) * k
-              return (
-                <path
-                  key={`${s.ring}-${s.group.id}`}
-                  d={annulus(cx, cy, inner, outer, s.a0 + 0.012, s.a1 - 0.012)}
-                  fill={s.group.soft}
-                  stroke={s.group.strong}
-                  strokeOpacity={0.08}
-                />
-              )
-            })}
-            <circle cx={cx} cy={cy} r={orbit} fill="none" stroke="#e5e7eb" strokeDasharray="3 5" />
-            {/* Rayos: anillo 1 desde el centro; anillo 2 desde la órbita */}
+            {sectors.map((s) => (
+              <path
+                key={s.key}
+                d={annulus(cx, cy, (radius[s.ring] - BAND_IN[s.ring]) * kz, (radius[s.ring] + BAND_OUT[s.ring]) * kz, s.a0 + 0.006, s.a1 - 0.006)}
+                fill={s.soft}
+                stroke={s.strong}
+                strokeOpacity={0.1}
+              />
+            ))}
+            {(!tree ? [2] : [3]).filter((r) => radius[r as 2 | 3] > 0).map((r) => (
+              <circle key={`orbit-${r}`} cx={cx} cy={cy} r={orbitOf(r as 2 | 3)} fill="none" stroke="#e5e7eb" strokeDasharray="3 5" />
+            ))}
+            {/* Líneas: módulo → centro; submódulo → su módulo; conexión → órbita */}
             {placed.map((n) => {
               const p = pos(n)
-              const from = n.ring === 1 ? 0 : orbit
+              let from: { x: number; y: number }
+              if (n.ring === 1) from = { x: cx, y: cy }
+              else if (tree && n.ring === 2 && n.parent && byId.get(n.parent)) from = pos(byId.get(n.parent)!)
+              else from = { x: cx + Math.cos(n.angle) * orbitOf(n.ring), y: cy + Math.sin(n.angle) * orbitOf(n.ring) }
               const lit = !focusNode || related.has(n.id)
               return (
                 <line
                   key={`ray-${n.id}`}
-                  x1={cx + Math.cos(n.angle) * from}
-                  y1={cy + Math.sin(n.angle) * from}
+                  x1={from.x}
+                  y1={from.y}
                   x2={p.x}
                   y2={p.y}
                   stroke={lit && focusNode ? '#9ca3af' : '#d9dce1'}
@@ -225,12 +255,9 @@ export default function RadialMap({ spec, status, selected, onSelect }: Props) {
                 })}
           </svg>
 
-          <div
-            className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 text-center"
-            style={{ left: cx, top: cy }}
-          >
+          <div className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 text-center" style={{ left: cx, top: cy }}>
             <CenterLogo kind={spec.center.kind} size={centerSize} />
-            {!compact && (
+            {centerSize >= 96 && (
               <div className="rounded-xl bg-[#f4f5f7]/90 px-2 py-0.5">
                 <p className="text-sm font-semibold text-gray-900">{spec.center.title}</p>
                 <p className="text-[11px] text-gray-500">{spec.center.sub}</p>
@@ -240,9 +267,11 @@ export default function RadialMap({ spec, status, selected, onSelect }: Props) {
 
           {placed.map((n) => {
             const p = pos(n)
+            const tile = tileFor(n.ring)
             const st = n.statusKey ? status?.[n.statusKey] : undefined
             const dim = focusNode && !related.has(n.id)
             const isSel = selected === n.id
+            const label = labelFor(n.ring)
             return (
               <button
                 key={n.id}
@@ -254,8 +283,9 @@ export default function RadialMap({ spec, status, selected, onSelect }: Props) {
                 onMouseEnter={() => setHover(n.id)}
                 onMouseLeave={() => setHover(null)}
                 aria-label={n.label}
+                title={n.label}
                 className="group absolute flex -translate-x-1/2 flex-col items-center outline-none transition-opacity duration-150"
-                style={{ left: p.x, top: p.y - tile / 2, width: compact ? tile + 8 : Math.round(Math.max(tile + 8, Math.min(96, slots[n.ring] * k - 4))), opacity: dim ? 0.3 : 1 }}
+                style={{ left: p.x, top: p.y - tile / 2, width: label ? labelWidth(n.ring) : tile + 8, opacity: dim ? 0.3 : 1, zIndex: isSel || hover === n.id ? 5 : 1 }}
               >
                 <span
                   className={`relative block rounded-[30%] transition-transform duration-150 group-hover:-translate-y-0.5 group-focus-visible:ring-2 group-focus-visible:ring-emerald-500 ${
@@ -263,19 +293,25 @@ export default function RadialMap({ spec, status, selected, onSelect }: Props) {
                   }`}
                 >
                   <LogoTile logo={n.logo} size={tile} />
-                  {st && (
-                    <span
-                      className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white"
-                      style={{ background: STATUS_DOT[st.estado] }}
-                    />
-                  )}
+                  {st && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white" style={{ background: STATUS_DOT[st.estado] }} />}
                 </span>
-                {!compact && (
-                  <span className="mt-1.5 line-clamp-2 text-center text-[11px] font-medium leading-tight text-gray-800">{n.label}</span>
-                )}
+                {label && <span className="mt-1.5 line-clamp-2 text-center text-[11px] font-medium leading-tight text-gray-800">{n.label}</span>}
               </button>
             )
           })}
+
+          <div className="absolute bottom-3 left-3 flex items-center gap-1 rounded-2xl bg-white/90 p-1 shadow-sm ring-1 ring-black/5 backdrop-blur" onClick={(e) => e.stopPropagation()}>
+            <button type="button" aria-label="Alejar" className="flex h-8 w-8 items-center justify-center rounded-xl text-gray-600 hover:bg-gray-100" onClick={() => setZoom((z) => clamp(z / 1.25, ZOOM_MIN, ZOOM_MAX))}>
+              <ZoomOut className="h-4 w-4" />
+            </button>
+            <button type="button" aria-label="Acercar" className="flex h-8 w-8 items-center justify-center rounded-xl text-gray-600 hover:bg-gray-100" onClick={() => setZoom((z) => clamp(z * 1.25, ZOOM_MIN, ZOOM_MAX))}>
+              <ZoomIn className="h-4 w-4" />
+            </button>
+            <button type="button" aria-label="Encuadrar" className="flex h-8 w-8 items-center justify-center rounded-xl text-gray-600 hover:bg-gray-100" onClick={reset}>
+              <Maximize2 className="h-4 w-4" />
+            </button>
+            <span className="hidden px-2 text-[11px] text-gray-400 lg:inline">Arrastra para mover · Ctrl + rueda para acercar</span>
+          </div>
         </>
       )}
     </div>

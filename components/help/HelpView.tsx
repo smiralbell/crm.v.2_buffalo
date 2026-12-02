@@ -3,6 +3,7 @@ import { useRouter } from 'next/router'
 import { Bot, LayoutGrid } from 'lucide-react'
 import type { HelpStatus, HelpStatusResponse } from '@/lib/help/status'
 import { CRM_MAP, agentMap } from './help-map-data'
+import TutorialButton, { type TutorialStep } from '@/components/marketing/TutorialButton'
 import RadialMap, { LogoTile, NodeSheet, STATUS_DOT, StatusBadge } from './RadialMap'
 
 type View = 'agente' | 'crm'
@@ -10,6 +11,14 @@ type View = 'agente' | 'crm'
 const VIEWS: { id: View; label: string; icon: typeof Bot; hint: string }[] = [
   { id: 'agente', label: 'Agente de IA', icon: Bot, hint: 'Canales, agentes, herramientas y MCP' },
   { id: 'crm', label: 'CRM', icon: LayoutGrid, hint: 'Módulos e integraciones' },
+]
+
+const TUTORIAL: TutorialStep[] = [
+  { title: 'Dos mapas', body: 'Arriba eliges entre «Agente de IA» (cómo contesta el agente, con qué canales, herramientas y MCP) y «CRM» (módulos, submódulos y conexiones).' },
+  { title: 'Los anillos', body: 'En el CRM hay tres anillos: los módulos principales cerca del centro, sus submódulos alineados con cada uno, y por fuera las conexiones con otros servicios. Cada color suave agrupa una familia.' },
+  { title: 'Pulsa una pieza', body: 'Se abre un panel con qué hace, qué datos mueve, dónde se configura, si está conectada y un botón para ir a su módulo. Las líneas verdes muestran con qué otras piezas se relaciona.' },
+  { title: 'Estado de las conexiones', body: 'El punto de cada tarjeta indica: verde conectado, ámbar por revisar, gris sin configurar. Se calcula con las variables y la última sincronización, sin llamar a los servicios.' },
+  { title: 'Acercar y mover', body: 'Arrastra el mapa para moverlo, usa los botones + y − o Ctrl + rueda para acercar. Debajo del mapa tienes la lista de todas las piezas por si prefieres buscar ahí.' },
 ]
 
 /** Ayuda: dos mapas radiales (Agente de IA y CRM) con el estado de cada conexión. */
@@ -55,11 +64,7 @@ export default function HelpView() {
   return (
     <div className="min-h-[100dvh] bg-[#f4f5f7]">
       <header className="sticky top-0 z-20 border-b border-gray-200/80 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="min-w-0">
-            <h1 className="text-base font-semibold text-gray-900">Cómo funciona Buffalo</h1>
-            <p className="text-xs text-gray-500">Pulsa una pieza para ver qué hace, qué datos mueve y si está conectada.</p>
-          </div>
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex w-full rounded-2xl bg-gray-100 p-1 sm:w-auto" role="tablist">
             {VIEWS.map((v) => {
               const active = v.id === view
@@ -80,12 +85,13 @@ export default function HelpView() {
               )
             })}
           </div>
+          <TutorialButton title="Cómo funciona la Ayuda" intro="Dos mapas para entender Buffalo de un vistazo." steps={TUTORIAL} />
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-2 pb-10 sm:px-6">
-        <section className="relative mt-2 aspect-square w-full sm:aspect-auto sm:h-[calc(100dvh-88px)] sm:min-h-[560px]">
-          <RadialMap spec={spec} status={status} selected={selected} onSelect={setSelected} />
+      <main className="px-2 pb-10 sm:px-6">
+        <section className="relative mt-2 aspect-square w-full sm:aspect-auto sm:h-[calc(100dvh-64px)] sm:min-h-[560px]">
+          <RadialMap key={view} spec={spec} status={status} selected={selected} onSelect={setSelected} />
           <div className="pointer-events-none absolute left-2 top-2 hidden flex-col gap-2 rounded-2xl bg-white/85 px-3 py-2.5 text-[11px] text-gray-600 shadow-sm ring-1 ring-black/5 backdrop-blur sm:flex">
             <div className="flex flex-col gap-1">
               {spec.groups.map((g) => (
