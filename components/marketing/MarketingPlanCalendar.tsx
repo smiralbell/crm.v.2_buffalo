@@ -323,9 +323,16 @@ export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
     for (const b of blog) m.set(b.fecha, [...(m.get(b.fecha) || []), b])
     return m
   }, [blog])
-  const summary = useMemo(() => summarizePlan(data?.items ?? [], data?.goals ?? null, todayStr()), [data])
-  const autoPending = (data?.items ?? []).filter((i) => i.auto_publicar && i.pub_estado === 'pendiente').length
-  const errors = (data?.items ?? []).filter((i) => i.pub_estado === 'error')
+  // Las cifras cuentan todo lo que se ve (según los canales que no estén ocultos): calendario del CRM, Zernio y blog
+  const summary = useMemo(() => summarizePlan(items, data?.goals ?? null, todayStr()), [items, data])
+  const extPublished = external.filter((x) => x.estado === 'publicada' || x.estado === 'parcial').length
+  const extUpcoming = external.filter((x) => x.estado === 'programada' || x.estado === 'publicando').length
+  const extErrors = external.filter((x) => x.estado === 'error').length
+  const blogPublished = blog.filter((b) => b.estado === 'publicado').length
+  const totalPieces = summary.total + external.length + blog.length
+  const publishedPieces = summary.publicados + extPublished + blogPublished
+  const autoPending = items.filter((i) => i.auto_publicar && i.pub_estado === 'pendiente').length + extUpcoming
+  const errors = [...items.filter((i) => i.pub_estado === 'error'), ...Array(extErrors).fill(null)]
   const counts = useMemo(() => {
     const c: Record<string, number> = {}
     for (const i of data?.items ?? []) c[i.canal] = (c[i.canal] || 0) + 1
@@ -565,10 +572,10 @@ export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
       {/* Resumen */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          { l: 'Piezas', v: `${summary.total}${data?.goals.piezas_objetivo != null ? ` / ${data.goals.piezas_objetivo}` : ''}`, s: `${data?.blog?.length ?? 0} artículos del blog aparte` },
-          { l: 'Se publican solas', v: String(autoPending), s: 'Instagram, YouTube y TikTok a su hora', icon: Zap },
-          { l: 'Publicadas', v: String(summary.publicados), s: `${summary.en_curso} en preparación` },
-          { l: errors.length ? 'Con error al publicar' : 'Atrasadas', v: String(errors.length || summary.atrasados), s: errors.length ? 'pulsa la pieza para ver el motivo' : 'fecha pasada sin publicar', warn: errors.length > 0 || summary.atrasados > 0 },
+          { l: 'Piezas', v: `${totalPieces}${data?.goals.piezas_objetivo != null ? ` / ${data.goals.piezas_objetivo}` : ''}`, s: `${summary.total} del calendario · ${external.length} de Zernio · ${blog.length} del blog` },
+          { l: 'Se publican solas', v: String(autoPending), s: 'Programadas en el CRM o en Zernio', icon: Zap },
+          { l: 'Publicadas', v: String(publishedPieces), s: `${summary.en_curso + extUpcoming} programadas o en preparación` },
+          { l: errors.length ? 'Con error al publicar' : 'Atrasadas', v: String(errors.length || summary.atrasados), s: errors.length ? 'pulsa la pieza o ábrela en Zernio para ver el motivo' : 'fecha pasada sin publicar', warn: errors.length > 0 || summary.atrasados > 0 },
         ].map((k) => (
           <div key={k.l} className={cn('rounded-2xl border bg-white px-4 py-3 shadow-sm', k.warn ? 'border-amber-300' : 'border-gray-200/80')}>
             <p className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-gray-500">
