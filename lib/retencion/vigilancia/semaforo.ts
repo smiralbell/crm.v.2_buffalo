@@ -43,6 +43,11 @@ export function digestLine(name: string, estado: Estado, c: Coverage | null, m: 
   ]
   if (m.incidencias_abiertas) parts.push(`${m.incidencias_abiertas} incidencia${m.incidencias_abiertas === 1 ? '' : 's'} abierta${m.incidencias_abiertas === 1 ? '' : 's'}`)
   else parts.push('0 errores')
+  const ex = m.experiencia
+  if (ex && ex.analizadas > 0) {
+    if (ex.pct_resueltas != null) parts.push(`${ex.pct_resueltas}% resueltas`)
+    parts.push(`${ex.derivadas} a una persona`)
+  }
   const why = estado === 'verde' ? '' : ` → ${razones.join(', ')}`
   return `${emoji} ${name}: ${parts.join(' · ')}${why}`
 }

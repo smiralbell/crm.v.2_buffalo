@@ -28,7 +28,9 @@ const postSchema = z.object({
   day: z.string().regex(/^(hoy|ayer|\d{4}-\d{2}-\d{2})$/).optional(),
   /** Solo para «test»: el modelo a probar y cuántas de las últimas conversaciones leer */
   model: modelId.optional(),
-  limit: z.number().int().min(5).max(500).optional(),
+  limit: z.number().int().min(1).max(1000).optional(),
+  /** Solo para «test»: tope de gasto en dólares; la prueba se para sola al llegar */
+  budget_usd: z.number().min(0.01).max(1000).optional(),
 })
 
 /**
@@ -116,7 +118,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return respond(200, { weekly_id: id })
       }
       if (body.action === 'test') {
-        const id = await runVigilancia(proyectoId, todayMadrid(), 'prueba', { model: body.model, limit: body.limit })
+        const id = await runVigilancia(proyectoId, todayMadrid(), 'prueba', { model: body.model, limit: body.limit, budget_usd: body.budget_usd })
         if (!id) return respond(409, { error: 'Ya hay una revisión en marcha' })
         return respond(200, { run_id: id })
       }

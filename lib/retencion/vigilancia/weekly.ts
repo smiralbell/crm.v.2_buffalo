@@ -4,6 +4,7 @@ import { brainDigest, extractJson, gravedadOf, upgradeBrain } from '@/lib/retenc
 import { qaChat, qaModel } from '@/lib/retencion/qa/llm'
 import { addInbox, getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage } from '@/lib/retencion/qa/types'
+import { esNotable, experienciaLine, experienciaResumen, summarizeExperiencia } from './experiencia'
 import { finishWeekly, getVigConfig, startWeekly, weekData } from './store'
 import type { ConvReview, Estado, VigRun, WeeklyItem, WeeklyOutput } from './types'
 
@@ -58,6 +59,7 @@ Escribe un informe claro para el CEO de Buffalo. Reglas:
 - No inventes: apóyate en lo que te paso y cita las conversaciones por su id.
 - No pongas nombres, teléfonos, correos ni DNI.
 - Español de España, frases cortas y concretas.
+- Mira también la experiencia de las personas: cuántas se van peor de lo que entraron, qué peticiones quedan sin resolver, dónde hay fricción (repiten, no les entienden, piden una persona, cuelgan), cuánto suena a robot y cuántas pasan a una persona y por qué. Separa las derivaciones evitables (el agente no supo, pidió persona por frustración) de las normales (cierre comercial) y propón mejoras para reducir las evitables.
 
 Responde SOLO con JSON:
 {"resumen":"3-5 frases: cómo ha ido la semana y lo más importante",
@@ -124,6 +126,16 @@ async function execWeekly(id: string, proyectoId: string, weekStart: string): Pr
       incidencias: incs.rows.length,
       tickets_nuevos: tks.rows.length,
     }
+    // Experiencia de las personas (satisfacción, resuelto, fricción, naturalidad, paso a una persona)
+    const ex = summarizeExperiencia(cur.convs)
+    const exPrev = summarizeExperiencia(prev.convs)
+    if (ex) {
+      if (ex.pct_resueltas != null) numeros.resueltas_pct = exPrev?.pct_resueltas != null ? `${ex.pct_resueltas}% (semana anterior: ${exPrev.pct_resueltas}%)` : `${ex.pct_resueltas}%`
+      numeros.pasan_a_una_persona = exPrev ? `${ex.derivadas} (semana anterior: ${exPrev.derivadas})` : ex.derivadas
+      numeros.con_friccion = exPrev ? `${ex.con_friccion} (semana anterior: ${exPrev.con_friccion})` : ex.con_friccion
+      if (ex.naturalidad_media != null) numeros.naturalidad_media = exPrev?.naturalidad_media != null ? `${ex.naturalidad_media} (semana anterior: ${exPrev.naturalidad_media})` : ex.naturalidad_media
+    }
+    const notable = cur.convs.filter((c) => esNotable(c.experiencia))
 
     const line = (c: ConvReview) => `- ${c.fuente} ${c.conv_id}${c.normas.length ? ` [${c.normas.join(', ')}]` : ''}: ${c.motivo}`
     const input = [
@@ -135,6 +147,8 @@ async function execWeekly(id: string, proyectoId: string, weekStart: string): Pr
       `INCUMPLIMIENTOS:\n${cur.convs.filter((c) => c.veredicto === 'incumple').map(line).join('\n').slice(0, 25_000) || '(ninguno)'}`,
       `DUDOSAS:\n${cur.convs.filter((c) => c.veredicto === 'dudosa').map(line).join('\n').slice(0, 10_000) || '(ninguna)'}`,
       `IDEAS DE MEJORA AL LEER CADA CONVERSACIÓN:\n${cur.convs.filter((c) => c.mejora).map((c) => `- ${c.conv_id}: ${c.mejora}`).join('\n').slice(0, 25_000) || '(ninguna)'}`,
+      `EXPERIENCIA DE LAS PERSONAS (calculada, semana anterior entre paréntesis si la hay):\n${JSON.stringify(experienciaResumen(ex) || '(sin datos)')}${exPrev ? `\nSEMANA ANTERIOR: ${JSON.stringify(experienciaResumen(exPrev))}` : ''}`,
+      `CONVERSACIONES CON FRICCIÓN, PASO A UNA PERSONA, SIN RESOLVER O ROBÓTICAS:\n${notable.map((c) => `- ${c.fuente} ${c.conv_id}: ${experienciaLine(c.experiencia)}`).join('\n').slice(0, 20_000) || '(ninguna)'}`,
       `RESULTADOS:\n${JSON.stringify(Object.fromEntries(Object.entries(cur.convs.reduce<Record<string, number>>((a, c) => ((a[c.resultado || 'sin dato'] = (a[c.resultado || 'sin dato'] || 0) + 1), a), {}))))}`,
       `INCIDENCIAS:\n${incs.rows.map((i) => `- [${i.status} · ${i.occurrences} veces] ${i.error_text.slice(0, 200)}`).join('\n') || '(ninguna)'}`,
       `TICKETS:\n${tks.rows.map((k) => `- [${k.status} · ${k.priority}] ${k.title}`).join('\n') || '(ninguno)'}`,

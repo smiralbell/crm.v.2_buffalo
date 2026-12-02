@@ -5,7 +5,8 @@ import { qaChat, qaModel, type ChatUsage } from '@/lib/retencion/qa/llm'
 import { getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage, Gravedad, Norma } from '@/lib/retencion/qa/types'
 import { RunStopped, checkStop, markFinished, markRunning, raceStop, requestStop } from '@/lib/retencion/run-control'
-import { detectMapping, projectConnections, readConversation, runCensus, type Conn } from './census'
+import { detectMapping, projectConnections, readConversation, runCensus, type CensusResult, type Conn } from './census'
+import { summarizeExperiencia } from './experiencia'
 import { reviewFrom } from './census-parse'
 import { applyVerification, parseReview, parseVerify, reviewInput, REVIEW_PROMPT, verifyInput, VERIFY_PROMPT } from './review'
 import { semaforo } from './semaforo'
@@ -108,7 +109,7 @@ async function reviewOne(
         { role: 'system', content: REVIEW_PROMPT },
         { role: 'user', content: reviewInput(ctx.name, ctx.brain, ctx.normas, head, read.text) },
       ],
-      { json: true, maxTokens: 1500, model: ctx.model }
+      { json: true, maxTokens: 2200, model: ctx.model }
     )
   )
   meter(r.usage)
@@ -124,6 +125,7 @@ async function reviewOne(
     mejora: p.mejora,
     evidencia: p.evidencia,
     verificacion: null,
+    experiencia: p.experiencia,
   }
 
   // 2. Segunda lectura de cada incumplimiento, con otro enfoque
@@ -168,7 +170,47 @@ async function opsOfDay(proyectoId: string, desde: Date, hasta: Date) {
  * Revisa un día de un proyecto: recuento → lectura una a una → semáforo.
  * Devuelve el id de la ejecución (o null si ya había una en marcha).
  */
-export type RunOpts = { model?: string; limit?: number }
+/** `budget_usd`: la prueba se para sola al gastar esto (se guarda lo leído hasta entonces). */
+export type RunOpts = { model?: string; limit?: number; budget_usd?: number }
+
+/** Cobertura y números de lo revisado hasta ahora (para el cierre normal y para una parada a medias). */
+function summarizeRun(census: CensusResult, reviews: ConvReview[], normas: Norma[], ops: { abiertas: number; nuevas: number; abiertos: number; urgentes: number }, desde: Date, hasta: Date) {
+  const leidas = reviews.filter((r) => r.veredicto !== 'error')
+  const notas = leidas.map((r) => r.nota).filter((n): n is number => n != null)
+  const porResultado: Record<string, number> = {}
+  for (const r of leidas) if (r.resultado) porResultado[r.resultado] = (porResultado[r.resultado] || 0) + 1
+  const coverage: Coverage = {
+    verificable: census.verificable,
+    motivo: census.motivo,
+    total: census.items.length,
+    revisadas: leidas.length,
+    sin_leer: census.items.length - leidas.length,
+    truncado: census.truncado,
+    por_fuente: census.por_fuente,
+    desde: desde.toISOString(),
+    hasta: hasta.toISOString(),
+    encontradas: census.encontradas,
+    recortado: census.recortado,
+  }
+  const metrics: DayMetrics = {
+    conversaciones: census.items.length,
+    revisadas: leidas.length,
+    bien: leidas.filter((r) => r.veredicto === 'bien').length,
+    incumplen: leidas.filter((r) => r.veredicto === 'incumple').length,
+    dudosas: leidas.filter((r) => r.veredicto === 'dudosa').length,
+    sin_leer: census.items.length - leidas.length,
+    nota_media: notas.length ? Math.round((notas.reduce((a, b) => a + b, 0) / notas.length) * 10) / 10 : null,
+    normas_comprobadas: normas.length,
+    incidencias_abiertas: ops.abiertas,
+    incidencias_nuevas: ops.nuevas,
+    tickets_abiertos: ops.abiertos,
+    tickets_urgentes: ops.urgentes,
+    por_resultado: porResultado,
+    experiencia: summarizeExperiencia(leidas),
+  }
+  const incumpleAlta = leidas.filter((r) => r.veredicto === 'incumple' && r.gravedad === 'alta').length
+  return { coverage, metrics, incumpleAlta }
+}
 
 export async function runVigilancia(proyectoId: string, dayIso: string, trigger: 'manual' | 'cron' | 'prueba', opts: RunOpts = {}): Promise<string | null> {
   const runId = await startVigRun(proyectoId, dayIso, trigger)
@@ -188,6 +230,8 @@ export async function runVigilancia(proyectoId: string, dayIso: string, trigger:
 async function execute(runId: string, proyectoId: string, dayIso: string, trigger: 'manual' | 'cron' | 'prueba', opts: RunOpts): Promise<void> {
   const key = vigKey(proyectoId)
   const { usage, meter } = newUsage(opts.model || qaModel())
+  // Lo leído hasta ahora, por si se para a medias
+  let partial: (() => ReturnType<typeof summarizeRun>) | null = null
   try {
     const cfg = await getVigConfig(proyectoId)
     const model = opts.model || cfg.model || qaModel()
@@ -198,7 +242,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     const isTest = trigger === 'prueba'
     const { hasta } = isTest ? { hasta: new Date() } : dayBounds(dayIso)
     const desde = isTest ? new Date(hasta.getTime() - 90 * 86400000) : reviewFrom(await lastCoveredUntil(proyectoId, hasta), hasta)
-    const maxConv = isTest ? Math.min(Math.max(opts.limit || 200, 1), 500) : cfg.max_conversaciones
+    const maxConv = isTest ? Math.min(Math.max(opts.limit || 200, 1), 1000) : cfg.max_conversaciones
     const [row, normasAll, proj, ops] = await Promise.all([
       getBrainRow(proyectoId),
       listNormas(proyectoId),
@@ -222,12 +266,20 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
 
     // 3. Cada una, leída entera y revisada
     const reviews: ConvReview[] = []
+    partial = () => summarizeRun(census, reviews, normas, ops, desde, hasta)
     const ctx: ReviewCtx = { name, brain: brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, model, verificar: cfg.verificar }
     let next = 0
-    await vigHeartbeat(runId, { done: 0, total: census.items.length })
+    let budgetHit = false
+    const beat = () => vigHeartbeat(runId, { done: reviews.length, total: census.items.length, cost_usd: usage.cost_usd })
+    await beat()
     const worker = async () => {
       while (next < census.items.length) {
         checkStop(key)
+        // Tope de coste: se deja de leer y se guarda lo leído hasta ahora
+        if (opts.budget_usd && usage.cost_usd != null && usage.cost_usd >= opts.budget_usd) {
+          budgetHit = true
+          return
+        }
         const item = census.items[next++]
         let rv: ConvReview
         try {
@@ -238,50 +290,34 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
         }
         reviews.push(rv)
         await saveConvReview(runId, proyectoId, rv)
-        await vigHeartbeat(runId, { done: reviews.length, total: census.items.length })
+        await beat()
       }
     }
     await Promise.all(Array.from({ length: Math.min(PARALLEL, census.items.length) }, worker))
 
+    if (budgetHit) {
+      const part = summarizeRun(census, reviews, normas, ops, desde, hasta)
+      await finishVigRun(runId, {
+        status: 'stopped',
+        estado: null,
+        razones: [],
+        coverage: part.coverage,
+        metrics: part.metrics,
+        usage,
+        error: `Parada sola al llegar al tope de coste (${opts.budget_usd} $): se han leído ${reviews.length} de ${census.items.length}`,
+      })
+      return
+    }
+
     // 4. Números y semáforo (reglas fijas)
-    const leidas = reviews.filter((r) => r.veredicto !== 'error')
-    const notas = leidas.map((r) => r.nota).filter((n): n is number => n != null)
-    const porResultado: Record<string, number> = {}
-    for (const r of leidas) if (r.resultado) porResultado[r.resultado] = (porResultado[r.resultado] || 0) + 1
-    const coverage: Coverage = {
-      verificable: census.verificable,
-      motivo: census.motivo,
-      total: census.items.length,
-      revisadas: leidas.length,
-      sin_leer: census.items.length - leidas.length,
-      truncado: census.truncado,
-      por_fuente: census.por_fuente,
-      desde: desde.toISOString(),
-      hasta: hasta.toISOString(),
-      encontradas: census.encontradas,
-      recortado: census.recortado,
-    }
-    const metrics: DayMetrics = {
-      conversaciones: census.items.length,
-      revisadas: leidas.length,
-      bien: leidas.filter((r) => r.veredicto === 'bien').length,
-      incumplen: leidas.filter((r) => r.veredicto === 'incumple').length,
-      dudosas: leidas.filter((r) => r.veredicto === 'dudosa').length,
-      sin_leer: census.items.length - leidas.length,
-      nota_media: notas.length ? Math.round((notas.reduce((a, b) => a + b, 0) / notas.length) * 10) / 10 : null,
-      normas_comprobadas: normas.length,
-      incidencias_abiertas: ops.abiertas,
-      incidencias_nuevas: ops.nuevas,
-      tickets_abiertos: ops.abiertos,
-      tickets_urgentes: ops.urgentes,
-      por_resultado: porResultado,
-    }
-    const incumpleAlta = leidas.filter((r) => r.veredicto === 'incumple' && r.gravedad === 'alta').length
+    const { coverage, metrics, incumpleAlta } = summarizeRun(census, reviews, normas, ops, desde, hasta)
     const { estado, razones } = semaforo({ coverage, metrics, incumpleAlta })
     await finishVigRun(runId, { status: 'ok', estado, razones, coverage, metrics, usage, error: null })
   } catch (e) {
     if (e instanceof RunStopped) {
-      await finishVigRun(runId, { status: 'stopped', estado: null, razones: [], coverage: null, metrics: null, usage, error: 'Parado a mano' })
+      // Se guarda lo leído hasta ahora para poder verlo (sin semáforo)
+      const part = partial?.() ?? null
+      await finishVigRun(runId, { status: 'stopped', estado: null, razones: [], coverage: part?.coverage ?? null, metrics: part?.metrics ?? null, usage, error: 'Parado a mano' })
       return
     }
     await finishVigRun(runId, { status: 'error', estado: null, razones: [], coverage: null, metrics: null, usage, error: e instanceof Error ? e.message : String(e) })

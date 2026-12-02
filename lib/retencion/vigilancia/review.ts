@@ -1,5 +1,6 @@
 import type { Norma } from '@/lib/retencion/qa/types'
-import type { ConvReview, Veredicto } from './types'
+import { parseExperiencia } from './experiencia'
+import type { ConvReview, Experiencia, Veredicto } from './types'
 
 /**
  * Cómo se revisa UNA conversación. Tres capas para que el veredicto sea fiable:
@@ -29,8 +30,16 @@ Reglas:
 - "mejora" es OBLIGATORIA si hay incumplimiento o duda: el cambio concreto (prompt, flujo, base de conocimiento o herramienta) que evitaría que vuelva a pasar. Si todo está bien, solo si ves algo claro.
 - "nota" del 1 al 5 sobre la calidad global de la atención (5 = ejemplar, 3 = correcta, 1 = mala).
 
+Además, y de forma INDEPENDIENTE de las normas, analiza la EXPERIENCIA de la persona que habló con el agente (bloque "experiencia"):
+- "inicio" y "final": el tono de la persona al entrar y al salir: "positivo", "neutro" o "negativo".
+- "resuelta": ¿se resolvió lo que pedía? "si", "parcial", "no" o "sin_peticion" (solo saludó, se equivocó de sitio…).
+- "friccion": las señales que se vean, solo las que haya (lista vacía si ninguna): "repite_lo_mismo" (la persona o el agente repiten lo mismo), "no_le_entienden" (la persona dice que no le entienden o el agente no capta lo que dice), "pide_persona" (pide hablar con una persona), "cuelga_a_mitad" (la persona cuelga o se va sin haber resuelto), "frustracion" (enfado o impaciencia).
+- "naturalidad": del 1 al 5, cuánto suena a persona real (5 = totalmente natural; 3 = correcto pero algo de plantilla; 1 = robótico: frases hechas, repeticiones, no responde a lo que se le dijo).
+- "derivada": true si la conversación acaba pasando a una persona del equipo (o se le ofrece o promete que le llamarán). Entonces "motivo_derivacion" es uno de "lo_pidio_la_persona", "el_agente_no_supo", "tema_fuera_del_alcance", "queja_o_enfado", "cierre_comercial", "otro", y "detalle_derivacion" una frase con el porqué concreto. Si no se deriva, ambos null.
+- Usa también los datos de la llamada si vienen (motivo de fin, duración, desconexión). Si no hay base para un campo, ponlo a null: no inventes.
+
 Responde SOLO con JSON:
-{"normas":[{"codigo":"CÓDIGO","resultado":"cumple|incumple|no_aplica|duda","evidencia":"cita literal o null"}],"veredicto":"bien|incumple|dudosa","motivo":"una o dos frases: qué pasó y por qué","nota":1-5,"resultado":"cita|cualificado|resuelto|derivado|perdido|abandonado|otro","mejora":"una o dos frases con el cambio concreto, o null"}`
+{"normas":[{"codigo":"CÓDIGO","resultado":"cumple|incumple|no_aplica|duda","evidencia":"cita literal o null"}],"veredicto":"bien|incumple|dudosa","motivo":"una o dos frases: qué pasó y por qué","nota":1-5,"resultado":"cita|cualificado|resuelto|derivado|perdido|abandonado|otro","mejora":"una o dos frases con el cambio concreto, o null","experiencia":{"inicio":"positivo|neutro|negativo","final":"positivo|neutro|negativo","resuelta":"si|parcial|no|sin_peticion","friccion":[],"naturalidad":1-5,"derivada":false,"motivo_derivacion":null,"detalle_derivacion":null}}`
 
 export const VERIFY_PROMPT = `Eres el segundo auditor de calidad de Buffalo. Un primer auditor dice que el agente de IA INCUMPLIÓ una norma en esta conversación. Tu trabajo es ser el abogado del diablo: intentar demostrar que NO es un fallo real.
 
@@ -106,6 +115,7 @@ export type ParsedReview = {
   mejora: string | null
   /** Por qué se bajó de «incumple» a «dudosa», si pasó */
   aviso: string | null
+  experiencia: Experiencia | null
 }
 
 const RESULTADOS = new Set(['cumple', 'incumple', 'no_aplica', 'duda'])
@@ -173,6 +183,7 @@ export function parseReview(j: Record<string, unknown>, text: string): ParsedRev
     resultado: base.resultado,
     mejora: base.mejora,
     aviso,
+    experiencia: parseExperiencia(j.experiencia),
   }
 }
 

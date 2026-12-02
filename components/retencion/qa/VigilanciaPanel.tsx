@@ -6,7 +6,8 @@ import { readJson } from './http'
 import { FlowNode, LineWire, ProgressRing, timeAgo } from './FlowBits'
 import { usd } from './BrainPanel'
 import ModelPicker, { shortModel } from './ModelPicker'
-import { ESTADO_LABEL, type ConvReview, type Estado, type VigConfig, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
+import { ESTADO_LABEL, type ConvReview, type Estado, type ExperienciaMetrics, type VigConfig, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
+import { experienciaLine, FRICCION_LABEL, MOTIVO_LABEL } from '@/lib/retencion/vigilancia/experiencia'
 
 type Data = {
   config: VigConfig
@@ -32,6 +33,79 @@ const fechaHora = (iso: string) =>
   new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const dia = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })
 const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '')
+
+/** La experiencia de las personas: satisfacción al entrar y al salir, resuelto, fricción, naturalidad y paso a una persona. */
+function ExperienciaCard({ m }: { m: ExperienciaMetrics | null | undefined }) {
+  if (!m || !m.analizadas) return null
+  const tono = (t: ExperienciaMetrics['inicio']) => `${t.positivo} 🙂 · ${t.neutro} 😐 · ${t.negativo} 🙁`
+  const fr = Object.entries(m.friccion).sort((a, b) => b[1] - a[1])
+  const mo = Object.entries(m.motivos).sort((a, b) => b[1] - a[1])
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-gray-100 bg-white p-4">
+      <p className={s.secTitle}>Experiencia de las personas · {m.analizadas} analizadas</p>
+      <div className={s.stats}>
+        <div className={s.stat}>
+          <strong>{m.pct_resueltas != null ? `${m.pct_resueltas}%` : '—'}</strong>
+          <span>resueltas del todo</span>
+        </div>
+        <div className={s.stat}>
+          <strong>
+            {m.derivadas} <span className="text-[13px] font-normal text-gray-400">({m.pct_derivadas ?? 0}%)</span>
+          </strong>
+          <span>pasan a una persona</span>
+        </div>
+        <div className={s.stat}>
+          <strong>{m.naturalidad_media ?? '—'}</strong>
+          <span>naturalidad (1-5)</span>
+        </div>
+        <div className={s.stat}>
+          <strong>{m.con_friccion}</strong>
+          <span>con fricción</span>
+        </div>
+      </div>
+      <div className="flex flex-col gap-1 text-[13px] text-gray-600">
+        <p>
+          <b className="text-gray-800">Al entrar:</b> {tono(m.inicio)}
+        </p>
+        <p>
+          <b className="text-gray-800">Al salir:</b> {tono(m.final)}
+          <span className="text-gray-400">
+            {' '}
+            · {m.mejoran} salen mejor, {m.empeoran} peor
+          </span>
+        </p>
+        <p>
+          <b className="text-gray-800">Petición:</b> {m.resueltas.si} resuelta · {m.resueltas.parcial} a medias · {m.resueltas.no} sin resolver · {m.resueltas.sin_peticion} sin petición
+        </p>
+        {m.roboticas > 0 && (
+          <p>
+            <b className="text-gray-800">Suenan a robot:</b> {m.roboticas}
+          </p>
+        )}
+      </div>
+      {fr.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[12px] text-gray-400">Fricción</span>
+          {fr.map(([k, v]) => (
+            <span key={k} className={`${s.tag} ${s.tagAmber}`}>
+              {FRICCION_LABEL[k as keyof typeof FRICCION_LABEL]} · {v}
+            </span>
+          ))}
+        </div>
+      )}
+      {mo.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[12px] text-gray-400">Por qué pasan a una persona</span>
+          {mo.map(([k, v]) => (
+            <span key={k} className={s.tag}>
+              {MOTIVO_LABEL[k as keyof typeof MOTIVO_LABEL]} · {v}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 /** Cada conversación revisada, con su veredicto, la cita que lo prueba y la mejora; con filtro por veredicto. */
 function ConvList({ convs, filtro, onFiltro, empty }: { convs: ConvReview[] | null; filtro: Filtro; onFiltro: (f: Filtro) => void; empty: string }) {
@@ -74,6 +148,7 @@ function ConvList({ convs, filtro, onFiltro, empty }: { convs: ConvReview[] | nu
               <span className="text-[13px] leading-relaxed text-gray-700">{c.motivo}</span>
               {c.evidencia && (c.veredicto === 'incumple' || c.veredicto === 'dudosa') && <span className={s.liSub}>Cita: «{c.evidencia}»</span>}
               {c.verificacion && <span className={s.liSub}>{c.verificacion}</span>}
+              {c.experiencia && experienciaLine(c.experiencia) && <span className={s.liSub}>Experiencia: {experienciaLine(c.experiencia)}</span>}
               {c.mejora && <span className={s.liSub}>Mejora: {c.mejora}</span>}
             </div>
           ))}
@@ -117,6 +192,8 @@ export default function VigilanciaPanel({
   const [testModel, setTestModel] = useState<string | null>(null)
   const [testLimit, setTestLimit] = useState(200)
   const [testId, setTestId] = useState<string | null>(null)
+  /** Tope de gasto de la prueba en dólares (vacío = sin tope) */
+  const [testBudget, setTestBudget] = useState('')
 
   const load = useCallback(async () => {
     try {
@@ -138,7 +215,7 @@ export default function VigilanciaPanel({
   const weeklyRunning = Boolean(data?.weekly.some((w) => w.status === 'running'))
   useEffect(() => {
     if (!running && !weeklyRunning) return
-    const t = setInterval(() => void load(), 2500)
+    const t = setInterval(() => void load(), 1500)
     return () => clearInterval(t)
   }, [running, weeklyRunning, load])
 
@@ -166,7 +243,8 @@ export default function VigilanciaPanel({
   const shown = daily.find((r) => r.id === runId) || daily.find((r) => r.status !== 'running') || daily[0]
   const lastOk = daily.find((r) => r.status === 'ok')
   const current = data?.runs.find((r) => r.status === 'running')
-  const testShown = tests.find((r) => r.id === testId) || tests.find((r) => r.status === 'ok') || tests[0]
+  const hasData = (r: VigRun) => (r.status === 'ok' || r.status === 'stopped') && Boolean(r.metrics)
+  const testShown = tests.find((r) => r.id === testId) || tests.find(hasData) || tests[0]
   const week = data?.weekly.find((w) => w.id === weekId) || data?.weekly[0]
   const mcpOk = Boolean(data?.mcp_connected.length)
   const mapping = cfg?.mapping
@@ -196,7 +274,13 @@ export default function VigilanciaPanel({
   }
 
   const runTest = async () => {
-    const d = await call('test', 'POST', { action: 'test', limit: testLimit, ...(testModel ? { model: testModel } : {}) })
+    const budget = Number(testBudget.replace(',', '.'))
+    const d = await call('test', 'POST', {
+      action: 'test',
+      limit: Math.min(Math.max(testLimit || 1, 1), 1000),
+      ...(testModel ? { model: testModel } : {}),
+      ...(Number.isFinite(budget) && budget >= 0.01 ? { budget_usd: budget } : {}),
+    })
     if (d?.run_id) {
       setTestId(d.run_id)
       setFiltro('todas')
@@ -215,6 +299,7 @@ export default function VigilanciaPanel({
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               Revisando {progress ? `${progress.done}/${progress.total}` : '…'}
+              {progress?.cost_usd != null && <span className="tabular-nums text-gray-500">· {usd(progress.cost_usd)}</span>}
             </>
           ) : lastOk?.estado ? (
             <>
@@ -470,7 +555,14 @@ export default function VigilanciaPanel({
                     <span className={s.liSub}>Otro auditor intenta demostrar que el fallo no es real. Solo si lo confirma sigue como incumplimiento.</span>
                   </div>
                   <div className={s.li}>
-                    <span className="font-medium">4 · Semáforo con reglas fijas</span>
+                    <span className="font-medium">4 · Experiencia de la persona</span>
+                    <span className={s.liSub}>
+                      En la misma lectura, aparte de las normas: cómo entra y cómo sale, si se resolvió lo que pedía, la fricción (repite, no le entienden, pide una persona, cuelga), si suena natural y cuántas pasan a una persona y por qué.
+                      No cambia el color del día.
+                    </span>
+                  </div>
+                  <div className={s.li}>
+                    <span className="font-medium">5 · Semáforo con reglas fijas</span>
                     <span className={s.liSub}>El color del día lo calcula el sistema con los números, no la IA.</span>
                   </div>
                 </div>
@@ -591,6 +683,7 @@ export default function VigilanciaPanel({
                         </div>
                       </div>
                     )}
+                    <ExperienciaCard m={shown.metrics?.experiencia} />
                     {shown.coverage?.desde && shown.coverage.hasta && (
                       <p className="text-[13px] text-gray-500">
                         Conversaciones nuevas del {fechaHora(shown.coverage.desde)} al {fechaHora(shown.coverage.hasta)}
@@ -709,7 +802,7 @@ export default function VigilanciaPanel({
                   Cada mañana a las 8:30 los socios reciben un solo mensaje con el semáforo de todos los clientes con vigilancia, y cuántas conversaciones se han leído de cuántas:
                 </p>
                 <pre className="whitespace-pre-wrap rounded-2xl bg-gray-50 p-3 text-[12px] leading-relaxed text-gray-700">
-                  {`Vigilancia · lunes 30 nov\n\n🟢 Vicente: 47/47 leídas enteras · 6 normas · 0 incumplimientos · 0 errores\n🟠 Clínica: 31/31 leídas enteras · 6 normas · 2 incumplimientos → 2 incumplimientos\n\nEscribe «informe Vicente» y te mando el PDF con todo lo revisado.`}
+                  {`Vigilancia · lunes 30 nov\n\n🟢 Vicente: 47/47 leídas enteras · 6 normas · 0 incumplimientos · 0 errores · 91% resueltas · 4 a una persona\n🟠 Clínica: 31/31 leídas enteras · 6 normas · 2 incumplimientos · 0 errores · 74% resueltas · 9 a una persona → 2 incumplimientos\n\nEscribe «informe Vicente» y te mando el PDF con todo lo revisado.`}
                 </pre>
                 <p className="text-[13px] text-gray-500">
                   El PDF solo se manda si se pide por WhatsApp: «informe {'<cliente>'}» manda el del día (con el anexo de todas las conversaciones) y «mejoras {'<cliente>'}» el de la semana. Cuándo y cómo llega el parte se cambia en Avisos («Vigilancia de los clientes»).
@@ -722,6 +815,44 @@ export default function VigilanciaPanel({
                 <p className="text-sm text-gray-600">
                   Lee las últimas conversaciones y llamadas del cliente (de los últimos 90 días) con el modelo que elijas. <b className="text-gray-800">No cambia el semáforo, ni el parte, ni la semana</b>: es solo para comparar modelos. Pruébalos con la misma cantidad y mira cuál detecta mejor y cuánto cuesta.
                 </p>
+                {current && (
+                  <div className="flex flex-col gap-3 rounded-2xl bg-gray-900 p-4 text-white">
+                    <div className="flex items-end justify-between gap-3">
+                      <div>
+                        <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-white/50">Gastado ahora mismo</p>
+                        <p className="text-3xl font-semibold tabular-nums tracking-tight">{usd(progress?.cost_usd ?? 0)}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-white/50">Leídas</p>
+                        <p className="text-xl font-semibold tabular-nums">
+                          {progress?.done ?? 0}/{progress?.total ?? '?'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-white/15">
+                      <div className="h-full rounded-full bg-emerald-400 transition-all duration-500" style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[12px] text-white/60">
+                        {progress && progress.done >= 3 && progress.total && progress.cost_usd != null
+                          ? `Saldrá por unos ${usd((progress.cost_usd / progress.done) * progress.total)} en total`
+                          : 'Calculando lo que costará…'}
+                      </p>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={busy === 'stop'}
+                          onClick={() => void call('stop', 'POST', { action: 'stop' })}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-medium text-gray-900 disabled:opacity-50"
+                        >
+                          {busy === 'stop' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3 w-3" />}
+                          Parar ahora
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[12px] text-white/50">Al parar se guarda lo leído hasta ese momento y se puede ver abajo.</p>
+                  </div>
+                )}
                 {isAdmin && (
                   <div className="flex flex-col gap-3 rounded-2xl border border-gray-100 bg-white p-3">
                     <div className={ws.field}>
@@ -729,14 +860,35 @@ export default function VigilanciaPanel({
                       <ModelPicker api={api} value={testModel} disabled={Boolean(current)} onChange={setTestModel} />
                     </div>
                     <div className={ws.field}>
-                      <label>Cuántas conversaciones (las más recientes)</label>
-                      <select value={testLimit} disabled={Boolean(current)} onChange={(e) => setTestLimit(Number(e.target.value))}>
-                        {[20, 50, 100, 200, 300, 500].map((n) => (
-                          <option key={n} value={n}>
+                      <label>Cuántas conversaciones leer (las más recientes)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000}
+                        inputMode="numeric"
+                        value={testLimit || ''}
+                        disabled={Boolean(current)}
+                        onChange={(e) => setTestLimit(Math.min(1000, Math.max(0, Math.floor(Number(e.target.value) || 0))))}
+                        placeholder="200"
+                      />
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {[10, 20, 50, 100, 200, 500, 1000].map((n) => (
+                          <button key={n} type="button" disabled={Boolean(current)} onClick={() => setTestLimit(n)} className={`${s.tag} ${testLimit === n ? 'bg-gray-900 text-white' : ''}`}>
                             {n}
-                          </option>
+                          </button>
                         ))}
-                      </select>
+                      </div>
+                    </div>
+                    <div className={ws.field}>
+                      <label>Parar sola si gasta más de (dólares, opcional)</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={testBudget}
+                        disabled={Boolean(current)}
+                        onChange={(e) => setTestBudget(e.target.value.replace(/[^0-9.,]/g, '').slice(0, 7))}
+                        placeholder="Sin tope. Por ejemplo: 1,50"
+                      />
                     </div>
                     <button
                       type="button"
@@ -772,12 +924,20 @@ export default function VigilanciaPanel({
                             </span>
                             {r.status === 'running' ? (
                               <span className={s.liSub}>Leyendo {r.progress?.done ?? 0}/{r.progress?.total ?? '?'}…</span>
-                            ) : r.status === 'ok' ? (
+                            ) : hasData(r) ? (
                               <span className="flex flex-wrap gap-1">
+                                {r.status === 'stopped' && <span className={`${s.tag} ${s.tagAmber}`}>parada a medias</span>}
                                 <span className={s.tag}>{r.metrics?.revisadas ?? 0}/{r.metrics?.conversaciones ?? 0} leídas</span>
                                 <span className={`${s.tag} ${r.metrics?.incumplen ? s.tagRed : ''}`}>{r.metrics?.incumplen ?? 0} incumplen</span>
                                 <span className={`${s.tag} ${r.metrics?.dudosas ? s.tagAmber : ''}`}>{r.metrics?.dudosas ?? 0} dudosas</span>
                                 <span className={s.tag}>nota {r.metrics?.nota_media ?? '—'}</span>
+                                {r.metrics?.experiencia && (
+                                  <>
+                                    <span className={s.tag}>{r.metrics.experiencia.pct_resueltas != null ? `${r.metrics.experiencia.pct_resueltas}% resueltas` : 'resueltas —'}</span>
+                                    <span className={s.tag}>{r.metrics.experiencia.derivadas} a persona</span>
+                                    <span className={s.tag}>natural. {r.metrics.experiencia.naturalidad_media ?? '—'}</span>
+                                  </>
+                                )}
                                 <span className={s.tag}>{r.usage ? usd(r.usage.cost_usd) : '—'}</span>
                                 {secs != null && <span className={s.tag}>{secs >= 120 ? `${Math.round(secs / 60)} min` : `${secs} s`}</span>}
                               </span>
@@ -790,8 +950,10 @@ export default function VigilanciaPanel({
                     </div>
                   </>
                 )}
-                {testShown && testShown.status === 'ok' && (
+                {testShown && hasData(testShown) && (
                   <>
+                    {testShown.status === 'stopped' && testShown.error && <p className="text-[13px] text-amber-800">{testShown.error}</p>}
+                    <ExperienciaCard m={testShown.metrics?.experiencia} />
                     {testShown.coverage?.recortado && (
                       <p className="text-[13px] text-gray-500">Había {testShown.coverage.encontradas} en los últimos 90 días: se han leído las {testShown.coverage.total} más recientes.</p>
                     )}

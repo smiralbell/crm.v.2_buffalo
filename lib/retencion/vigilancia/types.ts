@@ -79,6 +79,47 @@ export type Coverage = {
 
 export type Veredicto = 'bien' | 'incumple' | 'dudosa' | 'error'
 
+/** La experiencia de la persona en una conversación (independiente de las normas). */
+export type Tono = 'positivo' | 'neutro' | 'negativo'
+export type Resuelta = 'si' | 'parcial' | 'no' | 'sin_peticion'
+export type Friccion = 'repite_lo_mismo' | 'no_le_entienden' | 'pide_persona' | 'cuelga_a_mitad' | 'frustracion'
+export type MotivoDerivacion = 'lo_pidio_la_persona' | 'el_agente_no_supo' | 'tema_fuera_del_alcance' | 'queja_o_enfado' | 'cierre_comercial' | 'otro'
+
+export type Experiencia = {
+  /** Tono de la persona al entrar y al salir */
+  inicio: Tono | null
+  final: Tono | null
+  /** ¿Se resolvió lo que pedía? */
+  resuelta: Resuelta | null
+  friccion: Friccion[]
+  /** 1-5: cuánto suena a persona real (5) o a robot (1) */
+  naturalidad: number | null
+  /** Acaba pasando (o se le ofrece pasar) a una persona del equipo */
+  derivada: boolean
+  motivo_derivacion: MotivoDerivacion | null
+  detalle_derivacion: string | null
+}
+
+/** Lo anterior, sumado para un día, una prueba o una semana. */
+export type ExperienciaMetrics = {
+  analizadas: number
+  inicio: Record<Tono, number>
+  final: Record<Tono, number>
+  /** Entraron peor de lo que salieron / al revés */
+  mejoran: number
+  empeoran: number
+  resueltas: Record<Resuelta, number>
+  /** Sí / (sí + parcial + no), en %; null si ninguna traía una petición */
+  pct_resueltas: number | null
+  friccion: Partial<Record<Friccion, number>>
+  con_friccion: number
+  naturalidad_media: number | null
+  roboticas: number
+  derivadas: number
+  pct_derivadas: number | null
+  motivos: Partial<Record<MotivoDerivacion, number>>
+}
+
 export type ConvReview = {
   fuente: string
   conv_id: string
@@ -94,6 +135,8 @@ export type ConvReview = {
   evidencia?: string | null
   /** Lo que dijo la segunda lectura del incumplimiento */
   verificacion?: string | null
+  /** Satisfacción, petición resuelta, fricción, naturalidad y paso a una persona */
+  experiencia?: Experiencia | null
 }
 
 export type DayMetrics = {
@@ -110,6 +153,8 @@ export type DayMetrics = {
   tickets_abiertos: number
   tickets_urgentes: number
   por_resultado: Record<string, number>
+  /** La experiencia de las personas (no entra en el semáforo) */
+  experiencia?: ExperienciaMetrics | null
 }
 
 export type VigRun = {
@@ -122,7 +167,8 @@ export type VigRun = {
   razones: string[]
   coverage: Coverage | null
   metrics: DayMetrics | null
-  progress: { done: number; total: number } | null
+  /** `cost_usd`: lo gastado hasta ahora, en directo */
+  progress: { done: number; total: number; cost_usd?: number | null } | null
   usage: BrainUsage | null
   error: string | null
   started_at: string

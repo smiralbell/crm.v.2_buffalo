@@ -85,6 +85,7 @@ export function ensureVigTables(): Promise<void> {
       await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS verificar BOOLEAN NOT NULL DEFAULT TRUE`)
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS evidencia TEXT`)
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS verificacion TEXT`)
+      await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS experiencia JSONB`)
     })().catch((e) => {
       ensured = null
       throw e
@@ -192,7 +193,7 @@ export async function startVigRun(proyectoId: string, dayIso: string, trigger: '
   return rows[0]?.id ?? null
 }
 
-export async function vigHeartbeat(runId: string, progress: { done: number; total: number } | null): Promise<void> {
+export async function vigHeartbeat(runId: string, progress: { done: number; total: number; cost_usd?: number | null } | null): Promise<void> {
   await query(`UPDATE retencion_vig_runs SET heartbeat_at = NOW(), progress = $2::jsonb WHERE id = $1`, [runId, progress ? JSON.stringify(progress) : null])
 }
 
@@ -246,12 +247,12 @@ export async function latestRunForDay(proyectoId: string, dayIso: string): Promi
 
 export async function saveConvReview(runId: string, proyectoId: string, c: ConvReview): Promise<void> {
   await query(
-    `INSERT INTO retencion_vig_convs (run_id, proyecto_id, fuente, conv_id, at, veredicto, normas, gravedad, motivo, nota, resultado, mejora, evidencia, verificacion)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14)
+    `INSERT INTO retencion_vig_convs (run_id, proyecto_id, fuente, conv_id, at, veredicto, normas, gravedad, motivo, nota, resultado, mejora, evidencia, verificacion, experiencia)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15::jsonb)
      ON CONFLICT (run_id, fuente, conv_id) DO UPDATE
        SET veredicto = EXCLUDED.veredicto, normas = EXCLUDED.normas, gravedad = EXCLUDED.gravedad,
            motivo = EXCLUDED.motivo, nota = EXCLUDED.nota, resultado = EXCLUDED.resultado, mejora = EXCLUDED.mejora,
-           evidencia = EXCLUDED.evidencia, verificacion = EXCLUDED.verificacion`,
+           evidencia = EXCLUDED.evidencia, verificacion = EXCLUDED.verificacion, experiencia = EXCLUDED.experiencia`,
     [
       runId,
       proyectoId,
@@ -267,6 +268,7 @@ export async function saveConvReview(runId: string, proyectoId: string, c: ConvR
       c.mejora,
       c.evidencia ? c.evidencia.slice(0, 600) : null,
       c.verificacion ? c.verificacion.slice(0, 600) : null,
+      c.experiencia ? JSON.stringify(c.experiencia) : null,
     ]
   )
 }
@@ -285,6 +287,7 @@ function toConv(r: RunRow): ConvReview {
     mejora: (r.mejora as string | null) ?? null,
     evidencia: (r.evidencia as string | null) ?? null,
     verificacion: (r.verificacion as string | null) ?? null,
+    experiencia: (r.experiencia as ConvReview['experiencia']) ?? null,
   }
 }
 

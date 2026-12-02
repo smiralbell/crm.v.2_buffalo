@@ -1,6 +1,7 @@
 import { query } from '@/lib/db'
 import { renderFlowPdf } from '@/lib/retencion/flujos/whatsapp'
 import { crmPublicBaseUrl } from '@/lib/ops-alerts'
+import { esNotable, experienciaLine, experienciaResumen } from './experiencia'
 import { digestLine } from './semaforo'
 import {
   claimDigest,
@@ -35,7 +36,8 @@ function periodo(run: VigRun): string {
 
 function convLine(c: ConvReview): string {
   const cita = c.evidencia && (c.veredicto === 'incumple' || c.veredicto === 'dudosa') ? ` · Cita: «${c.evidencia}»` : ''
-  return `${c.fuente} ${c.conv_id} · ${hora(c.at)} · ${VEREDICTO[c.veredicto]}${c.normas.length ? ` (${c.normas.join(', ')})` : ''}${c.nota ? ` · nota ${c.nota}/5` : ''} · ${c.motivo}${cita}${c.verificacion ? ` · ${c.verificacion}` : ''}`
+  const exp = esNotable(c.experiencia) ? ` · Experiencia: ${experienciaLine(c.experiencia)}` : ''
+  return `${c.fuente} ${c.conv_id} · ${hora(c.at)} · ${VEREDICTO[c.veredicto]}${c.normas.length ? ` (${c.normas.join(', ')})` : ''}${c.nota ? ` · nota ${c.nota}/5` : ''} · ${c.motivo}${cita}${c.verificacion ? ` · ${c.verificacion}` : ''}${exp}`
 }
 
 /** El informe del día, siempre (verde, naranja, rojo o gris), con la prueba de lo revisado. */
@@ -51,7 +53,7 @@ export function dailyPdfOutput(run: VigRun, convs: ConvReview[]): Record<string,
       Recuento: c?.verificable
         ? `El sistema listó por el MCP todas las conversaciones y llamadas nuevas ${periodo(run)}, página a página y sin IA.`
         : `No se pudo contar con seguridad: ${c?.motivo || 'sin datos'}`,
-      Lectura: `Cada una se abrió y se leyó entera, una por una, y se comprobó norma por norma (${m?.normas_comprobadas ?? 0} normas del cliente)${run.usage ? ` con el modelo ${run.usage.model}` : ''}. Cada incumplimiento lleva la cita literal que lo prueba y lo vuelve a leer un segundo auditor antes de darlo por bueno.`,
+      Lectura: `Cada una se abrió y se leyó entera, una por una, y se comprobó norma por norma (${m?.normas_comprobadas ?? 0} normas del cliente)${run.usage ? ` con el modelo ${run.usage.model}` : ''}. Cada incumplimiento lleva la cita literal que lo prueba y lo vuelve a leer un segundo auditor antes de darlo por bueno. Además se mide la experiencia de la persona: cómo entra y sale, si se resolvió lo que pedía, la fricción, si suena natural y cuántas pasan a una persona del equipo.`,
       ...(c?.recortado ? { 'Nuevas en el periodo': c.encontradas ?? c.total, Tope: `Se revisan como mucho las ${c.total} más recientes` } : {}),
       'Conversaciones revisadas': c?.total ?? 0,
       'Leídas enteras': c?.revisadas ?? 0,
@@ -73,7 +75,11 @@ export function dailyPdfOutput(run: VigRun, convs: ConvReview[]): Record<string,
       tickets_abiertos: m.tickets_abiertos,
     }
     if (Object.keys(m.por_resultado).length) out.como_acabaron = m.por_resultado
+    const ex = experienciaResumen(m.experiencia)
+    if (ex) out.experiencia_del_cliente = ex
   }
+  const aPersona = convs.filter((x) => x.experiencia?.derivada)
+  if (aPersona.length) out.pasan_a_una_persona = aPersona.map((x) => `${x.fuente} ${x.conv_id} · ${hora(x.at)} · ${experienciaLine(x.experiencia)}`)
   const inc = convs.filter((x) => x.veredicto === 'incumple')
   // Cada fallo viene con la mejora que lo evitaría
   out.incumplimientos = inc.length ? inc.map((x) => `${convLine(x)}${x.mejora ? ` → Mejora: ${x.mejora}` : ''}`) : ['Ninguno.']
