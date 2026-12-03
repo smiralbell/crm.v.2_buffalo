@@ -7,6 +7,8 @@ import type { BrainUsage, Gravedad, Norma } from '@/lib/retencion/qa/types'
 import { RunStopped, checkStop, markFinished, markRunning, raceStop, requestStop } from '@/lib/retencion/run-control'
 import { detectMapping, projectConnections, readConversation, runCensus, type CensusResult, type Conn } from './census'
 import { summarizeExperiencia } from './experiencia'
+import { referenciasText } from './normas-filtro'
+import { listRefs } from './normas-store'
 import { reviewFrom } from './census-parse'
 import { applyVerification, parseReview, parseVerify, reviewInput, REVIEW_PROMPT, verifyInput, VERIFY_PROMPT } from './review'
 import { semaforo } from './semaforo'
@@ -84,7 +86,7 @@ export function gravedadDe(codes: string[], normas: Norma[]): Gravedad {
   return g || 'media'
 }
 
-type ReviewCtx = { name: string; brain: string; normas: Norma[]; model: string; verificar: boolean }
+type ReviewCtx = { name: string; brain: string; normas: Norma[]; model: string; verificar: boolean; refs: string }
 
 async function reviewOne(
   key: string,
@@ -107,7 +109,7 @@ async function reviewOne(
     qaChat(
       [
         { role: 'system', content: REVIEW_PROMPT },
-        { role: 'user', content: reviewInput(ctx.name, ctx.brain, ctx.normas, head, read.text) },
+        { role: 'user', content: reviewInput(ctx.name, ctx.brain, ctx.normas, head, read.text, ctx.refs) },
       ],
       { json: true, maxTokens: 2200, model: ctx.model }
     )
@@ -243,9 +245,10 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     const { hasta } = isTest ? { hasta: new Date() } : dayBounds(dayIso)
     const desde = isTest ? new Date(hasta.getTime() - 90 * 86400000) : reviewFrom(await lastCoveredUntil(proyectoId, hasta), hasta)
     const maxConv = isTest ? Math.min(Math.max(opts.limit || 200, 1), 1000) : cfg.max_conversaciones
-    const [row, normasAll, proj, ops] = await Promise.all([
+    const [row, normasAll, refs, proj, ops] = await Promise.all([
       getBrainRow(proyectoId),
       listNormas(proyectoId),
+      listRefs(proyectoId).catch(() => []),
       query<{ name: string }>(`SELECT name FROM proyectos WHERE id = $1`, [proyectoId]),
       opsOfDay(proyectoId, desde, hasta),
     ])
@@ -267,7 +270,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     // 3. Cada una, leída entera y revisada
     const reviews: ConvReview[] = []
     partial = () => summarizeRun(census, reviews, normas, ops, desde, hasta)
-    const ctx: ReviewCtx = { name, brain: brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, model, verificar: cfg.verificar }
+    const ctx: ReviewCtx = { name, brain: brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, model, verificar: cfg.verificar, refs: referenciasText(refs) }
     let next = 0
     let budgetHit = false
     const beat = () => vigHeartbeat(runId, { done: reviews.length, total: census.items.length, cost_usd: usage.cost_usd })

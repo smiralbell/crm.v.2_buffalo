@@ -56,8 +56,18 @@ export function normasText(normas: Norma[]): string {
   return normas.length ? normas.map((n) => `- ${n.code} [${n.gravedad}]: ${n.regla}`).join('\n') : '(sin normas: evalúa con el sentido común del sistema)'
 }
 
-export function reviewInput(name: string, brain: string, normas: Norma[], head: string, text: string): string {
-  return [`Cliente: ${name}`, `SISTEMA:\n${brain}`, `NORMAS (${normas.length}):\n${normasText(normas)}`, `${head}:\n${text.slice(0, CONV_CHARS)}`].join('\n\n')
+/**
+ * `refs`: referencias del sistema aprobadas (cambios técnicos, cómo funciona algo…). No son normas:
+ * ayudan a no acusar al agente de algo que el sistema hace a propósito.
+ */
+export function reviewInput(name: string, brain: string, normas: Norma[], head: string, text: string, refs = ''): string {
+  return [
+    `Cliente: ${name}`,
+    `SISTEMA:\n${brain}`,
+    ...(refs ? [`REFERENCIAS DEL SISTEMA (no son normas, no las evalúes: sirven para entender la conversación):\n${refs}`] : []),
+    `NORMAS (${normas.length}):\n${normasText(normas)}`,
+    `${head}:\n${text.slice(0, CONV_CHARS)}`,
+  ].join('\n\n')
 }
 
 export function verifyInput(normas: Norma[], codes: string[], evidencia: string | null, motivo: string, head: string, text: string): string {

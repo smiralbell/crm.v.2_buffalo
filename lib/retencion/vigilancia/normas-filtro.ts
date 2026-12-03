@@ -1,0 +1,254 @@
+import type { Gravedad, Norma } from '@/lib/retencion/qa/types'
+
+/**
+ * De dónde salen las normas de la Vigilancia: tareas del proyecto o texto puesto a mano
+ * (registros de cambios, notas del cliente…). Antes de la IA pasa un filtro sin IA (vacías,
+ * repetidas, demasiado largas); después la IA separa lo que es NORMA (se puede comprobar leyendo
+ * una conversación) de lo que es REFERENCIA (cierto, pero no se puede valorar leyendo: cambios
+ * técnicos, a dónde llega un error…) y de lo que sobra, y une lo repetido.
+ */
+
+export type FuenteTipo = 'tarea' | 'manual'
+
+export type Fuente = {
+  id: string
+  tipo: FuenteTipo
+  /** id de la tarea (null en las manuales) */
+  ref: string | null
+  titulo: string
+  texto: string
+  incluida: boolean
+  created_at: string
+}
+
+export type UnifTipo = 'norma' | 'referencia' | 'descartar'
+export type UnifAccion = 'nueva' | 'modificar' | 'ya_existe'
+export type UnifDecision = 'pendiente' | 'norma' | 'referencia' | 'descartada'
+
+export type UnifItem = {
+  id: string
+  tipo: UnifTipo
+  regla: string
+  area: string
+  canal: string
+  gravedad: Gravedad
+  /** Fecha del cambio si el texto la dice (para saber cuál es el más reciente) */
+  fecha: string | null
+  /** ids de las fuentes de donde sale */
+  fuentes: string[]
+  accion: UnifAccion
+  /** Norma activa a la que se refiere (ya_existe o modificar) */
+  norma: string | null
+  motivo: string
+  decision: UnifDecision
+}
+
+export type UnifStats = {
+  fuentes: number
+  usadas: number
+  repetidas: number
+  vacias: number
+  recortadas: number
+  caracteres: number
+  trozos: number
+  extraidos: number
+}
+
+export type UnifRun = {
+  id: string
+  status: 'running' | 'ok' | 'error' | 'stopped'
+  progress: { done: number; total: number; cost_usd: number | null; fase: string } | null
+  items: UnifItem[]
+  stats: UnifStats | null
+  usage: { model: string; tokens_in: number; tokens_out: number; cost_usd: number | null; calls: number } | null
+  error: string | null
+  started_at: string
+  finished_at: string | null
+}
+
+export type Referencia = { id: string; texto: string; fuentes: string[]; created_at: string }
+
+/** Lo que la IA lee como mucho de cada fuente y en total. */
+export const MAX_FUENTE_CHARS = 20_000
+export const MAX_TOTAL_CHARS = 300_000
+/** Tamaño de cada trozo que se manda a la IA para sacar los puntos. */
+export const CHUNK_CHARS = 30_000
+
+/** Minúsculas, sin tildes, sin signos y con los espacios colapsados. */
+export function squashText(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9ñ]+/g, ' ')
+    .trim()
+}
+
+export type Prefiltro = {
+  usadas: Fuente[]
+  repetidas: { id: string; igual_a: string }[]
+  vacias: string[]
+  recortadas: string[]
+  caracteres: number
+  /** Se pasó del total y se dejaron fuera las más antiguas */
+  fuera: string[]
+}
+
+/**
+ * Filtro sin IA: quita las fuentes apagadas o vacías y las que repiten el mismo texto que otra
+ * (aunque cambien tildes, mayúsculas o espacios); recorta las muy largas y, si el total se pasa,
+ * deja fuera las más antiguas.
+ */
+export function prefilter(fuentes: Fuente[]): Prefiltro {
+  const out: Prefiltro = { usadas: [], repetidas: [], vacias: [], recortadas: [], caracteres: 0, fuera: [] }
+  const seen = new Map<string, string>()
+  // Las más recientes primero: si hay que dejar fuera algo, que sea lo antiguo
+  const ordered = [...fuentes].filter((f) => f.incluida).sort((a, b) => b.created_at.localeCompare(a.created_at))
+  for (const f of ordered) {
+    const body = `${f.titulo}\n${f.texto}`.trim()
+    const key = squashText(body)
+    if (key.length < 8) {
+      out.vacias.push(f.id)
+      continue
+    }
+    const dup = seen.get(key)
+    if (dup) {
+      out.repetidas.push({ id: f.id, igual_a: dup })
+      continue
+    }
+    seen.set(key, f.id)
+    let texto = f.texto
+    if (texto.length > MAX_FUENTE_CHARS) {
+      texto = texto.slice(0, MAX_FUENTE_CHARS)
+      out.recortadas.push(f.id)
+    }
+    const size = f.titulo.length + texto.length
+    if (out.caracteres + size > MAX_TOTAL_CHARS) {
+      out.fuera.push(f.id)
+      continue
+    }
+    out.caracteres += size
+    out.usadas.push({ ...f, texto })
+  }
+  // De vuelta en orden de llegada (el más antiguo primero), como se lee una historia
+  out.usadas.sort((a, b) => a.created_at.localeCompare(b.created_at))
+  return out
+}
+
+/** Cómo ve la IA una fuente: con su id corto para citarla. */
+export function fuenteBlock(f: Fuente, label: string): string {
+  return `[${label}] ${f.tipo === 'tarea' ? 'TAREA' : 'NOTA'} · ${f.titulo} (${f.created_at.slice(0, 10)})\n${f.texto}`.trim()
+}
+
+/**
+ * Parte las fuentes en trozos de como mucho `max` caracteres. Una fuente más larga que el trozo
+ * se parte por párrafos (cada parte conserva su etiqueta).
+ */
+export function chunkFuentes(fuentes: Fuente[], labels: Map<string, string>, max = CHUNK_CHARS): string[] {
+  const blocks: string[] = []
+  for (const f of fuentes) {
+    const label = labels.get(f.id) || f.id
+    const full = fuenteBlock(f, label)
+    if (full.length <= max) {
+      blocks.push(full)
+      continue
+    }
+    let part = ''
+    let n = 1
+    for (const para of f.texto.split(/\n{2,}|\n(?=[-*•\d])/)) {
+      if (part && part.length + para.length + 2 > max - 200) {
+        blocks.push(`[${label}] ${f.titulo} (parte ${n++})\n${part}`)
+        part = ''
+      }
+      part += (part ? '\n' : '') + para.slice(0, max - 200)
+    }
+    if (part) blocks.push(`[${label}] ${f.titulo} (parte ${n})\n${part}`)
+  }
+  const chunks: string[] = []
+  let cur = ''
+  for (const b of blocks) {
+    if (cur && cur.length + b.length + 2 > max) {
+      chunks.push(cur)
+      cur = ''
+    }
+    cur += (cur ? '\n\n' : '') + b
+  }
+  if (cur) chunks.push(cur)
+  return chunks
+}
+
+const TIPOS: UnifTipo[] = ['norma', 'referencia', 'descartar']
+const ACCIONES: UnifAccion[] = ['nueva', 'modificar', 'ya_existe']
+
+function str(v: unknown, max: number): string {
+  const t = typeof v === 'string' ? v.trim() : ''
+  return t.toLowerCase() === 'null' ? '' : t.slice(0, max)
+}
+
+function grav(v: unknown): Gravedad {
+  const g = str(v, 10).toLowerCase()
+  return g === 'alta' || g === 'baja' ? g : 'media'
+}
+
+/**
+ * Limpia la lista que devuelve la IA: tipos válidos, fuentes que existen (traduce F1, F2… a ids
+ * reales), normas activas que existen, sin puntos vacíos ni repetidos.
+ */
+export function normalizeUnifItems(raw: unknown, labels: Map<string, string>, normas: Pick<Norma, 'code' | 'estado'>[]): UnifItem[] {
+  const list = raw && typeof raw === 'object' && Array.isArray((raw as { items?: unknown }).items) ? ((raw as { items: unknown[] }).items as unknown[]) : []
+  const byLabel = new Map<string, string>()
+  labels.forEach((label, id) => byLabel.set(label.toUpperCase(), id))
+  const activas = new Set(normas.filter((n) => n.estado === 'activa').map((n) => n.code.toUpperCase()))
+  const seen = new Set<string>()
+  const out: UnifItem[] = []
+  for (const x of list) {
+    if (!x || typeof x !== 'object') continue
+    const o = x as Record<string, unknown>
+    const regla = str(o.regla, 600)
+    if (regla.length < 5) continue
+    const key = squashText(regla)
+    if (seen.has(key)) continue
+    seen.add(key)
+    const tipoRaw = str(o.tipo, 20).toLowerCase()
+    const tipo: UnifTipo = (TIPOS as string[]).includes(tipoRaw) ? (tipoRaw as UnifTipo) : 'referencia'
+    const fuentes = Array.from(
+      new Set(
+        (Array.isArray(o.fuentes) ? o.fuentes : [])
+          .map((f) => byLabel.get(String(f).replace(/[[\]\s]/g, '').toUpperCase()))
+          .filter((f): f is string => Boolean(f))
+      )
+    )
+    const normaCode = str(o.norma, 40).toUpperCase()
+    const norma = normaCode && activas.has(normaCode) ? normaCode : null
+    const accRaw = str(o.accion, 20).toLowerCase()
+    let accion: UnifAccion = (ACCIONES as string[]).includes(accRaw) ? (accRaw as UnifAccion) : 'nueva'
+    if (accion !== 'nueva' && !norma) accion = 'nueva'
+    const fecha = /^\d{4}-\d{2}-\d{2}$/.test(str(o.fecha, 10)) ? str(o.fecha, 10) : null
+    out.push({
+      id: `i${out.length + 1}`,
+      tipo,
+      regla,
+      area: str(o.area, 60),
+      canal: str(o.canal, 30) || 'todos',
+      gravedad: grav(o.gravedad),
+      fecha,
+      fuentes,
+      accion: tipo === 'norma' ? accion : 'nueva',
+      norma: tipo === 'norma' ? norma : null,
+      motivo: str(o.motivo, 400),
+      decision: 'pendiente',
+    })
+  }
+  return out
+}
+
+/** Las referencias que se le pasan al auditor (no son normas: ayudan a entender las conversaciones). */
+export function referenciasText(refs: Pick<Referencia, 'texto'>[], max = 8000): string {
+  let out = ''
+  for (const r of refs) {
+    const line = `- ${r.texto}\n`
+    if (out.length + line.length > max) break
+    out += line
+  }
+  return out.trim()
+}

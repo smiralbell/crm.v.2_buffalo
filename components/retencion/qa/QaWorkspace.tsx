@@ -96,6 +96,10 @@ export default function QaWorkspace({
             brainReady={Boolean(data?.brain.brain)}
             onGoCerebro={() => onView('cerebro')}
             onGoMcp={onGoMcp}
+            onGoNormas={() => {
+              onView('cerebro')
+              setBrainSheet('normas')
+            }}
             onTutorial={() => {
               setTourForced(true)
               void setTourStep('bienvenida')

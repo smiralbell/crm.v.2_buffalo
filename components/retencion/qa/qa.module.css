@@ -610,3 +610,9 @@
     animation: none;
   }
 }
+
+/* Flujo de Vigilancia con el nodo de Normas delante */
+.map7 {
+  grid-template-columns: 170px 52px 170px 52px 170px 52px 170px 52px 170px 52px 170px 52px 170px;
+  min-width: 1332px;
+}

@@ -6,6 +6,7 @@ import { assertRetencionEligible } from '@/lib/retencion/eligibility'
 import { listMcpServers } from '@/lib/retencion/mcp/store'
 import { listModels, qaModel } from '@/lib/retencion/qa/llm'
 import { listNormas } from '@/lib/retencion/qa/store'
+import { countFuentes } from '@/lib/retencion/vigilancia/normas-store'
 import { isRunning } from '@/lib/retencion/run-control'
 import { dailyPdf, weeklyPdf } from '@/lib/retencion/vigilancia/delivery'
 import { remapProject, runVigilancia, stopVigilancia, todayMadrid, vigKey, yesterdayMadrid } from '@/lib/retencion/vigilancia/runner'
@@ -65,6 +66,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         running: isRunning(vigKey(proyectoId)),
         mcp_connected: servers.filter((s) => s.estado === 'conectado').map((s) => s.nombre),
         normas_activas: normas.filter((n) => n.estado === 'activa').length,
+        normas_fuentes: await countFuentes(proyectoId).catch(() => 0),
         ...extra,
       })
     }
