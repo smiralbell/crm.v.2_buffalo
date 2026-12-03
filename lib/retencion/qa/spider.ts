@@ -92,7 +92,8 @@ class Progress {
     this.last = now
     const stop = await saveSpiderProgress(this.proyectoId, computeProgress(this.phases, this.current, this.fraction), this.phases)
     if (stop) {
-      if (this.current) this.set(this.current, { status: 'error', detail: 'Parado' })
+      // Se paró el rastreo, no la fuente: la fase queda sin leer, no en error.
+      if (this.current) this.set(this.current, { status: 'pending', detail: '' })
       throw new SpiderStopped(this.phases)
     }
   }

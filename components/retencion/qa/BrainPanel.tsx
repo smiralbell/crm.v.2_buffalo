@@ -79,7 +79,13 @@ export default function BrainPanel({
 }) {
   const b = data?.brain
   const running = b?.status === 'running'
-  const phase = (id: BrainPhaseId) => b?.phases.find((p) => p.id === id)
+  // Una fase que el último rastreo no llegó a terminar porque se paró a mano no dice nada de la
+  // fuente: se pinta como si no se hubiera leído, y la fuente enseña su estado de ahora.
+  const phase = (id: BrainPhaseId) => {
+    const p = b?.phases.find((x) => x.id === id)
+    if (p && !running && b?.status === 'stopped' && p.status !== 'done' && p.status !== 'skipped') return { ...p, status: 'pending' as const, detail: '' }
+    return p
+  }
   const current = b?.phases.find((p) => p.status === 'running')
   const brain = b?.brain
 
@@ -157,8 +163,10 @@ export default function BrainPanel({
   const repoNow = b?.repo_source || data?.sources.repo_default
   const repoSub =
     phase('repo')?.status === 'pending' || !phase('repo')?.detail ? (repoNow ? repoNow.replace(/^https?:\/\/github\.com\//, '') : 'Elige uno') : phase('repo')!.detail
-  const mcpSub =
-    phase('mcp')?.detail && phase('mcp')?.status !== 'pending' ? phase('mcp')!.detail : `${data?.sources.mcp_connected.length ?? 0} conectados`
+  const mcpCount = data?.sources.mcp_connected.length ?? 0
+  const mcpNow = mcpCount ? `${mcpCount} ${mcpCount === 1 ? 'conectado' : 'conectados'}` : 'Ninguno conectado'
+  const mcpPhase = phase('mcp')
+  const mcpSub = mcpPhase?.detail && mcpPhase.status !== 'pending' ? (mcpPhase.status === 'done' ? mcpPhase.detail : `${mcpPhase.detail} · ${mcpNow}`) : mcpNow
 
   const progress = b?.progress ?? 0
 
