@@ -12,7 +12,7 @@ import {
   normalizeFacts,
   upgradeBrain,
 } from './brain-format'
-import { mapLimit, parseGithubRepo, scoreRepoPath, selectRepoFiles } from './repo-reader'
+import { githubTokens, mapLimit, parseGithubRepo, scoreRepoPath, selectRepoFiles } from './repo-reader'
 import { cleanPhones, codePrefix, flow1Of, nextCode, whatsappOf } from './store'
 import { SpiderStopped, argCandidates } from './spider'
 import { charsToTokens, estimateCost } from './llm'
@@ -31,6 +31,13 @@ describe('computeProgress', () => {
 })
 
 describe('repositorio', () => {
+  it('separa varios tokens sin partir ninguno por dentro', () => {
+    const classic = 'ghp_sss1aBsZs9'
+    const fine = 'github_pat_11ABsss_xyz'
+    expect(githubTokens(classic)).toEqual([classic])
+    expect(githubTokens(` ${classic}, ${fine} ;"ghp_otro"\n`)).toEqual([classic, fine, 'ghp_otro'])
+    expect(githubTokens('')).toEqual([])
+  })
   it('lee GitHub en sus formas habituales', () => {
     expect(parseGithubRepo('https://github.com/smiralbell/PREICO.git')).toEqual({ owner: 'smiralbell', repo: 'PREICO' })
     expect(parseGithubRepo('github.com/org/repo/tree/main')).toEqual({ owner: 'org', repo: 'repo' })

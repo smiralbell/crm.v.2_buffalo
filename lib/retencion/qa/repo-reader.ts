@@ -107,9 +107,9 @@ export function parseGithubRepo(source: string): { owner: string; repo: string }
  * repositorios de UN dueño (usuario u organización) que se eligieron al crearlo, así que para ver
  * los de varias cuentas hace falta uno por dueño (o un token clásico).
  */
-export function githubTokens(): string[] {
-  return (process.env.GITHUB_TOKEN || '')
-    .split(/[s,;]+/)
+export function githubTokens(raw: string = process.env.GITHUB_TOKEN || ''): string[] {
+  return raw
+    .split(/[\s,;]+/)
     .map((t) => t.trim().replace(/^"|"$/g, ''))
     .filter(Boolean)
 }
@@ -129,6 +129,9 @@ export function githubTokenKinds(): GithubTokenKind[] {
   return githubTokens().map((t) => (t.startsWith('github_pat_') ? 'fine-grained' : t.startsWith('ghp_') ? 'clasico' : 'otro'))
 }
 
+/** Ninguna llamada a GitHub espera más de esto: mejor un error claro que un 502. */
+const GH_TIMEOUT_MS = 15_000
+
 function ghHeaders(accept = 'application/vnd.github+json', token: string | undefined = githubToken()): Record<string, string> {
   return {
     Accept: accept,
@@ -139,7 +142,9 @@ function ghHeaders(accept = 'application/vnd.github+json', token: string | undef
 }
 
 async function ghGet<T>(url: string, notFound: string, token: string | undefined = githubToken()): Promise<T> {
-  const res = await fetch(url, { headers: ghHeaders(undefined, token) })
+  const res = await fetch(url, { headers: ghHeaders(undefined, token), signal: AbortSignal.timeout(GH_TIMEOUT_MS) }).catch((e) => {
+    throw new Error(e?.name === 'TimeoutError' ? 'GitHub no responde a tiempo. Vuelve a intentarlo en un momento.' : `No se pudo conectar con GitHub: ${e?.message || e}`)
+  })
   if (res.status === 404) throw new Error(notFound)
   if (res.status === 401) throw new Error('GitHub rechaza el token (GITHUB_TOKEN). Revísalo o genera uno nuevo.')
   if (!res.ok) throw new Error(`GitHub ${res.status}: ${(await res.text()).slice(0, 200)}`)
@@ -156,7 +161,7 @@ async function tokenFor(owner: string, repo: string): Promise<string | undefined
   const known = tokenByRepo.get(key)
   if (known && tokens.includes(known)) return known
   for (const t of tokens) {
-    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers: ghHeaders(undefined, t) }).catch(() => null)
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers: ghHeaders(undefined, t), signal: AbortSignal.timeout(GH_TIMEOUT_MS) }).catch(() => null)
     if (res?.ok) {
       tokenByRepo.set(key, t)
       return t
@@ -235,7 +240,9 @@ function githubReader(owner: string, repo: string, branch: string | null): RepoR
       const sha = await ref()
       const res = await fetch(`${api}/contents/${p.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, {
         headers: ghHeaders('application/vnd.github.raw', await tk()),
-      })
+        signal: AbortSignal.timeout(GH_TIMEOUT_MS),
+      }).catch(() => null)
+      if (!res) return null
       if (!res.ok) return null
       return clip(await res.text(), MAX_FILE_CHARS)
     },
