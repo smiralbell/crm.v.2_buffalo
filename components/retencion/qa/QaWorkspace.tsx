@@ -130,7 +130,6 @@ export default function QaWorkspace({
 
       {data && (
         <GuidedTour
-          proyectoId={proyectoId}
           projectName={proyectoName}
           step={tourStep}
           brain={data.brain}

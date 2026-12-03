@@ -444,6 +444,7 @@ function RepoPicker({
   const [filter, setFilter] = useState('')
   const [loadErr, setLoadErr] = useState('')
   const [manual, setManual] = useState(false)
+  const [tokens, setTokens] = useState<string[]>([])
   const github = Boolean(sources?.github)
   const selected = repo.replace(/^https?:\/\/(www\.)?github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '')
 
@@ -454,6 +455,7 @@ function RepoPicker({
         const d = await readJson<any>(r)
         if (!r.ok) throw new Error(d.error || 'Error con GitHub')
         setRepos(d.repos as GithubRepo[])
+        setTokens(Array.isArray(d.tokens) ? (d.tokens as string[]) : [])
       })
       .catch((e) => setLoadErr(e instanceof Error ? e.message : 'Error con GitHub'))
   }, [github, isAdmin])
@@ -521,6 +523,14 @@ function RepoPicker({
               {!shown.length && <div className={s.li}>Ninguno coincide.</div>}
             </div>
           )}
+          {repos && (
+            <p className="rounded-2xl bg-gray-100 px-3 py-2 text-[12px] leading-relaxed text-gray-600">
+              Solo salen los repositorios a los que da acceso el token de GitHub del CRM ({repos.length}).
+              {tokens.includes('fine-grained') &&
+                ' Es un token «fine-grained»: solo ve los repositorios que se marcaron al crearlo y de un único dueño, y nunca los de otra cuenta en los que eres colaborador.'}{' '}
+              Para ver más, en GitHub edita el token (Repository access → All repositories) o crea uno por cada dueño (tu usuario, cada organización) con permiso de solo lectura de «Contents» y «Metadata», y ponlos todos en GITHUB_TOKEN separados por comas. Para un repositorio de otra persona, que ella cree el token o usa un token clásico.
+            </p>
+          )}
           {branches.length > 0 && (
             <div className={ws.field}>
               <label>Rama</label>
@@ -569,9 +579,9 @@ function RepoPicker({
             <Save className="h-4 w-4" />
             {saving ? 'Guardando…' : 'Guardar'}
           </button>
-          {github && sources?.local_repos && (
+          {github && (
             <button type="button" className={ws.hudBtn} onClick={() => setManual((v) => !v)}>
-              {manual ? 'Elegir de GitHub' : 'Carpeta local'}
+              {manual ? 'Elegir de la lista' : sources?.local_repos ? 'Escribirlo o carpeta local' : 'Escribirlo a mano'}
             </button>
           )}
         </div>

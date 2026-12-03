@@ -102,16 +102,34 @@ export function parseGithubRepo(source: string): { owner: string; repo: string }
   return m ? { owner: m[1], repo: m[2] } : null
 }
 
+/**
+ * GITHUB_TOKEN admite varios tokens separados por comas: un token «fine-grained» solo ve los
+ * repositorios de UN dueño (usuario u organización) que se eligieron al crearlo, así que para ver
+ * los de varias cuentas hace falta uno por dueño (o un token clásico).
+ */
+export function githubTokens(): string[] {
+  return (process.env.GITHUB_TOKEN || '')
+    .split(/[s,;]+/)
+    .map((t) => t.trim().replace(/^"|"$/g, ''))
+    .filter(Boolean)
+}
+
 function githubToken(): string | undefined {
-  return process.env.GITHUB_TOKEN?.trim() || undefined
+  return githubTokens()[0]
 }
 
 export function githubConfigured(): boolean {
   return Boolean(githubToken())
 }
 
-function ghHeaders(accept = 'application/vnd.github+json'): Record<string, string> {
-  const token = githubToken()
+export type GithubTokenKind = 'fine-grained' | 'clasico' | 'otro'
+
+/** Tipo de cada token (por su prefijo), sin enseñar nunca el token. */
+export function githubTokenKinds(): GithubTokenKind[] {
+  return githubTokens().map((t) => (t.startsWith('github_pat_') ? 'fine-grained' : t.startsWith('ghp_') ? 'clasico' : 'otro'))
+}
+
+function ghHeaders(accept = 'application/vnd.github+json', token: string | undefined = githubToken()): Record<string, string> {
   return {
     Accept: accept,
     'X-GitHub-Api-Version': '2022-11-28',
@@ -120,28 +138,63 @@ function ghHeaders(accept = 'application/vnd.github+json'): Record<string, strin
   }
 }
 
-async function ghGet<T>(url: string, notFound: string): Promise<T> {
-  const res = await fetch(url, { headers: ghHeaders() })
+async function ghGet<T>(url: string, notFound: string, token: string | undefined = githubToken()): Promise<T> {
+  const res = await fetch(url, { headers: ghHeaders(undefined, token) })
   if (res.status === 404) throw new Error(notFound)
   if (res.status === 401) throw new Error('GitHub rechaza el token (GITHUB_TOKEN). Revísalo o genera uno nuevo.')
   if (!res.ok) throw new Error(`GitHub ${res.status}: ${(await res.text()).slice(0, 200)}`)
   return (await res.json()) as T
 }
 
-/** Repositorios a los que tiene acceso el token, del más reciente al más antiguo. */
-export async function listGithubRepos(): Promise<GithubRepo[]> {
-  if (!githubToken()) throw new Error('Falta GITHUB_TOKEN en las variables del CRM.')
-  const out: GithubRepo[] = []
-  for (let page = 1; page <= 5; page++) {
-    const list = await ghGet<
-      { full_name: string; private: boolean; default_branch: string; pushed_at: string | null; description: string | null; archived?: boolean }[]
-    >(`https://api.github.com/user/repos?per_page=100&page=${page}&sort=pushed&affiliation=owner,collaborator,organization_member`, 'GitHub no encuentra el usuario del token')
-    for (const r of list) {
-      if (!r.archived) out.push({ full_name: r.full_name, private: r.private, default_branch: r.default_branch, pushed_at: r.pushed_at, description: r.description })
+/** Qué token abre cada repositorio (se aprende al listar o al probar). */
+const tokenByRepo = new Map<string, string>()
+
+async function tokenFor(owner: string, repo: string): Promise<string | undefined> {
+  const tokens = githubTokens()
+  if (tokens.length <= 1) return tokens[0]
+  const key = `${owner}/${repo}`.toLowerCase()
+  const known = tokenByRepo.get(key)
+  if (known && tokens.includes(known)) return known
+  for (const t of tokens) {
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers: ghHeaders(undefined, t) }).catch(() => null)
+    if (res?.ok) {
+      tokenByRepo.set(key, t)
+      return t
     }
-    if (list.length < 100) break
   }
-  return out
+  return tokens[0]
+}
+
+/** Repositorios a los que tienen acceso los tokens, del más reciente al más antiguo. */
+export async function listGithubRepos(): Promise<GithubRepo[]> {
+  const tokens = githubTokens()
+  if (!tokens.length) throw new Error('Falta GITHUB_TOKEN en las variables del CRM.')
+  const out = new Map<string, GithubRepo>()
+  const errors: string[] = []
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]
+    try {
+      for (let page = 1; page <= 10; page++) {
+        const list = await ghGet<
+          { full_name: string; private: boolean; default_branch: string; pushed_at: string | null; description: string | null; archived?: boolean }[]
+        >(
+          `https://api.github.com/user/repos?per_page=100&page=${page}&sort=pushed&affiliation=owner,collaborator,organization_member`,
+          'GitHub no encuentra el usuario del token',
+          token
+        )
+        for (const r of list) {
+          if (r.archived || out.has(r.full_name)) continue
+          out.set(r.full_name, { full_name: r.full_name, private: r.private, default_branch: r.default_branch, pushed_at: r.pushed_at, description: r.description })
+          tokenByRepo.set(r.full_name.toLowerCase(), token)
+        }
+        if (list.length < 100) break
+      }
+    } catch (e) {
+      errors.push(`token ${i + 1}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  if (!out.size && errors.length) throw new Error(errors.join(' · '))
+  return Array.from(out.values()).sort((a, b) => String(b.pushed_at || '').localeCompare(String(a.pushed_at || '')))
 }
 
 export async function listGithubBranches(fullName: string): Promise<string[]> {
@@ -149,7 +202,8 @@ export async function listGithubBranches(fullName: string): Promise<string[]> {
   if (!gh) throw new Error('Repositorio no válido')
   const list = await ghGet<{ name: string }[]>(
     `https://api.github.com/repos/${gh.owner}/${gh.repo}/branches?per_page=100`,
-    `GitHub no encuentra ${fullName}`
+    `GitHub no encuentra ${fullName}`,
+    await tokenFor(gh.owner, gh.repo)
   )
   return list.map((b) => b.name)
 }
@@ -160,10 +214,12 @@ function githubReader(owner: string, repo: string, branch: string | null): RepoR
     ? `GitHub no encuentra ${owner}/${repo} o el token no tiene acceso.`
     : `GitHub no encuentra ${owner}/${repo}. Si es privado, añade GITHUB_TOKEN en las variables del CRM.`
   let resolvedSha: string | null = null
+  let tok: Promise<string | undefined> | null = null
+  const tk = () => (tok ??= tokenFor(owner, repo))
   const ref = async (): Promise<string> => {
     if (resolvedSha) return resolvedSha
-    const b = branch || (await ghGet<{ default_branch: string }>(api, notFound)).default_branch
-    resolvedSha = (await ghGet<{ sha: string }>(`${api}/commits/${encodeURIComponent(b)}`, notFound)).sha
+    const b = branch || (await ghGet<{ default_branch: string }>(api, notFound, await tk())).default_branch
+    resolvedSha = (await ghGet<{ sha: string }>(`${api}/commits/${encodeURIComponent(b)}`, notFound, await tk())).sha
     return resolvedSha
   }
   return {
@@ -172,13 +228,13 @@ function githubReader(owner: string, repo: string, branch: string | null): RepoR
     head: async () => ref(),
     listFiles: async () => {
       const sha = await ref()
-      const tree = await ghGet<{ tree: { path: string; type: string; size?: number }[] }>(`${api}/git/trees/${sha}?recursive=1`, notFound)
+      const tree = await ghGet<{ tree: { path: string; type: string; size?: number }[] }>(`${api}/git/trees/${sha}?recursive=1`, notFound, await tk())
       return tree.tree.filter((t) => t.type === 'blob' && (t.size ?? 0) < MAX_FILE_BYTES).map((t) => ({ path: t.path, size: t.size ?? 0 }))
     },
     readFile: async (p) => {
       const sha = await ref()
       const res = await fetch(`${api}/contents/${p.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, {
-        headers: ghHeaders('application/vnd.github.raw'),
+        headers: ghHeaders('application/vnd.github.raw', await tk()),
       })
       if (!res.ok) return null
       return clip(await res.text(), MAX_FILE_CHARS)
@@ -188,7 +244,7 @@ function githubReader(owner: string, repo: string, branch: string | null): RepoR
       const cmp = await ghGet<{
         commits: { sha: string; commit: { message: string } }[]
         files?: { filename: string; patch?: string }[]
-      }>(`${api}/compare/${baseSha}...${head}`, notFound)
+      }>(`${api}/compare/${baseSha}...${head}`, notFound, await tk())
       return {
         commits: cmp.commits.map((c) => ({ sha: c.sha, message: c.commit.message.split('\n')[0] })),
         files: (cmp.files || []).map((f) => ({ path: f.filename, patch: clip(f.patch || '(binario o demasiado grande)', MAX_PATCH_CHARS) })),
