@@ -143,7 +143,7 @@ const failed = (e: unknown): Sample => ({ ok: false, text: e instanceof Error ? 
  * con una llamada real. Si la primera propuesta no lee bien la respuesta, se corrige una vez
  * enseñándole a la IA lo que devolvió.
  */
-export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) => void): Promise<VigMapping> {
+export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) => void, previous?: VigMapping | null): Promise<VigMapping> {
   const conns = await projectConnections(proyectoId)
   if (!conns.length) return { sources: [], problema: 'El proyecto no tiene ningún MCP conectado.', checked_at: new Date().toISOString() }
 
@@ -171,6 +171,15 @@ export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) =>
   }
 
   let first = await ask('')
+  if (!first.sources.length) {
+    // La IA no propuso nada: se le pide mirar otra vez, con las herramientas que podrían servir
+    const candidatas = catalog.flatMap((c) => c.tools.map((t) => t.name)).filter((n) => /log|list|evento|buscar|histor|conversa|llamad/i.test(n))
+    const again = await ask(
+      `\n\nNo has propuesto ninguna fuente. Vuelve a mirar con calma: ¿alguna herramienta devuelve, para un día o un rango, los contactos o conversaciones con actividad, aunque sea como nombres de archivo con el teléfono o como eventos con teléfono? Candidatas: ${candidatas.join(', ') || '(ninguna)'}. Si hay alguna, propón la fuente (por_dia, id_pattern, detalle). Solo si de verdad no hay ninguna, deja sources vacío.`
+    )
+    if (again.sources.length) first = again
+    else if (!first.problema) first = { ...first, problema: again.problema }
+  }
   const checked: SourceMap[] = []
   const problems: string[] = first.problema ? [first.problema] : []
   for (const src of first.sources) {
@@ -228,6 +237,8 @@ export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) =>
     if (why) problems.push(why)
   }
   if (!checked.length && !problems.length) problems.push('El MCP no tiene herramientas para listar conversaciones o llamadas.')
+  // Una detección que no encuentra nada nunca pisa un mapa que ya funcionaba: se conserva y se vuelve a intentar en la siguiente
+  if (!checked.length && previous?.sources.length) return { ...previous, problema: null }
   // Si hay un listado exacto por actividad, sobran las aproximaciones (y sus avisos)
   const exact = checked.filter((s) => !s.aproximado)
   const sources = exact.length ? exact : checked

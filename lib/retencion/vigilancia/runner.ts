@@ -67,7 +67,7 @@ function newUsage(model: string = qaModel()): { usage: BrainUsage; meter: (u: Ch
 /** Vuelve a detectar cómo leer el MCP del proyecto y lo guarda. */
 export async function remapProject(proyectoId: string): Promise<VigMapping> {
   const { meter } = newUsage()
-  const mapping = await detectMapping(proyectoId, meter)
+  const mapping = await detectMapping(proyectoId, meter, (await getVigConfig(proyectoId)).mapping)
   await saveVigConfig(proyectoId, { mapping })
   return mapping
 }
@@ -262,7 +262,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     // También si el mapa es de una versión anterior de la detección (p. ej. aproximado sin mirar los logs)
     if (conns.length && (!mapping || !mapping.sources.length || (mapping.version ?? 1) < MAP_VERSION)) {
       await vigHeartbeat(runId, { done: 0, total: 0, cost_usd: 0, fase: 'mapa', detalle: 'Aprendiendo a listar las conversaciones del MCP' })
-      mapping = await raceStop(key, detectMapping(proyectoId, meter))
+      mapping = await raceStop(key, detectMapping(proyectoId, meter, mapping))
       await saveVigConfig(proyectoId, { mapping })
     }
     await vigHeartbeat(runId, { done: 0, total: 0, cost_usd: usage.cost_usd, fase: 'recuento', encontradas: 0, detalle: 'Contando las conversaciones del periodo' })
