@@ -142,7 +142,7 @@ export default function GuidedTour({
               <span className={s.stepNum}><ListChecks className="h-4 w-4" /></span>
               <div>
                 <p className="text-sm font-semibold text-gray-900">Las normas</p>
-                <p className="text-sm text-gray-500">Lo que el agente tiene que cumplir. Las propone el cerebro y las apruebas tú.</p>
+                <p className="text-sm text-gray-500">Lo que el agente tiene que cumplir. Es el segundo flujo de Cerebro: entran a mano o desde las tareas del proyecto, pasan por un filtro que quita lo repetido y separa normas de referencias, y las apruebas tú. El cerebro también propone las suyas.</p>
               </div>
             </div>
             <div className={s.stepRow}>

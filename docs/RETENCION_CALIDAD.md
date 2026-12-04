@@ -40,6 +40,18 @@ El rastreo corre en segundo plano y guarda el progreso. Si no avanza en 10 minut
 
 Las normas propuestas por el cerebro van a la bandeja del flujo de cambios.
 
+## Flujo de normas (Sistema → Cerebro, segunda fila)
+
+Mapa: **A mano** y **Desde tareas** → **Filtro** → **Normas** y **Referencias**.
+
+- **A mano:** texto libre (normas del cliente, registros de cambios, notas). Se guarda tal cual.
+- **Desde tareas:** se eligen tareas del proyecto (`project_dev_tasks`) y se guarda una copia de su texto; volver a añadirla la actualiza.
+- **Filtro:** primero sin IA (quita lo vacío y lo repetido aunque cambien tildes o mayúsculas, recorta lo enorme y aplica un tope total) y después con IA: extrae los puntos, une los que dicen lo mismo, los compara con las normas activas y separa normas (se comprueban leyendo una conversación), referencias (contexto del sistema que no se ve en una conversación) y lo que sobra. Al pulsar el nodo se ve exactamente lo que leerá la IA. El coste sale en directo y se puede parar.
+- **Normas:** cada punto aprobado entra como norma activa (o sustituye a otra). Nada cuenta sin aprobación.
+- **Referencias:** se pasan al auditor al revisar cada conversación, separadas de las normas.
+
+Tablas: `retencion_norma_fuentes`, `retencion_norma_unif`, `retencion_norma_refs`. API: `/api/retencion/proyectos/[id]/normas-fuentes`.
+
 ## Pruebas de cambios
 
 Tres entradas, combinables, cada una con su disparador:

@@ -616,3 +616,26 @@
   grid-template-columns: 170px 52px 170px 52px 170px 52px 170px 52px 170px 52px 170px 52px 170px;
   min-width: 1332px;
 }
+
+/* Varios flujos en el mismo lienzo (Cerebro y Normas), uno debajo del otro. */
+.flows {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.flowLabel {
+  align-self: flex-start;
+  margin-top: 18px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+  font-weight: 500;
+  color: #6b7280;
+}
+
+.flowLabel:first-child {
+  margin-top: 0;
+}

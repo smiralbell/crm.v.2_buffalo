@@ -6,7 +6,6 @@ import { readJson } from './http'
 import { FlowNode, LineWire, ProgressRing, timeAgo } from './FlowBits'
 import { usd } from './BrainPanel'
 import ModelPicker, { shortModel } from './ModelPicker'
-import NormasFuentesPanel from './NormasFuentesPanel'
 import { ESTADO_LABEL, type ConvReview, type Estado, type ExperienciaMetrics, type VigConfig, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
 import { experienciaLine, FRICCION_LABEL, MOTIVO_LABEL } from '@/lib/retencion/vigilancia/experiencia'
 
@@ -19,7 +18,7 @@ type Data = {
   normas_activas: number
   normas_fuentes?: number
 }
-type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'whatsapp' | 'pruebas' | 'normas' | null
+type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'whatsapp' | 'pruebas' | null
 type Filtro = 'todas' | 'incumple' | 'dudosa' | 'error' | 'bien'
 
 const DOT: Record<Estado, string> = { verde: 'bg-emerald-500', naranja: 'bg-amber-500', rojo: 'bg-red-500', gris: 'bg-gray-300' }
@@ -361,8 +360,7 @@ export default function VigilanciaPanel({
             title="Normas"
             sub={`${data?.normas_activas ?? 0} activas · ${data?.normas_fuentes ?? 0} fuentes`}
             state={data?.normas_activas ? 'done' : 'idle'}
-            selected={sheet === 'normas'}
-            onClick={() => setSheet(sheet === 'normas' ? null : 'normas')}
+            onClick={() => (onGoNormas || onGoCerebro)()}
           />
           <LineWire lit={Boolean(data?.normas_activas)} />
           <FlowNode
@@ -438,7 +436,7 @@ export default function VigilanciaPanel({
       </div>
 
       {sheet && (
-        <aside className={`${ws.sheet} ${sheet === 'estado' || sheet === 'semana' || sheet === 'pruebas' || sheet === 'normas' ? ws.sheetWide : ''}`} data-sheet>
+        <aside className={`${ws.sheet} ${sheet === 'estado' || sheet === 'semana' || sheet === 'pruebas' ? ws.sheetWide : ''}`} data-sheet>
           <div className={ws.sheetHead}>
             <div>
               <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">Vigilancia del cliente</p>
@@ -452,7 +450,6 @@ export default function VigilanciaPanel({
                     semana: 'Semana y posibles mejoras',
                     whatsapp: 'WhatsApp a los socios',
                     pruebas: 'Pruebas y comparar modelos',
-                    normas: 'Normas: de dónde salen',
                   }[sheet]
                 }
               </h3>
@@ -825,7 +822,6 @@ export default function VigilanciaPanel({
               </>
             )}
 
-            {sheet === 'normas' && <NormasFuentesPanel proyectoId={proyectoId} isAdmin={isAdmin} onGoNormas={onGoNormas || onGoCerebro} />}
 
             {sheet === 'pruebas' && (
               <>

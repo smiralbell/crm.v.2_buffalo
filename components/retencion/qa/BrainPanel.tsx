@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
+  BookOpen,
   Brain as BrainIcon,
+  ClipboardList,
+  Filter,
+  PenLine,
   Building2,
   Check,
   ChevronDown,
@@ -23,6 +27,7 @@ import s from './qa.module.css'
 import { readJson } from './http'
 import { FanWire, FlowNode, LineWire, ProgressRing, timeAgo, type NodeState } from './FlowBits'
 import NormasSheet from './NormasSheet'
+import NormasFuentesPanel, { useNormasFuentes, type NormasModo } from './NormasFuentesPanel'
 import type { Brain, BrainEstimate, BrainPhase, BrainPhaseId, BrainPublic, GithubRepo } from '@/lib/retencion/qa/types'
 
 export type BrainSources = {
@@ -34,7 +39,23 @@ export type BrainSources = {
 }
 
 export type BrainData = { brain: BrainPublic; sources: BrainSources }
-export type BrainSheet = 'crm' | 'repo' | 'mcp' | 'arana' | 'cerebro' | 'normas' | null
+export type BrainSheet = 'crm' | 'repo' | 'mcp' | 'arana' | 'cerebro' | 'normas' | NormasModo | null
+
+const NORMAS_MODOS: NormasModo[] = ['manual', 'tareas', 'filtro', 'referencias']
+const isNormasModo = (v: BrainSheet): v is NormasModo => (NORMAS_MODOS as unknown[]).includes(v)
+
+const SHEET_TITLE: Record<NonNullable<BrainSheet>, [string, string]> = {
+  crm: ['Fuente', 'CRM'],
+  repo: ['Fuente', 'Repositorio'],
+  mcp: ['Fuente', 'MCP'],
+  arana: ['Rastreador', 'Araña'],
+  cerebro: ['Cerebro', 'Cerebro'],
+  normas: ['Lo que tiene que cumplir', 'Normas'],
+  manual: ['Entrada de normas', 'A mano'],
+  tareas: ['Entrada de normas', 'Desde tareas'],
+  filtro: ['Normas', 'Filtro y unificación'],
+  referencias: ['Contexto para el auditor', 'Referencias'],
+}
 
 const PHASE_LABEL: Record<BrainPhaseId, string> = { crm: 'CRM', repo: 'Repositorio', mcp: 'MCP', ia: 'Cerebro' }
 
@@ -98,6 +119,10 @@ export default function BrainPanel({
   const [estimate, setEstimate] = useState<BrainEstimate | null>(null)
   const [estimating, setEstimating] = useState(false)
   const [pendientes, setPendientes] = useState<number | null>(null)
+  const nf = useNormasFuentes(proyectoId)
+  const nr = nf.resumen
+  const unif = nf.data?.unif
+  const unifPct = unif?.progress ? Math.round((unif.progress.done / Math.max(1, unif.progress.total)) * 100) : 0
 
   // Propuestas de normas por revisar (para el nodo «Normas»)
   useEffect(() => {
@@ -105,7 +130,7 @@ export default function BrainPanel({
       .then(async (r) => (r.ok ? ((await readJson<any>(r)) as { flow: { inbox: { estado: string }[] } }).flow : null))
       .then((f) => setPendientes(f ? f.inbox.filter((i) => i.estado === 'pendiente').length : null))
       .catch(() => setPendientes(null))
-  }, [proyectoId, running])
+  }, [proyectoId, running, nr.normas])
 
   useEffect(() => {
     setRepo(b?.repo_source || data?.sources.repo_default || '')
@@ -234,6 +259,8 @@ export default function BrainPanel({
       </div>
 
       <div className={s.scroll}>
+        <div className={s.flows}>
+        <span className={s.flowLabel}>Cerebro: cómo es el sistema</span>
         <div className={s.map}>
           <div className={s.col} data-tour="fuentes">
             <FlowNode icon={Building2} title="CRM" sub={phase('crm')?.detail || 'Automático'} state={stateOf(phase('crm'))} selected={sheet === 'crm'} onClick={() => onSheet(sheet === 'crm' ? null : 'crm')} />
@@ -262,17 +289,71 @@ export default function BrainPanel({
             onClick={() => onSheet(sheet === 'cerebro' ? null : 'cerebro')}
             tour="cerebro"
           />
-          <LineWire lit={Boolean(brain) && !running} />
+        </div>
+
+        <span className={s.flowLabel}>Normas: lo que tiene que cumplir</span>
+        <div className={s.map}>
+          <div className={s.col}>
+            <FlowNode
+              icon={PenLine}
+              title="A mano"
+              sub={nr.manual ? `${nr.manual} ${nr.manual === 1 ? 'texto' : 'textos'}` : 'Añadir normas'}
+              state={nr.manual ? 'done' : 'idle'}
+              selected={sheet === 'manual'}
+              onClick={() => onSheet(sheet === 'manual' ? null : 'manual')}
+            />
+            <FlowNode
+              icon={ClipboardList}
+              title="Desde tareas"
+              sub={nr.tareas ? `${nr.tareas} ${nr.tareas === 1 ? 'tarea' : 'tareas'}` : 'Elegir tareas'}
+              state={nr.tareas ? 'done' : 'idle'}
+              selected={sheet === 'tareas'}
+              onClick={() => onSheet(sheet === 'tareas' ? null : 'tareas')}
+            />
+          </div>
+          <FanWire count={2} lit={[nr.manual > 0, nr.tareas > 0]} />
           <FlowNode
-            icon={ListChecks}
-            title="Normas"
-            sub={pendientes ? `${pendientes} por revisar` : brain ? 'Al día' : 'Pendiente'}
-            badge={pendientes || null}
-            state={running ? 'idle' : brain ? 'done' : 'dim'}
-            selected={sheet === 'normas'}
-            onClick={() => onSheet(sheet === 'normas' ? null : 'normas')}
-            tour="normas"
-          />
+            icon={Filter}
+            title="Filtro"
+            sub={
+              nf.running
+                ? unif?.progress?.fase || 'Unificando'
+                : nr.porDecidir
+                  ? `${nr.porDecidir} por decidir`
+                  : nr.usadas
+                    ? `${nr.usadas} pasan${nr.fuera ? ` · ${nr.fuera} fuera` : ''}`
+                    : 'Sin nada que filtrar'
+            }
+            badge={nf.running ? null : nr.porDecidir || null}
+            state={nf.running ? 'running' : unif?.status === 'error' ? 'error' : unif?.status === 'ok' && !nr.porDecidir ? 'done' : nr.usadas ? 'idle' : 'dim'}
+            selected={sheet === 'filtro'}
+            big
+            onClick={() => onSheet(sheet === 'filtro' ? null : 'filtro')}
+          >
+            {nf.running ? <ProgressRing value={unifPct} /> : undefined}
+          </FlowNode>
+          <FanWire count={2} reverse lit={[nr.normas > 0, nr.referencias > 0]} />
+          <div className={s.col}>
+            <FlowNode
+              icon={ListChecks}
+              title="Normas"
+              sub={pendientes ? `${nr.normas} activas · ${pendientes} por revisar` : `${nr.normas} activas`}
+              badge={pendientes || null}
+              state={nr.normas ? 'done' : 'idle'}
+              selected={sheet === 'normas'}
+              onClick={() => onSheet(sheet === 'normas' ? null : 'normas')}
+              tour="normas"
+            />
+            <FlowNode
+              icon={BookOpen}
+              title="Referencias"
+              sub={nr.referencias ? `${nr.referencias} para el auditor` : 'Ninguna todavía'}
+              state={nr.referencias ? 'done' : 'idle'}
+              selected={sheet === 'referencias'}
+              onClick={() => onSheet(sheet === 'referencias' ? null : 'referencias')}
+            />
+          </div>
+        </div>
         </div>
       </div>
 
@@ -286,15 +367,13 @@ export default function BrainPanel({
       )}
 
       {sheet && (
-        <aside className={`${ws.sheet} ${sheet === 'cerebro' || sheet === 'normas' ? ws.sheetWide : ''}`} data-sheet>
+        <aside className={`${ws.sheet} ${sheet === 'cerebro' || sheet === 'normas' || sheet === 'filtro' ? ws.sheetWide : ''}`} data-sheet>
           <div className={ws.sheetHead}>
             <div>
               <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">
-                {sheet === 'cerebro' ? `Versión ${b?.version ?? 0}` : sheet === 'arana' ? 'Rastreador' : sheet === 'normas' ? 'Lo que tiene que cumplir' : 'Fuente'}
+                {sheet === 'cerebro' ? `Versión ${b?.version ?? 0}` : SHEET_TITLE[sheet][0]}
               </p>
-              <h3 className="mt-0.5 text-lg font-semibold text-gray-900">
-                {{ crm: 'CRM', repo: 'Repositorio', mcp: 'MCP', arana: 'Araña', cerebro: 'Cerebro', normas: 'Normas' }[sheet]}
-              </h3>
+              <h3 className="mt-0.5 text-lg font-semibold text-gray-900">{SHEET_TITLE[sheet][1]}</h3>
             </div>
             <button type="button" className={ws.hudBtn} onClick={() => onSheet(null)} aria-label="Cerrar">
               <X className="h-4 w-4" />
@@ -408,7 +487,16 @@ export default function BrainPanel({
               </>
             )}
 
-            {sheet === 'normas' && <NormasSheet proyectoId={proyectoId} isAdmin={isAdmin} onCount={setPendientes} />}
+            {sheet === 'normas' && (
+              <>
+                <p className="text-sm text-gray-600">
+                  Las normas activas son las que la vigilancia comprueba en cada conversación. Llegan del filtro (lo que añades a mano o desde tareas) y también las propone el cerebro al leer el sistema: nada cuenta hasta que lo apruebas.
+                </p>
+                <NormasSheet proyectoId={proyectoId} isAdmin={isAdmin} onCount={setPendientes} />
+              </>
+            )}
+
+            {isNormasModo(sheet) && <NormasFuentesPanel nf={nf} modo={sheet} isAdmin={isAdmin} onGoNormas={() => onSheet('normas')} onModo={onSheet} />}
 
             {sheet === 'cerebro' &&
               (brain ? (

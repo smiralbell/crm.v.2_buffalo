@@ -98,7 +98,8 @@ export default function QaWorkspace({
             onGoMcp={onGoMcp}
             onGoNormas={() => {
               onView('cerebro')
-              setBrainSheet('normas')
+              // Se ve el flujo de normas entero (las dos entradas, el filtro y las salidas)
+              setBrainSheet(null)
             }}
             onTutorial={() => {
               setTourForced(true)
