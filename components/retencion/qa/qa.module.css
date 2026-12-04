@@ -639,3 +639,9 @@
 .flowLabel:first-child {
   margin-top: 0;
 }
+
+/* Vigilancia: cinco pasos en fila y, al final, la bifurcación (WhatsApp cada día · Semana los lunes). */
+.mapVig {
+  grid-template-columns: 170px 52px 170px 52px 170px 52px 170px 52px 170px 72px 190px;
+  min-width: 1150px;
+}

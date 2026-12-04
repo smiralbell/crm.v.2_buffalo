@@ -4,7 +4,7 @@ import { listMcpServers } from '@/lib/retencion/mcp/store'
 import { extractJson } from '@/lib/retencion/qa/brain-format'
 import { qaChat, type ChatUsage } from '@/lib/retencion/qa/llm'
 import type { Brain } from '@/lib/retencion/qa/types'
-import { daysToList, fillArgs, hasNextPage, idRegex, inPeriod, itemsFromPage, keepNewest, unverifiableReason } from './census-parse'
+import { daysToList, fillArgs, findItems, getPath, hasNextPage, idRegex, inPeriod, itemsFromPage, keepNewest, parseDate, parseLoose, unverifiableReason } from './census-parse'
 import { MAP_VERSION, type CensusItem, type SourceMap, type VigMapping } from './types'
 
 /**
@@ -37,6 +37,7 @@ Para cada tipo (conversaciones y llamadas) que el MCP permita listar, indica:
 - page_mode: "page", "offset" o "none". page_size: cuántos devuelve por página (el límite que pones o el que tiene por defecto).
 - detail_tool y detail_id_arg: la herramienta que devuelve UNA conversación/llamada entera y el nombre del argumento del id (o null si la lista ya trae todo).
 - detail_args: argumentos fijos para el detalle (p. ej. {"por_pagina": 500} para que venga entera) y detail_page_arg: el argumento de página del detalle si la conversación viene en varias páginas (o null).
+- detail_follow: si el detalle trae una lista que solo resume algo (p. ej. llamadas con resumen pero sin transcripción) y otra herramienta da cada una entera, indícala: {"tool":"ver_llamada","arg":"llamada","items_path":"datos.llamadas","id_field":"id"}. Si no hace falta, null.
 
 BUSCA BIEN UN LISTADO POR ACTIVIDAD antes de rendirte. No hace falta que se llame «listar_conversaciones»: vale cualquier herramienta que, para un día o un rango, devuelva QUIÉN tuvo actividad. Por ejemplo:
 - registros (logs) por contacto y día: archivos como «<teléfono>_DD-MM-AAAA.log». Eso es un listado exacto por actividad: el id es el teléfono, que se saca del nombre con id_pattern (p. ej. "^([0-9]{8,15})_", sin barras invertidas; lo que no encaja, como el log general o el de correos, se descarta solo) y se lee con la herramienta de detalle que acepta el teléfono.
@@ -47,7 +48,7 @@ Usa también lo que se sabe del sistema (el cerebro, abajo) para entender qué g
 
 Solo si de verdad no hay forma de listar por fecha de ACTIVIDAD, no te quedes sin nada: propón la mejor aproximación que exista. Por ejemplo, listar los contactos o leads por fecha de alta (o los más recientes) con su teléfono como id_field, y leer cada uno con la herramienta de detalle que acepte ese teléfono (detail_tool y detail_id_arg). En ese caso pon "aproximado": true y en "nota" qué se queda fuera (p. ej. conversaciones de leads antiguos con actividad ese día). Además, en "problema" di qué habría que añadir al MCP para hacerlo exacto.
 Responde SOLO con JSON:
-{"sources":[{"fuente":"conversaciones","servidor":"","list_tool":"","list_args":{},"items_path":null,"id_field":"id","id_pattern":null,"date_field":null,"date_filter":false,"por_dia":false,"page_mode":"none","page_size":50,"detail_tool":null,"detail_id_arg":null,"detail_args":{},"detail_page_arg":null,"aproximado":false,"nota":null}],"problema":null}`
+{"sources":[{"fuente":"conversaciones","servidor":"","list_tool":"","list_args":{},"items_path":null,"id_field":"id","id_pattern":null,"date_field":null,"date_filter":false,"por_dia":false,"page_mode":"none","page_size":50,"detail_tool":null,"detail_id_arg":null,"detail_args":{},"detail_page_arg":null,"detail_follow":null,"aproximado":false,"nota":null}],"problema":null}`
 
 const plainObj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 
@@ -96,7 +97,16 @@ function normalizeSource(v: unknown, servers: string[]): SourceMap | null {
     id_pattern: o.id_pattern && idRegex(String(o.id_pattern)) ? String(o.id_pattern).slice(0, 200) : null,
     detail_args: plainObj(o.detail_args),
     detail_page_arg: o.detail_page_arg ? String(o.detail_page_arg) : null,
+    detail_follow: followOf(o.detail_follow),
   }
+}
+
+function followOf(v: unknown): SourceMap['detail_follow'] {
+  const o = plainObj(v)
+  const tool = String(o.tool || '').trim()
+  const arg = String(o.arg || '').trim()
+  if (!tool || !arg) return null
+  return { tool, arg, items_path: o.items_path == null ? null : String(o.items_path), id_field: String(o.id_field || 'id') }
 }
 
 function toolCatalog(list: { servidor: string; tools: { name: string; description?: string; inputSchema?: unknown }[] }[]): string {
@@ -112,7 +122,7 @@ function toolCatalog(list: { servidor: string; tools: { name: string; descriptio
 }
 
 /** Una página de prueba de ayer, para comprobar que el mapa funciona de verdad. */
-async function sample(conns: Conn[], src: SourceMap): Promise<{ ok: boolean; text: string; found: number; parsed: boolean }> {
+async function sample(conns: Conn[], src: SourceMap): Promise<Sample> {
   const c = conns.find((x) => x.nombre === src.servidor) || conns[0]
   const hasta = new Date()
   const desde = new Date(hasta.getTime() - 7 * 86400000)
@@ -122,8 +132,11 @@ async function sample(conns: Conn[], src: SourceMap): Promise<{ ok: boolean; tex
   if (!r.ok) return { ok: false, text: r.error, found: 0, parsed: false }
   if (r.esError) return { ok: false, text: r.resultado, found: 0, parsed: false }
   const { items, parsed } = itemsFromPage(r.resultado, src, dia)
-  return { ok: true, text: r.resultado, found: items.length, parsed }
+  return { ok: true, text: r.resultado, found: items.length, parsed, first: items[0] }
 }
+
+type Sample = { ok: boolean; text: string; found: number; parsed: boolean; first?: CensusItem }
+const failed = (e: unknown): Sample => ({ ok: false, text: e instanceof Error ? e.message : String(e), found: 0, parsed: false })
 
 /**
  * Detecta cómo listar las conversaciones y llamadas del MCP del proyecto y lo comprueba
@@ -162,7 +175,7 @@ export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) =>
   const problems: string[] = first.problema ? [first.problema] : []
   for (const src of first.sources) {
     let s = src
-    let test = await sample(conns, s).catch((e) => ({ ok: false, text: e instanceof Error ? e.message : String(e), found: 0, parsed: false }))
+    let test = await sample(conns, s).catch(failed)
     if (test.ok && !test.parsed) {
       // Segunda vuelta: con lo que devolvió de verdad
       const fixed = await ask(
@@ -171,7 +184,7 @@ export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) =>
       const again = fixed.sources.find((x) => x.list_tool === s.list_tool) || fixed.sources[0]
       if (again) {
         s = again
-        test = await sample(conns, s).catch((e) => ({ ok: false, text: e instanceof Error ? e.message : String(e), found: 0, parsed: false }))
+        test = await sample(conns, s).catch(failed)
       }
     }
     if (!test.ok) {
@@ -181,6 +194,31 @@ export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) =>
     if (!test.parsed) {
       problems.push(`No se entiende la respuesta de «${s.list_tool}» (no trae una lista con id).`)
       continue
+    }
+    // La lista funciona: ahora se abre de verdad la primera, para no descubrir en la revisión que no se puede leer ninguna
+    if (test.first && s.detail_tool) {
+      const one = (m: SourceMap, it: CensusItem) => readConversation(conns, { sources: [m], problema: null, checked_at: null }, it).catch((e) => ({ ok: false, text: String(e) }))
+      let det = await one(s, test.first)
+      if (!det.ok) {
+        const fixed = await ask(
+          `\n\nLa lista de «${s.list_tool}» funciona, pero al abrir el elemento con id «${test.first.id}» usando «${s.detail_tool}» y ${JSON.stringify({ ...(s.detail_args || {}), [s.detail_id_arg || 'id']: test.first.id })} dio esto: ${det.text.slice(0, 600)}\nUn elemento de la lista era: ${JSON.stringify(test.first.raw).slice(0, 800)}\nCorrige SOLO la fuente «${s.fuente}» (id_field, id_pattern, detail_tool, detail_id_arg, detail_args) para que cada elemento se pueda abrir.`
+        )
+        const again = fixed.sources.find((x) => x.list_tool === s.list_tool) || fixed.sources[0]
+        if (again) {
+          const t2 = await sample(conns, again).catch(failed)
+          if (t2.ok && t2.parsed && t2.first) {
+            const d2 = await one(again, t2.first)
+            if (d2.ok) {
+              s = again
+              det = d2
+            }
+          }
+        }
+      }
+      if (!det.ok) {
+        problems.push(`La lista de «${s.list_tool}» funciona, pero no se puede abrir cada una con «${s.detail_tool}»: ${det.text.slice(0, 200)}`)
+        continue
+      }
     }
     checked.push(s)
   }
@@ -334,8 +372,31 @@ export async function readConversation(conns: Conn[], mapping: VigMapping, item:
     pages.push(r.resultado)
     if (!src.detail_page_arg || !hasNextPage(r.resultado)) break
   }
+  // Lo que el detalle solo resume (p. ej. llamadas sin transcripción) se abre entero con su herramienta
+  const fw = src.detail_follow
+  if (fw?.tool && fw.arg) {
+    const list = findItems(parseLoose(pages[0]), fw.items_path ?? null) || []
+    const desde = item.at ? new Date(item.at).getTime() : 0
+    const ids = list
+      .filter((x) => {
+        if (!x || typeof x !== 'object') return false
+        const o = x as Record<string, unknown>
+        const d = parseDate(o.inicio ?? o.fecha ?? o.created_at ?? o.start ?? o.started_at)
+        return !d || !desde || d.getTime() >= desde
+      })
+      .map((x) => getPath(x, fw.id_field || 'id'))
+      .filter((v): v is string | number => typeof v === 'string' || typeof v === 'number')
+      .slice(-FOLLOW_MAX)
+    for (const id of ids) {
+      const r = await callMcpTool(c.conn, fw.tool, { [fw.arg]: id }).catch(() => null)
+      if (r && r.ok && !r.esError) pages.push(`\n[${fw.tool} ${id}]\n${r.resultado}`)
+    }
+  }
   return { ok: true, text: pages.join('\n') }
 }
+
+/** Como mucho se abren enteras estas llamadas (u otros elementos resumidos) por conversación. */
+const FOLLOW_MAX = 5
 
 /** Una conversación larga se lee como mucho en estas páginas. */
 const DETAIL_MAX_PAGES = 5

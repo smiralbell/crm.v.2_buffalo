@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, BookOpenCheck, Clock, Download, FlaskConical, GraduationCap, Lightbulb, ListChecks, Loader2, MessageCircle, Play, RefreshCw, ScrollText, Square, X } from 'lucide-react'
+import { AlertTriangle, BookOpenCheck, Clock, Download, FlaskConical, GraduationCap, History, Lightbulb, ListChecks, Loader2, MessageCircle, Play, RefreshCw, ScrollText, Square, X } from 'lucide-react'
 import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
-import { FlowNode, LineWire, ProgressRing, timeAgo } from './FlowBits'
+import { FanWire, FlowNode, LineWire, ProgressRing, timeAgo } from './FlowBits'
 import { usd } from './BrainPanel'
 import ModelPicker, { shortModel } from './ModelPicker'
 import { ESTADO_LABEL, type ConvReview, type Estado, type ExperienciaMetrics, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
@@ -18,7 +18,7 @@ type Data = {
   normas_activas: number
   normas_fuentes?: number
 }
-type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'whatsapp' | 'pruebas' | null
+type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'whatsapp' | 'pruebas' | 'historial' | null
 type Filtro = 'todas' | 'incumple' | 'dudosa' | 'error' | 'bien'
 
 const DOT: Record<Estado, string> = { verde: 'bg-emerald-500', naranja: 'bg-amber-500', rojo: 'bg-red-500', gris: 'bg-gray-300' }
@@ -170,6 +170,100 @@ function WaDestinos({
       )}
       {aviso && <p className="text-[12px] text-emerald-700">{aviso}</p>}
     </div>
+  )
+}
+
+const TRIGGER_LABEL: Record<VigRun['trigger'], string> = { cron: 'Automática 5:30', manual: 'A mano', prueba: 'Prueba' }
+type HistFiltro = 'todo' | 'revisiones' | 'pruebas' | 'semanas'
+
+function duracion(a: string, b: string | null): string {
+  if (!b) return ''
+  const s = Math.max(0, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 1000))
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`
+}
+
+/** Todas las revisiones (automáticas y a mano), las pruebas y los informes de la semana, de lo más nuevo a lo más antiguo. */
+function Historial({ runs, weekly, onRun, onWeek }: { runs: VigRun[]; weekly: VigWeekly[]; onRun: (r: VigRun) => void; onWeek: (id: string) => void }) {
+  const [f, setF] = useState<HistFiltro>('todo')
+  type Row = { at: string; run?: VigRun; week?: VigWeekly }
+  const rows: Row[] = [
+    ...(f === 'todo' || f === 'revisiones' ? runs.filter((r) => r.trigger !== 'prueba').map((r) => ({ at: r.started_at, run: r })) : []),
+    ...(f === 'todo' || f === 'pruebas' ? runs.filter((r) => r.trigger === 'prueba').map((r) => ({ at: r.started_at, run: r })) : []),
+    ...(f === 'todo' || f === 'semanas' ? weekly.map((w) => ({ at: w.started_at, week: w })) : []),
+  ].sort((a, b) => b.at.localeCompare(a.at))
+  const statusTxt = (st: VigRun['status']) => (st === 'running' ? 'En curso' : st === 'error' ? 'Falló' : st === 'stopped' ? 'Parada' : '')
+  return (
+    <>
+      <div className="flex flex-wrap gap-1.5">
+        {(
+          [
+            ['todo', 'Todo'],
+            ['revisiones', 'Revisiones'],
+            ['pruebas', 'Pruebas'],
+            ['semanas', 'Semanas'],
+          ] as [HistFiltro, string][]
+        ).map(([k, t]) => (
+          <button key={k} type="button" onClick={() => setF(k)} className={`${s.tag} ${f === k ? 'bg-gray-900 text-white' : ''}`}>
+            {t}
+          </button>
+        ))}
+      </div>
+      {!rows.length ? (
+        <p className="text-sm text-gray-500">Todavía no hay nada aquí. Lanza «Revisar hoy» o una prueba.</p>
+      ) : (
+        <div className={s.list}>
+          {rows.map((row) => {
+            if (row.week) {
+              const w = row.week
+              return (
+                <button key={`w-${w.id}`} type="button" onClick={() => onWeek(w.id)} className={`${s.li} text-left`}>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 font-medium">
+                      <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                      Semana del {dia(w.week_start)}
+                    </span>
+                    <span className={s.tag}>{w.status === 'running' ? 'Escribiendo' : w.status === 'error' ? 'Falló' : w.status === 'stopped' ? 'Parada' : `${w.output?.mejoras.length ?? 0} mejoras`}</span>
+                  </span>
+                  <span className={s.liSub}>
+                    {fechaHora(w.started_at)}
+                    {w.usage?.cost_usd != null ? ` · ${usd(w.usage.cost_usd)}` : ''}
+                    {w.error ? ` · ${w.error.slice(0, 160)}` : ''}
+                  </span>
+                </button>
+              )
+            }
+            const r = row.run!
+            const c = r.coverage
+            const st = statusTxt(r.status)
+            return (
+              <button key={r.id} type="button" onClick={() => onRun(r)} className={`${s.li} text-left`}>
+                <span className="flex items-center justify-between gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-2 font-medium">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${r.status === 'running' ? 'animate-pulse bg-sky-400' : r.estado ? DOT[r.estado] : r.status === 'error' ? 'bg-red-400' : 'bg-gray-300'}`} />
+                    {r.trigger === 'prueba' ? 'Prueba' : dia(r.day)}
+                    <span className="font-normal text-gray-400">· {TRIGGER_LABEL[r.trigger]}</span>
+                  </span>
+                  <span className={`${s.tag} ${r.status === 'error' ? s.tagRed : r.estado === 'verde' ? s.tagGreen : r.estado === 'naranja' ? s.tagAmber : r.estado === 'rojo' ? s.tagRed : ''}`}>
+                    {st || (r.estado ? ESTADO_LABEL[r.estado] : 'Terminada')}
+                  </span>
+                </span>
+                <span className={s.liSub}>
+                  {fechaHora(r.started_at)}
+                  {r.finished_at ? ` · ${duracion(r.started_at, r.finished_at)}` : ''}
+                  {r.status === 'running' && r.progress ? ` · ${r.progress.done}/${r.progress.total || '?'} leídas` : ''}
+                  {c ? ` · ${c.revisadas}/${c.total} leídas${c.aproximado ? ' (aprox.)' : ''}` : ''}
+                  {r.metrics ? ` · ${r.metrics.incumplen} incumplen · ${r.metrics.dudosas} dudosas` : ''}
+                  {r.usage?.cost_usd != null ? ` · ${usd(r.usage.cost_usd)}` : ''}
+                  {r.usage?.model ? ` · ${shortModel(r.usage.model)}` : ''}
+                </span>
+                {r.status === 'error' && r.error && <span className="text-[12px] text-red-700">{r.error.slice(0, 220)}</span>}
+                {r.status === 'ok' && c && !c.verificable && c.motivo && <span className="text-[12px] text-gray-500">{c.motivo.slice(0, 220)}</span>}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </>
   )
 }
 
@@ -442,7 +536,9 @@ export default function VigilanciaPanel({
   const step = fase ? FASE_ORDEN[fase] : -1
   const isTest = current?.trigger === 'prueba'
   const totalPct = fase ? pctTotal(fase, pct) : 0
-  const aproximado = Boolean(mapping?.sources.some((x) => x.aproximado) || lastOk?.coverage?.aproximado)
+  // Si el MCP se volvió a detectar después de la última revisión, esa revisión ya no dice cómo se cuenta ahora
+  const mapNewer = Boolean(mapOk && mapping?.checked_at && lastOk && mapping.checked_at > lastOk.started_at)
+  const aproximado = Boolean(mapping?.sources.some((x) => x.aproximado) || (!mapNewer && lastOk?.coverage?.aproximado))
   const waNumeros = cfg?.wa_numeros ?? []
   const waDestinos = [cfg?.wa_socios !== false ? 'Socios' : '', waNumeros.length ? `${waNumeros.length} número${waNumeros.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' + ')
 
@@ -489,6 +585,10 @@ export default function VigilanciaPanel({
               Tutorial
             </button>
           )}
+          <button type="button" className={s.btn} onClick={() => setSheet(sheet === 'historial' ? null : 'historial')}>
+            <History className="h-3.5 w-3.5" />
+            Historial
+          </button>
           {isAdmin && (
             <>
               <button type="button" className={s.btn} disabled={!mcpOk} onClick={() => setSheet(sheet === 'pruebas' ? null : 'pruebas')}>
@@ -508,7 +608,7 @@ export default function VigilanciaPanel({
       </div>
 
       <div className={s.scroll}>
-        <div className={`${s.map} ${s.map7}`}>
+        <div className={`${s.map} ${s.mapVig}`}>
           <FlowNode
             icon={ScrollText}
             title="Normas"
@@ -540,8 +640,10 @@ export default function VigilanciaPanel({
                       ? mapping?.problema
                         ? 'Sin verificar'
                         : 'Por detectar'
-                      : lastOk?.coverage
+                      : lastOk?.coverage && !mapNewer
                         ? `${lastOk.coverage.total} el ${dia(lastOk.day)}${aproximado ? ' · aprox.' : ''}`
+                        : mapNewer
+                          ? `Listo · ${mapping!.sources.some((x) => x.por_dia) ? 'día a día' : `${mapping!.sources.length} fuente${mapping!.sources.length === 1 ? '' : 's'}`}`
                         : `${mapping!.sources.length} fuente${mapping!.sources.length === 1 ? '' : 's'}${aproximado ? ' · aprox.' : ''}`
             }
             state={current ? (step <= 1 ? 'running' : 'done') : !mcpOk ? 'error' : mapOk && !mapping?.problema ? 'done' : mapping ? 'error' : 'idle'}
@@ -586,37 +688,39 @@ export default function VigilanciaPanel({
               <span className="h-4 w-4 rounded-full" style={{ background: estadoNode ? RING[estadoNode] : '#d4d4d8' }} />
             </span>
           </FlowNode>
-          <LineWire lit={isTest ? false : Boolean(data?.weekly.length)} />
-          <FlowNode
-            icon={Lightbulb}
-            title="Semana y mejoras"
-            sub={isTest ? 'No cuenta en pruebas' : weeklyRunning ? 'Escribiendo…' : week?.status === 'ok' ? `${week.output?.mejoras.length ?? 0} mejoras` : 'Los lunes'}
-            state={isTest ? 'dim' : weeklyRunning ? 'running' : week?.status === 'ok' ? 'done' : 'idle'}
-            selected={sheet === 'semana'}
-            onClick={() => setSheet(sheet === 'semana' ? null : 'semana')}
-          />
-          <LineWire lit={isTest ? false : Boolean(cfg?.enabled && waDestinos)} />
-          <FlowNode
-            icon={MessageCircle}
-            title="WhatsApp"
-            sub={
-              isTest
-                ? 'No se envía en pruebas'
-                : !cfg?.enabled
-                  ? 'Apagado · activa la vigilancia'
-                  : waDestinos
-                    ? `${waDestinos} · 8:30`
-                    : 'Sin destinatarios'
-            }
-            state={isTest || !cfg?.enabled ? 'dim' : waDestinos ? 'done' : 'error'}
-            selected={sheet === 'whatsapp'}
-            onClick={() => setSheet(sheet === 'whatsapp' ? null : 'whatsapp')}
-          />
+          {/* El día se bifurca: el parte de cada mañana arriba, el informe de los lunes abajo */}
+          <FanWire count={2} reverse lit={[!isTest && Boolean(cfg?.enabled && waDestinos), !isTest && Boolean(data?.weekly.length)]} />
+          <div className={s.col}>
+            <FlowNode
+              icon={MessageCircle}
+              title="WhatsApp"
+              sub={
+                isTest
+                  ? 'No se envía en pruebas'
+                  : !cfg?.enabled
+                    ? 'Apagado · activa la vigilancia'
+                    : waDestinos
+                      ? `${waDestinos} · 8:30`
+                      : 'Sin destinatarios'
+              }
+              state={isTest || !cfg?.enabled ? 'dim' : waDestinos ? 'done' : 'error'}
+              selected={sheet === 'whatsapp'}
+              onClick={() => setSheet(sheet === 'whatsapp' ? null : 'whatsapp')}
+            />
+            <FlowNode
+              icon={Lightbulb}
+              title="Semana y mejoras"
+              sub={isTest ? 'No cuenta en pruebas' : weeklyRunning ? 'Escribiendo…' : week?.status === 'ok' ? `${week.output?.mejoras.length ?? 0} mejoras · lunes` : 'Los lunes'}
+              state={isTest ? 'dim' : weeklyRunning ? 'running' : week?.status === 'ok' ? 'done' : 'idle'}
+              selected={sheet === 'semana'}
+              onClick={() => setSheet(sheet === 'semana' ? null : 'semana')}
+            />
+          </div>
         </div>
       </div>
 
       {sheet && (
-        <aside className={`${ws.sheet} ${sheet === 'estado' || sheet === 'semana' || sheet === 'pruebas' ? ws.sheetWide : ''}`} data-sheet>
+        <aside className={`${ws.sheet} ${sheet === 'estado' || sheet === 'semana' || sheet === 'pruebas' || sheet === 'historial' ? ws.sheetWide : ''}`} data-sheet>
           <div className={ws.sheetHead}>
             <div>
               <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">Vigilancia del cliente</p>
@@ -630,6 +734,7 @@ export default function VigilanciaPanel({
                     semana: 'Semana y posibles mejoras',
                     whatsapp: 'WhatsApp: a quién llega el parte',
                     pruebas: 'Pruebas y comparar modelos',
+                    historial: 'Historial de revisiones y pruebas',
                   }[sheet]
                 }
               </h3>
@@ -703,6 +808,7 @@ export default function VigilanciaPanel({
                             <span className={s.liSub}>
                               Lista con «{src.list_tool}»{src.page_mode !== 'none' ? ` · por páginas de ${src.page_size}` : ''}
                               {src.detail_tool ? ` · abre cada una con «${src.detail_tool}»` : ' · la lista ya trae todo'}
+                              {src.detail_follow ? ` · y lo resumido, entero con «${src.detail_follow.tool}»` : ''}
                             </span>
                             <span className={s.src}>{src.servidor}</span>
                           </div>
@@ -1028,6 +1134,27 @@ export default function VigilanciaPanel({
               </>
             )}
 
+            {sheet === 'historial' && (
+              <Historial
+                runs={data?.runs || []}
+                weekly={data?.weekly || []}
+                onRun={(r) => {
+                  if (r.trigger === 'prueba') {
+                    setTestId(r.id)
+                    setFiltro('todas')
+                    setSheet('pruebas')
+                  } else {
+                    setRunId(r.id)
+                    setFiltro('todas')
+                    setSheet('estado')
+                  }
+                }}
+                onWeek={(id) => {
+                  setWeekId(id)
+                  setSheet('semana')
+                }}
+              />
+            )}
 
             {sheet === 'pruebas' && (
               <>

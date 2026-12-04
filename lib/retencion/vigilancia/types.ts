@@ -40,10 +40,12 @@ export type SourceMap = {
   detail_args?: Record<string, unknown>
   /** Argumento de página de la herramienta de detalle, para leer la conversación entera si viene en varias páginas */
   detail_page_arg?: string | null
+  /** Lo que el detalle solo resume (p. ej. llamadas sin transcripción) se abre entero con esta herramienta */
+  detail_follow?: { tool: string; arg: string; items_path: string | null; id_field: string } | null
 }
 
 /** Sube cuando cambia la forma de detectar: los mapas anteriores se vuelven a detectar solos. */
-export const MAP_VERSION = 2
+export const MAP_VERSION = 3
 
 export type VigMapping = {
   sources: SourceMap[]
