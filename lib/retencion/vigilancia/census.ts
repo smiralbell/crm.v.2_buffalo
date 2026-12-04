@@ -4,7 +4,7 @@ import { listMcpServers } from '@/lib/retencion/mcp/store'
 import { extractJson } from '@/lib/retencion/qa/brain-format'
 import { qaChat, type ChatUsage } from '@/lib/retencion/qa/llm'
 import type { Brain } from '@/lib/retencion/qa/types'
-import { daysToList, fillArgs, findItems, getPath, hasNextPage, idRegex, inPeriod, itemsFromPage, keepNewest, parseDate, parseLoose, unverifiableReason } from './census-parse'
+import { dateOfElement, daysToList, fillArgs, findItems, getPath, hasNextPage, idRegex, inPeriod, itemsFromPage, keepNewest, paginationOf, parseLoose, pruneBefore, unverifiableReason } from './census-parse'
 import { MAP_VERSION, type CensusItem, type SourceMap, type VigMapping } from './types'
 
 /**
@@ -128,7 +128,7 @@ async function sample(conns: Conn[], src: SourceMap): Promise<Sample> {
   const desde = new Date(hasta.getTime() - 7 * 86400000)
   // Día a día: se prueba con ayer
   const dia = src.por_dia ? new Date(Date.UTC(hasta.getUTCFullYear(), hasta.getUTCMonth(), hasta.getUTCDate() - 1)) : undefined
-  const r = await callMcpTool(c.conn, src.list_tool, fillArgs(src.list_args, { desde, hasta, pagina: 1, offset: 0, limite: src.page_size, dia }))
+  const r = await callMcpTool(c.conn, src.list_tool, fillArgs(src.list_args, { desde, hasta, pagina: 1, offset: 0, limite: src.page_size, dia }), { reuse: true })
   if (!r.ok) return { ok: false, text: r.error, found: 0, parsed: false }
   if (r.esError) return { ok: false, text: r.resultado, found: 0, parsed: false }
   const { items, parsed } = itemsFromPage(r.resultado, src, dia)
@@ -275,6 +275,7 @@ export async function runCensus(
 ): Promise<CensusResult> {
   const out: CensusResult = { items: [], verificable: true, motivo: null, truncado: false, por_fuente: {}, encontradas: 0, recortado: false }
   const motivos: string[] = []
+  let cortado = false
   if (!mapping.sources.length) {
     return { ...out, verificable: false, motivo: mapping.problema || 'No se sabe cómo listar las conversaciones de este MCP.' }
   }
@@ -301,10 +302,15 @@ export async function runCensus(
     let fail = false
     for (const dia of dias) {
     if (fail || out.truncado) break
+    // Del más reciente al más antiguo: con las `max` que se van a leer ya reunidas, no hace falta seguir hacia atrás
+    if (src.por_dia && out.items.length >= max) {
+      cortado = true
+      break
+    }
     for (let page = 0; page < MAX_PAGES; page++) {
       check()
       const args = fillArgs(src.list_args, { desde, hasta, pagina: page + 1, offset: page * src.page_size, limite: src.page_size, dia })
-      const r = await callMcpTool(c.conn, src.list_tool, args).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
+      const r = await callMcpTool(c.conn, src.list_tool, args, { reuse: true }).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
       if (!r.ok || r.esError) {
         out.verificable = false
         fail = true
@@ -361,7 +367,7 @@ export async function runCensus(
   const kept = keepNewest(out.items, max)
   out.items = kept.items
   out.encontradas = kept.encontradas
-  out.recortado = kept.recortado
+  out.recortado = kept.recortado || cortado
   for (const it of out.items) out.por_fuente[it.fuente] = (out.por_fuente[it.fuente] || 0) + 1
   return out
 }
@@ -374,36 +380,66 @@ export async function readConversation(conns: Conn[], mapping: VigMapping, item:
   // Los ids numéricos cortos van como número; los teléfonos y lo sacado con id_pattern, como texto
   const idNum = Number(item.id)
   const idArg = !src.id_pattern && item.id.length < 8 && Number.isFinite(idNum) && String(idNum) === item.id ? idNum : item.id
-  const pages: string[] = []
-  for (let page = 1; page <= DETAIL_MAX_PAGES; page++) {
-    const args = { ...(src.detail_args || {}), [src.detail_id_arg]: idArg, ...(src.detail_page_arg && page > 1 ? { [src.detail_page_arg]: page } : {}) }
-    const r = await callMcpTool(c.conn, src.detail_tool, args).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
-    if (!r.ok) return pages.length ? { ok: true, text: pages.join('\n') } : { ok: false, text: r.error }
-    if (r.esError) return pages.length ? { ok: true, text: pages.join('\n') } : { ok: false, text: r.resultado.slice(0, 300) }
-    pages.push(r.resultado)
-    if (!src.detail_page_arg || !hasNextPage(r.resultado)) break
+  // En un listado por actividad (día a día) el detalle trae TODO el historial del contacto: solo se lee lo del día
+  const since = src.por_dia && item.at ? new Date(item.at) : null
+
+  const fetchPage = async (page: number): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
+    const args = { ...(src.detail_args || {}), [src.detail_id_arg!]: idArg, ...(src.detail_page_arg && page > 1 ? { [src.detail_page_arg]: page } : {}) }
+    const r = await callMcpTool(c.conn, src.detail_tool!, args, { reuse: true }).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
+    if (!r.ok) return { ok: false, error: r.error }
+    if (r.esError) return { ok: false, error: r.resultado.slice(0, 300) }
+    return { ok: true, text: r.resultado }
   }
+
+  const first = await fetchPage(1)
+  if (!first.ok) return { ok: false, text: first.error }
+  const pages: { p: number; text: string }[] = [{ p: 1, text: first.text }]
+  if (src.detail_page_arg) {
+    const pag = paginationOf(first.text)
+    const recent = since ? pruneBefore(first.text, since).max : null
+    if (since && pag && pag.total > 1 && recent && recent.getTime() < since.getTime()) {
+      // Del más antiguo al más nuevo: lo del día está en las últimas páginas, así que se lee desde el final hacia atrás
+      for (let p = pag.total; p > 1 && pages.length < DETAIL_MAX_PAGES; p--) {
+        const r = await fetchPage(p)
+        if (!r.ok) break
+        pages.push({ p, text: r.text })
+        const oldest = pruneBefore(r.text, since).min
+        if (oldest && oldest.getTime() < since.getTime()) break
+      }
+    } else {
+      // Se sigue hacia delante mientras haya más páginas
+      let last = first.text
+      for (let p = 2; p <= DETAIL_MAX_PAGES && hasNextPage(last); p++) {
+        const r = await fetchPage(p)
+        if (!r.ok) break
+        pages.push({ p, text: r.text })
+        last = r.text
+      }
+    }
+  }
+  pages.sort((a, b) => a.p - b.p)
+  const parts = pages.map((x) => (since ? pruneBefore(x.text, since).text : x.text))
+
   // Lo que el detalle solo resume (p. ej. llamadas sin transcripción) se abre entero con su herramienta
   const fw = src.detail_follow
   if (fw?.tool && fw.arg) {
-    const list = findItems(parseLoose(pages[0]), fw.items_path ?? null) || []
+    const list = findItems(parseLoose(first.text), fw.items_path ?? null) || []
     const desde = item.at ? new Date(item.at).getTime() : 0
     const ids = list
       .filter((x) => {
         if (!x || typeof x !== 'object') return false
-        const o = x as Record<string, unknown>
-        const d = parseDate(o.inicio ?? o.fecha ?? o.created_at ?? o.start ?? o.started_at)
+        const d = dateOfElement(x as Record<string, unknown>)
         return !d || !desde || d.getTime() >= desde
       })
       .map((x) => getPath(x, fw.id_field || 'id'))
       .filter((v): v is string | number => typeof v === 'string' || typeof v === 'number')
       .slice(-FOLLOW_MAX)
     for (const id of ids) {
-      const r = await callMcpTool(c.conn, fw.tool, { [fw.arg]: id }).catch(() => null)
-      if (r && r.ok && !r.esError) pages.push(`\n[${fw.tool} ${id}]\n${r.resultado}`)
+      const r = await callMcpTool(c.conn, fw.tool, { [fw.arg]: id }, { reuse: true }).catch(() => null)
+      if (r && r.ok && !r.esError) parts.push(`[${fw.tool} ${id}]\n${r.resultado}`)
     }
   }
-  return { ok: true, text: pages.join('\n') }
+  return { ok: true, text: parts.join('\n') }
 }
 
 /** Como mucho se abren enteras estas llamadas (u otros elementos resumidos) por conversación. */

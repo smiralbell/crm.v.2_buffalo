@@ -227,3 +227,17 @@ describe('listado por actividad día a día (logs por contacto)', () => {
     expect(hasNextPage(JSON.stringify({ datos: { paginacion: { hay_siguiente: false } } }))).toBe(false)
   })
 })
+
+describe('daysToList con rangos largos', () => {
+  it('en 90 días se quedan los 31 más recientes, empezando por hoy', () => {
+    const d = daysToList(new Date('2026-09-05T00:00:00Z'), new Date('2026-12-04T05:30:00Z'))
+    expect(d).toHaveLength(31)
+    expect(d[0].toISOString()).toBe('2026-12-04T00:00:00.000Z')
+    expect(d[30].toISOString()).toBe('2026-11-04T00:00:00.000Z')
+  })
+
+  it('un periodo que acaba justo a las 00:00 no incluye ese día', () => {
+    const d = daysToList(new Date('2026-12-02T00:00:00Z'), new Date('2026-12-04T00:00:00Z'))
+    expect(d.map((x) => x.toISOString().slice(0, 10))).toEqual(['2026-12-03', '2026-12-02'])
+  })
+})

@@ -130,6 +130,58 @@ export function hasNextPage(text: string): boolean {
   return seek(parseLoose(text), 0)
 }
 
+const DATE_KEYS = ['inicio', 'fecha', 'created_at', 'createdAt', 'timestamp', 'ts', 'start', 'started_at', 'hora', 'date']
+
+/** La fecha de un elemento (mensaje, llamada, conversación…) si trae alguna de las claves habituales. */
+export function dateOfElement(o: Record<string, unknown>): Date | null {
+  for (const k of DATE_KEYS) if (o[k] != null && o[k] !== '') return parseDate(o[k])
+  return null
+}
+
+/** Página actual y total de páginas, si la respuesta lo dice (paginacion.total_paginas…). */
+export function paginationOf(text: string): { pagina: number; total: number } | null {
+  const seek = (v: unknown, depth: number): { pagina: number; total: number } | null => {
+    if (!v || typeof v !== 'object' || depth > 3) return null
+    const o = v as Record<string, unknown>
+    const total = Number(o.total_paginas ?? o.total_pages ?? o.totalPages)
+    if (Number.isFinite(total) && total > 0) return { pagina: Number(o.pagina ?? o.page ?? 1) || 1, total }
+    for (const x of Object.values(o)) {
+      const r = seek(x, depth + 1)
+      if (r) return r
+    }
+    return null
+  }
+  return seek(parseLoose(text), 0)
+}
+
+/**
+ * Quita de la respuesta lo anterior a `since` (mensajes, llamadas y conversaciones de otros días) para que
+ * la IA lea solo la actividad del día. Devuelve también la fecha más antigua y la más reciente que traía.
+ * Si no es JSON o no tiene fechas, se devuelve tal cual.
+ */
+export function pruneBefore(text: string, since: Date): { text: string; min: Date | null; max: Date | null } {
+  const data = parseLoose(text)
+  if (data === null || typeof data !== 'object') return { text, min: null, max: null }
+  let min: Date | null = null
+  let max: Date | null = null
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      const withDate = v.map((x) => (x && typeof x === 'object' && !Array.isArray(x) ? dateOfElement(x as Record<string, unknown>) : null))
+      for (const d of withDate) {
+        if (!d) continue
+        if (!min || d < min) min = d
+        if (!max || d > max) max = d
+      }
+      const kept = v.filter((_, i) => !withDate[i] || withDate[i]!.getTime() >= since.getTime())
+      return kept.map(walk)
+    }
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, walk(x)]))
+    return v
+  }
+  const pruned = walk(data)
+  return { text: JSON.stringify(pruned), min, max }
+}
+
 /** La expresión de id_pattern, o null si no hay o no es válida. */
 export function idRegex(pattern: string | null | undefined): RegExp | null {
   if (!pattern) return null
@@ -175,8 +227,12 @@ export function itemsFromPage(text: string, src: SourceMap, dia?: Date): { items
 export function daysToList(desde: Date, hasta: Date, max = 31): Date[] {
   const out: Date[] = []
   const start = Date.UTC(desde.getUTCFullYear(), desde.getUTCMonth(), desde.getUTCDate())
-  for (let t = start; t < hasta.getTime() && out.length < max; t += 86_400_000) out.push(new Date(Math.max(t, desde.getTime())))
-  return out.reverse()
+  const last = new Date(hasta.getTime() - 1)
+  // Desde el día más reciente hacia atrás: si el rango es muy largo, se quedan los `max` días más recientes
+  for (let t = Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), last.getUTCDate()); t >= start && out.length < max; t -= 86_400_000) {
+    out.push(new Date(Math.max(t, desde.getTime())))
+  }
+  return out
 }
 
 /** ¿Este elemento es del periodo? Sin fecha, solo vale si la herramienta ya filtra por fecha. */
