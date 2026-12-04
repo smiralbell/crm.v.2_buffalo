@@ -34,7 +34,9 @@ const MAX_FILE_BYTES = 600_000
 
 const SKIP_DIRS = /(^|\/)(node_modules|\.git|\.next|dist|build|out|coverage|vendor|\.venv|venv|__pycache__|\.turbo|\.vercel|\.cache|uploads|public\/static|\.claude\/worktrees)(\/|$)/i
 const SKIP_FILES = /(\.lock$|lock\.json$|bun\.lockb?$|\.min\.(js|css)$|\.map$|tsbuildinfo$|snapshot\.json$|\.test\.[jt]sx?$|\.spec\.[jt]sx?$)/i
-const TEXT_EXT = /\.(md|mdx|txt|ts|tsx|js|jsx|mjs|cjs|json|ya?ml|toml|sql|py|html|env\.example)$/i
+const TEXT_EXT =
+  /\.(md|mdx|txt|rst|ts|tsx|js|jsx|mjs|cjs|json|jsonc|ya?ml|toml|ini|cfg|conf|sql|prisma|graphql|gql|py|rb|php|go|rs|java|kt|cs|swift|vue|svelte|astro|html|htm|xml|sh|bash|ps1|bat|env\.example)$/i
+const TEXT_NAMES = new Set(['dockerfile', 'procfile', 'makefile', '.env.example', '.gitignore', '.dockerignore', 'vercel.json', 'netlify.toml'])
 const LOGIC = /(prompt|agent|agente|tool|herramient|webhook|retell|whatsapp|voice|voz|chat|mcp|orquest|llm|openai|openrouter|elevenlabs|twilio|cron|follow|seguimiento|campa|formulario|email|correo|crm|lead|cita|deriv)/i
 
 export function scoreRepoPath(p: string): number {
@@ -42,7 +44,7 @@ export function scoreRepoPath(p: string): number {
   const name = lower.split('/').pop() || lower
   if (SKIP_DIRS.test(p) || SKIP_FILES.test(p)) return 0
   if (name === '.env.example') return 70
-  if (!TEXT_EXT.test(name)) return 0
+  if (!TEXT_EXT.test(name) && !TEXT_NAMES.has(name)) return 0
   if (['claude.md', 'agents.md', 'readme.md', 'claude.local.md'].includes(name) && !lower.includes('/')) return 100
   if (lower.endsWith('.md')) {
     if (/^docs\/(funcionalidades|referencia|integraciones|protocolos|retell|knowledge)/.test(lower)) return 92
@@ -57,11 +59,15 @@ export function scoreRepoPath(p: string): number {
   return 10
 }
 
-/** Archivos que se leen, de más a menos útiles para entender el sistema. */
-export function selectRepoFiles<T extends { path: string }>(files: T[], limit = 400): T[] {
+/**
+ * Archivos que se leen: TODOS los de texto, de más a menos útiles para entender el sistema (así, si
+ * el tope de caracteres corta, lo que se queda fuera es lo menos importante). Solo se saltan
+ * imágenes, binarios, dependencias, compilados, bloqueos y tests.
+ */
+export function selectRepoFiles<T extends { path: string }>(files: T[], limit = 3000): T[] {
   return files
     .map((f) => ({ f, p: f.path.replace(/\\/g, '/'), s: scoreRepoPath(f.path.replace(/\\/g, '/')) }))
-    .filter((x) => x.s >= 30)
+    .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || a.p.length - b.p.length || a.p.localeCompare(b.p))
     .slice(0, limit)
     .map((x) => x.f)

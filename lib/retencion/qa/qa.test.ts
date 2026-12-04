@@ -14,7 +14,7 @@ import {
 } from './brain-format'
 import { githubTokens, mapLimit, parseGithubRepo, scoreRepoPath, selectRepoFiles } from './repo-reader'
 import { cleanPhones, codePrefix, flow1Of, nextCode, whatsappOf } from './store'
-import { SpiderStopped, argCandidates } from './spider'
+import { SpiderStopped, argCandidates, repoDetail } from './spider'
 import { charsToTokens, estimateCost } from './llm'
 
 describe('computeProgress', () => {
@@ -55,6 +55,18 @@ describe('repositorio', () => {
     const picked = selectRepoFiles(['src/x.ts', 'README.md', 'docs/a.md', 'logo.png', 'src/utils/prompts.js'].map((p) => ({ path: p, size: 1 })))
     expect(picked[0].path).toBe('README.md')
     expect(picked.map((f) => f.path)).not.toContain('logo.png')
+  })
+  it('lee todos los archivos de texto, no solo los importantes', () => {
+    const files = ['components/Boton.tsx', 'scripts/sync.sh', 'Dockerfile', 'prisma/schema.prisma', 'styles/app.css', 'public/logo.png', 'src/a.test.ts', 'README.md']
+    const picked = selectRepoFiles(files.map((p) => ({ path: p, size: 1 }))).map((f) => f.path)
+    expect(picked[0]).toBe('README.md')
+    expect(picked).toEqual(expect.arrayContaining(['components/Boton.tsx', 'scripts/sync.sh', 'Dockerfile', 'prisma/schema.prisma']))
+    expect(picked).not.toContain('public/logo.png')
+    expect(picked).not.toContain('src/a.test.ts')
+  })
+  it('explica lo que no se ha leído', () => {
+    expect(repoDetail({ read: 290, total: 317, legibles: 290, fuera: 0 })).toBe('290 de 290 archivos de texto leídos · 27 sin leer por ser imágenes, binarios, dependencias, tests o bloqueos')
+    expect(repoDetail({ read: 10, total: 10, legibles: 12, fuera: 2 })).toContain('2 fuera por el tope de tamaño')
   })
   it('mapLimit respeta el orden y el límite', async () => {
     let live = 0

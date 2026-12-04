@@ -147,13 +147,18 @@ async function collectRepo(
   source: string,
   branch: string | null,
   onStep: (fraction: number, detail: string) => Promise<void>
-): Promise<Collected & { read: number; total: number; label: string }> {
+): Promise<Collected & { read: number; total: number; legibles: number; fuera: number; label: string }> {
   const reader = await makeRepoReader(source, branch)
   const all = await reader.listFiles()
   const picked: typeof all = []
+  const legibles = selectRepoFiles(all)
   let budget = 0
-  for (const f of selectRepoFiles(all)) {
-    if (budget + f.size > REPO_MAX_CHARS) continue
+  let fuera = 0
+  for (const f of legibles) {
+    if (budget + f.size > REPO_MAX_CHARS) {
+      fuera++
+      continue
+    }
     picked.push(f)
     budget += f.size
   }
@@ -173,7 +178,16 @@ async function collectRepo(
     blocks.push({ label: `${reader.label}/${f.path}`, text })
     docs.push({ fuente: 'repositorio', ruta: f.path, contenido: text })
   })
-  return { blocks, docs, read: docs.length, total: all.length, label: reader.label }
+  return { blocks, docs, read: docs.length, total: all.length, legibles: legibles.length, fuera, label: reader.label }
+}
+
+/** Qué se leyó del repositorio y por qué se saltó el resto. */
+export function repoDetail(r: { read: number; total: number; legibles: number; fuera: number }): string {
+  const parts = [`${r.read} de ${r.legibles} archivos de texto leídos`]
+  const noTexto = r.total - r.legibles
+  if (noTexto > 0) parts.push(`${noTexto} sin leer por ser imágenes, binarios, dependencias, tests o bloqueos`)
+  if (r.fuera > 0) parts.push(`${r.fuera} fuera por el tope de tamaño`)
+  return parts.join(' · ')
 }
 
 /** Valores para el único argumento de una herramienta, sacados de lo que ya devolvieron otras. */
@@ -280,7 +294,7 @@ async function runSpider(proyectoId: string): Promise<void> {
       const r = await collectRepo(repoSource, row.repo_branch, (f, d) => pr.step(f, d))
       blocks.push(...r.blocks)
       docs.push(...r.docs)
-      await pr.end('repo', 'done', `${r.read} archivos leídos de ${r.total}`)
+      await pr.end('repo', 'done', repoDetail(r))
     } catch (e) {
       rethrowStop(e)
       await pr.end('repo', 'error', errMsg(e))

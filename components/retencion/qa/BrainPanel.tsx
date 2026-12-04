@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   BookOpen,
@@ -19,6 +19,7 @@ import {
   Radar,
   RotateCw,
   Save,
+  Search,
   Square,
   X,
 } from 'lucide-react'
@@ -537,7 +538,6 @@ function RepoPicker({
 }) {
   const [repos, setRepos] = useState<GithubRepo[] | null>(null)
   const [branches, setBranches] = useState<string[]>([])
-  const [filter, setFilter] = useState('')
   const [loadErr, setLoadErr] = useState('')
   const [manual, setManual] = useState(false)
   const [tokens, setTokens] = useState<string[]>([])
@@ -567,11 +567,6 @@ function RepoPicker({
       .catch(() => setBranches([]))
   }, [github, selected, repos])
 
-  const shown = useMemo(() => {
-    const q = filter.trim().toLowerCase()
-    return (repos || []).filter((r) => !q || r.full_name.toLowerCase().includes(q)).slice(0, 60)
-  }, [repos, filter])
-
   const usingPicker = github && !manual
 
   return (
@@ -582,49 +577,15 @@ function RepoPicker({
         <>
           <div className={ws.field}>
             <label>Repositorio de GitHub</label>
-            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={repos ? `Buscar entre ${repos.length}…` : 'Cargando…'} disabled={!isAdmin} />
+            <RepoDropdown repos={repos} selected={selected} disabled={!isAdmin} onPick={(full) => {
+              onRepo(full)
+              onBranch('')
+            }} />
           </div>
           {loadErr && <p className="text-sm text-red-700">{loadErr}</p>}
-          {!repos && !loadErr && (
-            <p className="flex items-center gap-2 text-sm text-gray-500">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Cargando repositorios…
-            </p>
-          )}
-          {repos && (
-            <div className={`${s.list} max-h-64 overflow-auto`}>
-              {shown.map((r) => {
-                const on = r.full_name === selected
-                return (
-                  <button
-                    key={r.full_name}
-                    type="button"
-                    disabled={!isAdmin}
-                    onClick={() => {
-                      onRepo(r.full_name)
-                      onBranch('')
-                    }}
-                    className={`${s.li} text-left ${on ? 'bg-white' : 'hover:bg-white'}`}
-                  >
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="flex min-w-0 items-center gap-1.5 font-medium">
-                        {r.private && <Lock className="h-3 w-3 shrink-0 text-gray-400" />}
-                        <span className="truncate">{r.full_name}</span>
-                      </span>
-                      {on ? <Check className="h-4 w-4 shrink-0 text-emerald-600" /> : <span className="text-[11px] text-gray-400">{timeAgo(r.pushed_at)}</span>}
-                    </span>
-                    {r.description && <span className={`${s.liSub} truncate`}>{r.description}</span>}
-                  </button>
-                )
-              })}
-              {!shown.length && <div className={s.li}>Ninguno coincide.</div>}
-            </div>
-          )}
-          {repos && (
+          {repos && tokens.includes('fine-grained') && (
             <p className="rounded-2xl bg-gray-100 px-3 py-2 text-[12px] leading-relaxed text-gray-600">
-              Solo salen los repositorios a los que da acceso el token de GitHub del CRM ({repos.length}).
-              {tokens.includes('fine-grained') &&
-                ' Es un token «fine-grained»: solo ve los repositorios que se marcaron al crearlo y de un único dueño, y nunca los de otra cuenta en los que eres colaborador.'}{' '}
-              Para ver más, en GitHub edita el token (Repository access → All repositories) o crea uno por cada dueño (tu usuario, cada organización) con permiso de solo lectura de «Contents» y «Metadata», y ponlos todos en GITHUB_TOKEN separados por comas. Para un repositorio de otra persona, que ella cree el token o usa un token clásico.
+              ¿Falta alguno? El token del CRM es «fine-grained»: solo ve los repositorios de un dueño y nunca los de otra cuenta en los que eres colaborador. Un token clásico con permiso «repo» los ve todos.
             </p>
           )}
           {branches.length > 0 && (
@@ -858,5 +819,109 @@ function BrainView({ proyectoId, brain, docsCount, onGoInbox }: { proyectoId: st
         </button>
       )}
     </>
+  )
+}
+
+/** Desplegable con buscador de todos los repositorios a los que llega el token. */
+function RepoDropdown({ repos, selected, disabled, onPick }: { repos: GithubRepo[] | null; selected: string; disabled?: boolean; onPick: (fullName: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
+
+  const shown = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    return (repos || []).filter((r) => {
+      const hay = `${r.full_name} ${r.description || ''}`.toLowerCase()
+      return words.every((w) => hay.includes(w))
+    })
+  }, [repos, q])
+
+  const current = repos?.find((r) => r.full_name === selected)
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        disabled={disabled || !repos}
+        onClick={() => setOpen((o) => !o)}
+        className="flex h-11 w-full items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 text-left text-sm ring-1 ring-black/5 hover:bg-gray-100 disabled:opacity-60"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          {!repos ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />
+              <span className="text-gray-400">Cargando repositorios…</span>
+            </>
+          ) : selected ? (
+            <>
+              {current?.private && <Lock className="h-3 w-3 shrink-0 text-gray-400" />}
+              <span className="truncate font-medium text-gray-900">{selected}</span>
+            </>
+          ) : (
+            <span className="text-gray-400">Elige uno de los {repos.length}</span>
+          )}
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && repos && (
+        <div className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-black/5">
+          <label className="flex h-10 items-center gap-2 border-b border-gray-100 px-3 text-sm text-gray-400">
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            <input
+              autoFocus
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Busca por parte del nombre o del dueño…"
+              className="w-full bg-transparent text-gray-900 outline-none placeholder:text-gray-400"
+            />
+          </label>
+          <div className="max-h-72 overflow-y-auto p-1">
+            {shown.map((r) => {
+              const on = r.full_name === selected
+              const [owner, name] = r.full_name.split('/')
+              return (
+                <button
+                  key={r.full_name}
+                  type="button"
+                  onClick={() => {
+                    onPick(r.full_name)
+                    setOpen(false)
+                    setQ('')
+                  }}
+                  className={`flex w-full flex-col rounded-xl px-2.5 py-2 text-left hover:bg-gray-50 ${on ? 'bg-emerald-50' : ''}`}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5 text-sm">
+                      {r.private && <Lock className="h-3 w-3 shrink-0 text-gray-400" />}
+                      <span className="truncate">
+                        <span className="text-gray-400">{owner}/</span>
+                        <span className="font-medium text-gray-900">{name}</span>
+                      </span>
+                    </span>
+                    {on ? <Check className="h-4 w-4 shrink-0 text-emerald-600" /> : <span className="shrink-0 text-[11px] text-gray-400">{timeAgo(r.pushed_at)}</span>}
+                  </span>
+                  {r.description && <span className="truncate text-[12px] text-gray-500">{r.description}</span>}
+                </button>
+              )
+            })}
+            {!shown.length && <p className="px-2.5 py-3 text-sm text-gray-500">Ninguno coincide con «{q}».</p>}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
