@@ -3,8 +3,9 @@ import { callMcpTool, inspectMcp, type McpConnection } from '@/lib/retencion/mcp
 import { listMcpServers } from '@/lib/retencion/mcp/store'
 import { extractJson } from '@/lib/retencion/qa/brain-format'
 import { qaChat, type ChatUsage } from '@/lib/retencion/qa/llm'
-import { fillArgs, inPeriod, itemsFromPage, keepNewest, unverifiableReason } from './census-parse'
-import type { CensusItem, SourceMap, VigMapping } from './types'
+import type { Brain } from '@/lib/retencion/qa/types'
+import { daysToList, fillArgs, hasNextPage, idRegex, inPeriod, itemsFromPage, keepNewest, unverifiableReason } from './census-parse'
+import { MAP_VERSION, type CensusItem, type SourceMap, type VigMapping } from './types'
 
 /**
  * El recuento: saber CUÁNTAS conversaciones y llamadas tuvo el cliente en un día, sin
@@ -35,10 +36,38 @@ Para cada tipo (conversaciones y llamadas) que el MCP permita listar, indica:
 - date_filter: true si la herramienta filtra por fecha con los argumentos que has puesto.
 - page_mode: "page", "offset" o "none". page_size: cuántos devuelve por página (el límite que pones o el que tiene por defecto).
 - detail_tool y detail_id_arg: la herramienta que devuelve UNA conversación/llamada entera y el nombre del argumento del id (o null si la lista ya trae todo).
+- detail_args: argumentos fijos para el detalle (p. ej. {"por_pagina": 500} para que venga entera) y detail_page_arg: el argumento de página del detalle si la conversación viene en varias páginas (o null).
 
-Si no hay forma de listar por fecha de ACTIVIDAD, no te quedes sin nada: propón la mejor aproximación que exista. Por ejemplo, listar los contactos o leads por fecha de alta (o los más recientes) con su teléfono como id_field, y leer cada uno con la herramienta de detalle que acepte ese teléfono (detail_tool y detail_id_arg). En ese caso pon "aproximado": true y en "nota" qué se queda fuera (p. ej. conversaciones de leads antiguos con actividad ese día). Además, en "problema" di qué habría que añadir al MCP para hacerlo exacto.
+BUSCA BIEN UN LISTADO POR ACTIVIDAD antes de rendirte. No hace falta que se llame «listar_conversaciones»: vale cualquier herramienta que, para un día o un rango, devuelva QUIÉN tuvo actividad. Por ejemplo:
+- registros (logs) por contacto y día: archivos como «<teléfono>_DD-MM-AAAA.log». Eso es un listado exacto por actividad: el id es el teléfono, que se saca del nombre con id_pattern (p. ej. "^([0-9]{8,15})_", sin barras invertidas; lo que no encaja, como el log general o el de correos, se descarta solo) y se lee con la herramienta de detalle que acepta el teléfono.
+- eventos o mensajes por fecha que traen el teléfono o el id de la conversación.
+Si la herramienta recibe UN SOLO día (no un rango), pon "por_dia": true y usa {fecha} (AAAA-MM-DD) o {fecha_dma} (DD-MM-AAAA): el sistema la llamará una vez por cada día del periodo. Con por_dia, date_filter es true.
+Esto NO es aproximado ("aproximado": false). Una misma fuente puede cubrir conversaciones y llamadas si el detalle trae las dos: llámala "conversaciones y llamadas".
+Usa también lo que se sabe del sistema (el cerebro, abajo) para entender qué guarda cada herramienta.
+
+Solo si de verdad no hay forma de listar por fecha de ACTIVIDAD, no te quedes sin nada: propón la mejor aproximación que exista. Por ejemplo, listar los contactos o leads por fecha de alta (o los más recientes) con su teléfono como id_field, y leer cada uno con la herramienta de detalle que acepte ese teléfono (detail_tool y detail_id_arg). En ese caso pon "aproximado": true y en "nota" qué se queda fuera (p. ej. conversaciones de leads antiguos con actividad ese día). Además, en "problema" di qué habría que añadir al MCP para hacerlo exacto.
 Responde SOLO con JSON:
-{"sources":[{"fuente":"conversaciones","servidor":"","list_tool":"","list_args":{},"items_path":null,"id_field":"id","date_field":null,"date_filter":false,"page_mode":"none","page_size":50,"detail_tool":null,"detail_id_arg":null,"aproximado":false,"nota":null}],"problema":null}`
+{"sources":[{"fuente":"conversaciones","servidor":"","list_tool":"","list_args":{},"items_path":null,"id_field":"id","id_pattern":null,"date_field":null,"date_filter":false,"por_dia":false,"page_mode":"none","page_size":50,"detail_tool":null,"detail_id_arg":null,"detail_args":{},"detail_page_arg":null,"aproximado":false,"nota":null}],"problema":null}`
+
+const plainObj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+
+/** Lo que sabe el cerebro del sistema (resumen, herramientas e integraciones), para entender el MCP. */
+async function brainContext(proyectoId: string): Promise<string> {
+  try {
+    const { getBrainRow } = await import('@/lib/retencion/qa/store')
+    const b = (await getBrainRow(proyectoId)).brain as Brain | null
+    if (!b) return ''
+    const parts = [
+      b.resumen ? `Resumen: ${b.resumen}` : '',
+      ...(b.herramientas || []).map((h) => `- Herramienta ${h.nombre}: ${h.que_hace || ''} ${h.detalle || ''}`.trim()),
+      ...(b.integraciones || []).map((i) => `- Integración ${i.nombre}: ${i.uso || ''} ${i.detalle || ''}`.trim()),
+      ...(b.conocimiento || []).filter((k) => /log|registro|mcp|conversaci|llamada/i.test(`${k.nombre} ${k.detalle}`)).map((k) => `- ${k.nombre}: ${k.detalle}`),
+    ].filter(Boolean)
+    return parts.join('\n').slice(0, 12_000)
+  } catch {
+    return ''
+  }
+}
 
 function normalizeSource(v: unknown, servers: string[]): SourceMap | null {
   if (!v || typeof v !== 'object') return null
@@ -63,6 +92,10 @@ function normalizeSource(v: unknown, servers: string[]): SourceMap | null {
     detail_id_arg: o.detail_id_arg ? String(o.detail_id_arg) : null,
     aproximado: Boolean(o.aproximado),
     nota: o.nota ? String(o.nota).slice(0, 500) : null,
+    por_dia: Boolean(o.por_dia),
+    id_pattern: o.id_pattern && idRegex(String(o.id_pattern)) ? String(o.id_pattern).slice(0, 200) : null,
+    detail_args: plainObj(o.detail_args),
+    detail_page_arg: o.detail_page_arg ? String(o.detail_page_arg) : null,
   }
 }
 
@@ -72,7 +105,7 @@ function toolCatalog(list: { servidor: string; tools: { name: string; descriptio
       (s) =>
         `Servidor «${s.servidor}»:\n` +
         s.tools
-          .map((t) => `- ${t.name}: ${(t.description || '').slice(0, 300)} · argumentos: ${JSON.stringify((t.inputSchema as { properties?: unknown })?.properties ?? {})}`)
+          .map((t) => `- ${t.name}: ${(t.description || '').slice(0, 1500)} · argumentos: ${JSON.stringify((t.inputSchema as { properties?: unknown })?.properties ?? {})}`)
           .join('\n')
     )
     .join('\n\n')
@@ -83,9 +116,12 @@ async function sample(conns: Conn[], src: SourceMap): Promise<{ ok: boolean; tex
   const c = conns.find((x) => x.nombre === src.servidor) || conns[0]
   const hasta = new Date()
   const desde = new Date(hasta.getTime() - 7 * 86400000)
-  const r = await callMcpTool(c.conn, src.list_tool, fillArgs(src.list_args, { desde, hasta, pagina: 1, offset: 0, limite: src.page_size }))
+  // Día a día: se prueba con ayer
+  const dia = src.por_dia ? new Date(Date.UTC(hasta.getUTCFullYear(), hasta.getUTCMonth(), hasta.getUTCDate() - 1)) : undefined
+  const r = await callMcpTool(c.conn, src.list_tool, fillArgs(src.list_args, { desde, hasta, pagina: 1, offset: 0, limite: src.page_size, dia }))
   if (!r.ok) return { ok: false, text: r.error, found: 0, parsed: false }
-  const { items, parsed } = itemsFromPage(r.resultado, src)
+  if (r.esError) return { ok: false, text: r.resultado, found: 0, parsed: false }
+  const { items, parsed } = itemsFromPage(r.resultado, src, dia)
   return { ok: true, text: r.resultado, found: items.length, parsed }
 }
 
@@ -104,11 +140,12 @@ export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) =>
     if (info && 'tools' in info) catalog.push({ servidor: c.nombre, tools: info.tools })
   }
   const servers = conns.map((c) => c.nombre)
+  const brain = await brainContext(proyectoId)
   const ask = async (extra: string) => {
     const r = await qaChat(
       [
         { role: 'system', content: MAP_PROMPT },
-        { role: 'user', content: `${toolCatalog(catalog)}${extra}` },
+        { role: 'user', content: `${toolCatalog(catalog)}${brain ? `\n\nLo que sabe el cerebro del sistema:\n${brain}` : ''}${extra}` },
       ],
       { json: true, maxTokens: 4000 }
     )
@@ -153,7 +190,11 @@ export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) =>
     if (why) problems.push(why)
   }
   if (!checked.length && !problems.length) problems.push('El MCP no tiene herramientas para listar conversaciones o llamadas.')
-  return { sources: checked, problema: problems.length ? problems.join(' ') : null, checked_at: new Date().toISOString() }
+  // Si hay un listado exacto por actividad, sobran las aproximaciones (y sus avisos)
+  const exact = checked.filter((s) => !s.aproximado)
+  const sources = exact.length ? exact : checked
+  const problema = exact.length ? null : problems.length ? problems.join(' ') : null
+  return { sources, problema, checked_at: new Date().toISOString(), version: MAP_VERSION }
 }
 
 export type CensusResult = {
@@ -206,19 +247,27 @@ export async function runCensus(
       continue
     }
     const seen = new Set<string>()
+    // Día a día (del más reciente al más antiguo) o todo el periodo de una vez
+    const dias: (Date | undefined)[] = src.por_dia ? daysToList(desde, hasta) : [undefined]
+    let fail = false
+    for (const dia of dias) {
+    if (fail || out.truncado) break
     for (let page = 0; page < MAX_PAGES; page++) {
       check()
-      const args = fillArgs(src.list_args, { desde, hasta, pagina: page + 1, offset: page * src.page_size, limite: src.page_size })
+      const args = fillArgs(src.list_args, { desde, hasta, pagina: page + 1, offset: page * src.page_size, limite: src.page_size, dia })
       const r = await callMcpTool(c.conn, src.list_tool, args).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
       if (!r.ok || r.esError) {
         out.verificable = false
+        fail = true
         motivos.push(`«${src.list_tool}» dio error al listar: ${(r.ok ? r.resultado : r.error).slice(0, 200)}`)
         break
       }
-      const { items, parsed } = itemsFromPage(r.resultado, src)
-      await onPage?.(out.items.length + items.length, `${src.fuente} · página ${page + 1}`)
+      const { items, parsed } = itemsFromPage(r.resultado, src, dia)
+      const dayLabel = dia ? ` · ${dia.toISOString().slice(8, 10)}/${dia.toISOString().slice(5, 7)}` : ''
+      await onPage?.(out.items.length + items.length, `${src.fuente}${dayLabel} · página ${page + 1}`)
       if (!parsed) {
         out.verificable = false
+        fail = true
         motivos.push(
           r.resultado.length >= 59_000
             ? `Cada página de «${src.list_tool}» ocupa más de lo que se puede leer de una vez: hay que pedir páginas más pequeñas (vuelve a detectar el MCP).`
@@ -257,6 +306,7 @@ export async function runCensus(
         motivos.push(`«${src.list_tool}» tiene más de ${MAX_PAGES} páginas.`)
       }
     }
+    }
   }
   out.motivo = motivos.length ? motivos.join(' ') : null
   const kept = keepNewest(out.items, max)
@@ -272,10 +322,20 @@ export async function readConversation(conns: Conn[], mapping: VigMapping, item:
   const src = mapping.sources.find((s) => s.fuente === item.fuente)
   if (!src?.detail_tool || !src.detail_id_arg) return { ok: true, text: JSON.stringify(item.raw) }
   const c = conns.find((x) => x.nombre === src.servidor) || conns[0]
+  // Los ids numéricos cortos van como número; los teléfonos y lo sacado con id_pattern, como texto
   const idNum = Number(item.id)
-  const r = await callMcpTool(c.conn, src.detail_tool, { [src.detail_id_arg]: Number.isFinite(idNum) && String(idNum) === item.id ? idNum : item.id }).catch(
-    (e) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) })
-  )
-  if (!r.ok) return { ok: false, text: r.error }
-  return r.esError ? { ok: false, text: r.resultado.slice(0, 300) } : { ok: true, text: r.resultado }
+  const idArg = !src.id_pattern && item.id.length < 8 && Number.isFinite(idNum) && String(idNum) === item.id ? idNum : item.id
+  const pages: string[] = []
+  for (let page = 1; page <= DETAIL_MAX_PAGES; page++) {
+    const args = { ...(src.detail_args || {}), [src.detail_id_arg]: idArg, ...(src.detail_page_arg && page > 1 ? { [src.detail_page_arg]: page } : {}) }
+    const r = await callMcpTool(c.conn, src.detail_tool, args).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
+    if (!r.ok) return pages.length ? { ok: true, text: pages.join('\n') } : { ok: false, text: r.error }
+    if (r.esError) return pages.length ? { ok: true, text: pages.join('\n') } : { ok: false, text: r.resultado.slice(0, 300) }
+    pages.push(r.resultado)
+    if (!src.detail_page_arg || !hasNextPage(r.resultado)) break
+  }
+  return { ok: true, text: pages.join('\n') }
 }
+
+/** Una conversación larga se lee como mucho en estas páginas. */
+const DETAIL_MAX_PAGES = 5

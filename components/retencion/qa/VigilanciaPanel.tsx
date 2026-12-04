@@ -696,7 +696,7 @@ export default function VigilanciaPanel({
                             <span className="flex items-start justify-between gap-2">
                               <span className="font-medium capitalize">{src.fuente}</span>
                               <span className={`${s.tag} ${src.aproximado ? s.tagAmber : src.date_filter || src.date_field ? s.tagGreen : s.tagRed}`}>
-                                {src.aproximado ? 'aproximado' : src.date_filter ? 'filtra por día' : src.date_field ? 'con fecha' : 'sin fecha'}
+                                {src.aproximado ? 'aproximado' : src.por_dia ? 'día a día' : src.date_filter ? 'filtra por día' : src.date_field ? 'con fecha' : 'sin fecha'}
                               </span>
                             </span>
                             {src.aproximado && src.nota && <span className={s.liSub}>{src.nota}</span>}

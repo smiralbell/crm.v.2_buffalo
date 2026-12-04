@@ -32,13 +32,26 @@ export type SourceMap = {
   aproximado?: boolean
   /** Qué se queda fuera con esta aproximación */
   nota?: string | null
+  /** La lista se pide día a día (la herramienta recibe un solo día: {fecha} / {fecha_dma}) */
+  por_dia?: boolean
+  /** Expresión regular con un grupo que saca el id del campo id_field (p. ej. el teléfono de «34600…_03-12-2026.log»); lo que no encaja se descarta */
+  id_pattern?: string | null
+  /** Argumentos fijos de la herramienta de detalle (p. ej. {"por_pagina": 500}) */
+  detail_args?: Record<string, unknown>
+  /** Argumento de página de la herramienta de detalle, para leer la conversación entera si viene en varias páginas */
+  detail_page_arg?: string | null
 }
+
+/** Sube cuando cambia la forma de detectar: los mapas anteriores se vuelven a detectar solos. */
+export const MAP_VERSION = 2
 
 export type VigMapping = {
   sources: SourceMap[]
   /** Si no se pueden contar las conversaciones de un día, por qué (y qué falta en el MCP) */
   problema: string | null
   checked_at: string | null
+  /** Con qué versión de la detección se hizo (ver MAP_VERSION) */
+  version?: number
 }
 
 export type VigConfig = {

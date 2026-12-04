@@ -22,7 +22,7 @@ import {
   startVigRun,
   vigHeartbeat,
 } from './store'
-import type { CensusItem, ConvReview, Coverage, DayMetrics, VigMapping } from './types'
+import { MAP_VERSION, type CensusItem, type ConvReview, type Coverage, type DayMetrics, type VigMapping } from './types'
 
 const TZ = 'Europe/Madrid'
 const PARALLEL = 3
@@ -259,7 +259,8 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     // 1. Cómo leer el MCP (se detecta la primera vez o si se perdió)
     let mapping = cfg.mapping
     await vigHeartbeat(runId, { done: 0, total: 0, cost_usd: 0, fase: 'mapa', detalle: 'Conectando con el MCP del cliente' })
-    if (conns.length && (!mapping || !mapping.sources.length)) {
+    // También si el mapa es de una versión anterior de la detección (p. ej. aproximado sin mirar los logs)
+    if (conns.length && (!mapping || !mapping.sources.length || (mapping.version ?? 1) < MAP_VERSION)) {
       await vigHeartbeat(runId, { done: 0, total: 0, cost_usd: 0, fase: 'mapa', detalle: 'Aprendiendo a listar las conversaciones del MCP' })
       mapping = await raceStop(key, detectMapping(proyectoId, meter))
       await saveVigConfig(proyectoId, { mapping })

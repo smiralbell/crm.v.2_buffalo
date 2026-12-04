@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dma, fillArgs, findItems, inPeriod, itemsFromPage, keepNewest, parseDate, parseLoose, reviewFrom, unverifiableReason } from './census-parse'
+import { daysToList, dma, fillArgs, hasNextPage, findItems, inPeriod, itemsFromPage, keepNewest, parseDate, parseLoose, reviewFrom, unverifiableReason } from './census-parse'
 import { digestLine, semaforo } from './semaforo'
 import { cleanPhones, type Coverage, type DayMetrics, type SourceMap } from './types'
 
@@ -168,5 +168,62 @@ describe('números de WhatsApp del parte', () => {
     expect(cleanPhones(['+34 600 11 22 33', '34600112233', '123', 'abc'])).toEqual(['34600112233'])
     expect(cleanPhones('34600112233, 34611223344')).toEqual(['34600112233', '34611223344'])
     expect(cleanPhones(null)).toEqual([])
+  })
+})
+
+describe('listado por actividad día a día (logs por contacto)', () => {
+  const logs: SourceMap = {
+    ...src,
+    fuente: 'conversaciones y llamadas',
+    list_tool: 'listar_logs',
+    list_args: { fecha: '{fecha_dma}' },
+    items_path: 'datos.archivos',
+    id_field: 'nombre',
+    id_pattern: '^([0-9]{8,15})_',
+    date_field: null,
+    date_filter: true,
+    por_dia: true,
+    page_mode: 'none',
+  }
+  const page = JSON.stringify({
+    aviso: 'x',
+    datos: {
+      total: 4,
+      archivos: [
+        { nombre: '03-12-2026.log', lineas: 670 },
+        { nombre: '34600000001_03-12-2026.log', lineas: 15 },
+        { nombre: '34600000002_03-12-2026.log', lineas: 114 },
+        { nombre: 'emails_03-12-2026.log', lineas: 53 },
+      ],
+    },
+  })
+
+  it('saca el teléfono del nombre del archivo y descarta el log general y el de correos', () => {
+    const dia = new Date('2026-12-03T00:00:00Z')
+    const { items, parsed } = itemsFromPage(page, logs, dia)
+    expect(parsed).toBe(true)
+    expect(items.map((i) => i.id)).toEqual(['34600000001', '34600000002'])
+    expect(items[0].at).toBe('2026-12-03T00:00:00.000Z')
+  })
+
+  it('rellena {fecha_dma} con el día que se lista', () => {
+    const a = fillArgs(logs.list_args, { desde: new Date('2026-12-01T05:30:00Z'), hasta: new Date('2026-12-04T05:30:00Z'), pagina: 1, offset: 0, limite: 50, dia: new Date('2026-12-03T00:00:00Z') })
+    expect(a).toEqual({ fecha: '03-12-2026' })
+  })
+
+  it('lista los días del periodo, del más reciente al más antiguo, y el primero desde la hora de inicio', () => {
+    const d = daysToList(new Date('2026-12-02T05:30:00Z'), new Date('2026-12-04T05:30:00Z'))
+    expect(d.map((x) => x.toISOString())).toEqual(['2026-12-04T00:00:00.000Z', '2026-12-03T00:00:00.000Z', '2026-12-02T05:30:00.000Z'])
+    // Los del periodo siempre cuentan
+    for (const x of d) expect(inPeriod({ fuente: 'c', id: '1', at: x.toISOString(), raw: {} }, new Date('2026-12-02T05:30:00Z'), new Date('2026-12-04T05:30:00Z'), true)).toBe(true)
+  })
+
+  it('un listado día a día cuenta como filtrado por fecha', () => {
+    expect(unverifiableReason({ ...logs, date_filter: false })).toBeNull()
+  })
+
+  it('sabe si el detalle trae otra página', () => {
+    expect(hasNextPage(JSON.stringify({ datos: { paginacion: { hay_siguiente: true } } }))).toBe(true)
+    expect(hasNextPage(JSON.stringify({ datos: { paginacion: { hay_siguiente: false } } }))).toBe(false)
   })
 })

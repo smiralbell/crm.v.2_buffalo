@@ -76,7 +76,7 @@ export function parseDate(v: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-export type FillVars = { desde: Date; hasta: Date; pagina: number; offset: number; limite: number }
+export type FillVars = { desde: Date; hasta: Date; pagina: number; offset: number; limite: number; /** El día que se lista (herramientas día a día) */ dia?: Date }
 
 /** DD-MM-AAAA (UTC, como las demás fechas de los argumentos). */
 export function dma(d: Date): string {
@@ -94,6 +94,9 @@ export function fillArgs(template: Record<string, unknown>, v: FillVars): Record
     // Fechas a la española (DD-MM-AAAA), para los MCP que las piden así
     '{desde_dma}': dma(v.desde),
     '{hasta_dma}': dma(v.hasta),
+    // Un solo día (herramientas que listan día a día)
+    '{fecha}': (v.dia ?? v.desde).toISOString().slice(0, 10),
+    '{fecha_dma}': dma(v.dia ?? v.desde),
     '{pagina}': v.pagina,
     '{offset}': v.offset,
     '{limite}': v.limite,
@@ -116,20 +119,64 @@ export function fillArgs(template: Record<string, unknown>, v: FillVars): Record
   return out
 }
 
-/** Elementos de una página de la lista, con su id y su fecha. */
-export function itemsFromPage(text: string, src: SourceMap): { items: CensusItem[]; parsed: boolean } {
+/** ¿La respuesta dice que hay otra página? (paginacion.hay_siguiente, has_more…) */
+export function hasNextPage(text: string): boolean {
+  const seek = (v: unknown, depth: number): boolean => {
+    if (!v || typeof v !== 'object' || depth > 3) return false
+    const o = v as Record<string, unknown>
+    for (const k of ['hay_siguiente', 'has_more', 'hasMore', 'has_next']) if (o[k] === true) return true
+    return Object.values(o).some((x) => seek(x, depth + 1))
+  }
+  return seek(parseLoose(text), 0)
+}
+
+/** La expresión de id_pattern, o null si no hay o no es válida. */
+export function idRegex(pattern: string | null | undefined): RegExp | null {
+  if (!pattern) return null
+  try {
+    return new RegExp(pattern)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Elementos de una página de la lista, con su id y su fecha.
+ * Con id_pattern, el id es lo que captura la expresión (lo que no encaja se descarta).
+ * Si la lista es de un día (`dia`) y no trae fecha, se toma ese día.
+ */
+export function itemsFromPage(text: string, src: SourceMap, dia?: Date): { items: CensusItem[]; parsed: boolean } {
   const data = parseLoose(text)
   const list = findItems(data, src.items_path)
   if (!list) return { items: [], parsed: false }
+  const re = idRegex(src.id_pattern)
   const items: CensusItem[] = []
   for (const raw of list) {
-    if (!raw || typeof raw !== 'object') continue
-    const id = getPath(raw, src.id_field)
-    if (id == null || id === '') continue
-    const at = src.date_field ? parseDate(getPath(raw, src.date_field)) : null
-    items.push({ fuente: src.fuente, id: String(id), at: at ? at.toISOString() : null, raw })
+    if (raw == null) continue
+    const rawId = typeof raw === 'object' ? getPath(raw, src.id_field) : raw
+    if (rawId == null || rawId === '' || typeof rawId === 'object') continue
+    let id = String(rawId)
+    if (re) {
+      const m = id.match(re)
+      if (!m) continue
+      id = m[1] ?? m[0]
+      if (!id) continue
+    }
+    const at = (src.date_field && typeof raw === 'object' ? parseDate(getPath(raw, src.date_field)) : null) ?? dia ?? null
+    items.push({ fuente: src.fuente, id, at: at ? at.toISOString() : null, raw })
   }
   return { items, parsed: true }
+}
+
+/**
+ * Los días (en UTC, como los MCP) que toca listar entre desde y hasta, del más reciente al más
+ * antiguo. Cada uno con la hora desde la que cuenta: el primer día, desde `desde`; los demás, desde las 00:00.
+ */
+export function daysToList(desde: Date, hasta: Date, max = 31): Date[] {
+  const out: Date[] = []
+  const start = Date.UTC(desde.getUTCFullYear(), desde.getUTCMonth(), desde.getUTCDate())
+  for (let t = start; t < hasta.getTime() && out.length < max; t += 86_400_000) out.push(new Date(Math.max(t, desde.getTime())))
+  return out.reverse()
 }
 
 /** ¿Este elemento es del periodo? Sin fecha, solo vale si la herramienta ya filtra por fecha. */
@@ -141,7 +188,7 @@ export function inPeriod(item: CensusItem, desde: Date, hasta: Date, toolFilters
 
 /** Por qué no se puede contar una fuente de forma fiable (o null si se puede). */
 export function unverifiableReason(src: SourceMap): string | null {
-  if (!src.date_filter && !src.date_field) {
+  if (!src.date_filter && !src.date_field && !src.por_dia) {
     return `«${src.list_tool}» no filtra por fecha ni devuelve la fecha de cada ${src.fuente}: no se puede saber cuáles son del día. Hay que añadir al MCP un filtro desde/hasta o la fecha en la lista.`
   }
   return null
