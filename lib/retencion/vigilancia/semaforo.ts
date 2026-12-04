@@ -27,6 +27,8 @@ export function semaforo(input: {
   if (m.dudosas > 0) naranja.push(`${m.dudosas} dudosa${m.dudosas === 1 ? '' : 's'}`)
   if (c.revisadas < c.total) naranja.push(`${c.total - c.revisadas} sin poder leer`)
   if (c.truncado) naranja.push('la lista llegó al tope: puede haber más')
+  // Sin un listado por actividad no se puede asegurar que se han leído todas
+  if (c.aproximado) naranja.push('recuento aproximado: el MCP no lista por actividad')
   if (naranja.length) return { estado: 'naranja', razones: naranja }
 
   return { estado: 'verde', razones: [c.total === 0 ? 'Sin conversaciones en el día' : 'Leídas todas, sin incumplimientos'] }

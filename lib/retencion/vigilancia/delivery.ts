@@ -5,6 +5,7 @@ import { esNotable, experienciaLine, experienciaResumen } from './experiencia'
 import { digestLine } from './semaforo'
 import {
   claimDigest,
+  getVigConfig,
   getVigRun,
   getWeekly,
   hasWeeklyFor,
@@ -235,13 +236,23 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
     }
   }
 
-  // 3. El parte de la mañana a los socios
+  // 3. El parte de la mañana: a los socios (de los clientes que lo tienen activado) y a los números elegidos de cada cliente
   if (minutes >= DIGEST_AT && (!pendingDay || minutes >= DIGEST_LATEST)) {
     if (!(await claimDigest(yesterday))) return
-    const lines: string[] = []
-    for (const p of projects) lines.push(lineFor(p.name, await latestRunForDay(p.proyecto_id, yesterday)))
     const fecha = new Date(`${yesterday}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' })
-    const example = projects[0]?.name.split(/\s+/)[0] || 'cliente'
+    const lines: string[] = []
+    const paraSocios: string[] = []
+    for (const p of projects) {
+      const line = lineFor(p.name, await latestRunForDay(p.proyecto_id, yesterday))
+      const cfg = await getVigConfig(p.proyecto_id)
+      if (cfg.wa_socios) {
+        lines.push(line)
+        paraSocios.push(p.name)
+      }
+      if (cfg.wa_numeros.length) await sendToNumbers(cfg.wa_numeros, [`Vigilancia · ${p.name} · ${fecha}`, '', line].join('\n'))
+    }
+    if (!lines.length) return
+    const example = paraSocios[0]?.split(/\s+/)[0] || 'cliente'
     const text = [
       `Vigilancia · ${fecha}`,
       '',
@@ -254,5 +265,24 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
     const { notify } = await import('@/lib/notifications/notify')
     await notify({ event: 'vigilancia_diaria', subject: '[CRM] Vigilancia de los clientes', text, url: '/retencion', dedupeKey: `vigilancia-${yesterday}` })
   }
+}
+
+/** Manda el parte de un cliente a sus números de WhatsApp (uno a uno: si uno falla, siguen los demás). */
+async function sendToNumbers(numeros: string[], text: string): Promise<void> {
+  const { sendWhatsAppText } = await import('@/lib/whatsapp-agent/evolution-api')
+  for (const n of numeros) {
+    await sendWhatsAppText(n, text).catch((e) => console.warn('[vigilancia] parte a …', n.slice(-4), e instanceof Error ? e.message : e))
+  }
+}
+
+/** Manda ya el último parte de un cliente a sus números (botón «Probar» del nodo WhatsApp). */
+export async function sendTestDigest(proyectoId: string): Promise<{ enviados: number }> {
+  const cfg = await getVigConfig(proyectoId)
+  if (!cfg.wa_numeros.length) throw new Error('Añade al menos un número.')
+  const { rows } = await query<{ name: string }>(`SELECT COALESCE(name, 'Proyecto') AS name FROM proyectos WHERE id = $1`, [proyectoId])
+  const name = rows[0]?.name || 'Proyecto'
+  const run = (await listVigRuns(proyectoId, 30)).find((r) => r.trigger !== 'prueba' && r.status !== 'running')
+  await sendToNumbers(cfg.wa_numeros, [`Vigilancia · ${name} (mensaje de prueba)`, '', lineFor(name, run || null)].join('\n'))
+  return { enviados: cfg.wa_numeros.length }
 }
 

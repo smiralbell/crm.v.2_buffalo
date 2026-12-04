@@ -78,6 +78,12 @@ export function parseDate(v: unknown): Date | null {
 
 export type FillVars = { desde: Date; hasta: Date; pagina: number; offset: number; limite: number }
 
+/** DD-MM-AAAA (UTC, como las demás fechas de los argumentos). */
+export function dma(d: Date): string {
+  const iso = d.toISOString().slice(0, 10)
+  return `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`
+}
+
 /** Sustituye los marcadores {desde}… en los argumentos de la lista. */
 export function fillArgs(template: Record<string, unknown>, v: FillVars): Record<string, unknown> {
   const map: Record<string, string | number> = {
@@ -85,6 +91,9 @@ export function fillArgs(template: Record<string, unknown>, v: FillVars): Record
     '{hasta}': v.hasta.toISOString(),
     '{desde_fecha}': v.desde.toISOString().slice(0, 10),
     '{hasta_fecha}': v.hasta.toISOString().slice(0, 10),
+    // Fechas a la española (DD-MM-AAAA), para los MCP que las piden así
+    '{desde_dma}': dma(v.desde),
+    '{hasta_dma}': dma(v.hasta),
     '{pagina}': v.pagina,
     '{offset}': v.offset,
     '{limite}': v.limite,

@@ -28,6 +28,10 @@ export type SourceMap = {
   page_size: number
   detail_tool: string | null
   detail_id_arg: string | null
+  /** No es un listado por actividad (p. ej. leads por fecha de alta): puede dejarse conversaciones fuera */
+  aproximado?: boolean
+  /** Qué se queda fuera con esta aproximación */
+  nota?: string | null
 }
 
 export type VigMapping = {
@@ -45,10 +49,20 @@ export type VigConfig = {
   model: string | null
   /** Segunda lectura de cada incumplimiento por otro auditor antes de darlo por bueno */
   verificar: boolean
+  /** El parte de la mañana va a los socios (en su mensaje de todos los clientes) */
+  wa_socios: boolean
+  /** Además (o en vez de a los socios), estos números de WhatsApp reciben el parte de este cliente */
+  wa_numeros: string[]
+}
+
+/** Números de WhatsApp limpios (solo cifras, de 8 a 15), sin repetir. */
+export function cleanPhones(v: unknown): string[] {
+  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,;\n]+/) : []
+  return Array.from(new Set(list.map((x) => String(x ?? '').replace(/\D/g, '')).filter((x) => x.length >= 8 && x.length <= 15))).slice(0, 20)
 }
 
 /** Cada revisión lee las conversaciones nuevas desde la anterior: como mucho, las 200 más recientes. */
-export const DEFAULT_VIG_CONFIG: VigConfig = { enabled: false, mapping: null, max_conversaciones: 200, model: null, verificar: true }
+export const DEFAULT_VIG_CONFIG: VigConfig = { enabled: false, mapping: null, max_conversaciones: 200, model: null, verificar: true, wa_socios: true, wa_numeros: [] }
 
 /** Una conversación o llamada del día, tal como la cuenta el recuento. */
 export type CensusItem = {
@@ -59,8 +73,12 @@ export type CensusItem = {
   raw: unknown
 }
 
+export type VigFase = 'mapa' | 'recuento' | 'revision' | 'cierre'
+
 export type Coverage = {
   verificable: boolean
+  /** El recuento es una aproximación (el MCP no lista por fecha de actividad): puede faltar alguna */
+  aproximado?: boolean
   /** Por qué no se puede verificar, o qué limita la cobertura */
   motivo: string | null
   total: number
@@ -168,7 +186,17 @@ export type VigRun = {
   coverage: Coverage | null
   metrics: DayMetrics | null
   /** `cost_usd`: lo gastado hasta ahora, en directo */
-  progress: { done: number; total: number; cost_usd?: number | null } | null
+  progress: {
+    done: number
+    total: number
+    cost_usd?: number | null
+    /** En qué paso va: entender el MCP, contar, revisar una a una o cerrar el día */
+    fase?: VigFase
+    /** Qué está haciendo ahora mismo (p. ej. «página 3 · 120 encontradas») */
+    detalle?: string
+    /** Encontradas en el recuento (antes de quedarse con las más recientes) */
+    encontradas?: number
+  } | null
   usage: BrainUsage | null
   error: string | null
   started_at: string

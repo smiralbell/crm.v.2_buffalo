@@ -6,7 +6,7 @@ import { readJson } from './http'
 import { FlowNode, LineWire, ProgressRing, timeAgo } from './FlowBits'
 import { usd } from './BrainPanel'
 import ModelPicker, { shortModel } from './ModelPicker'
-import { ESTADO_LABEL, type ConvReview, type Estado, type ExperienciaMetrics, type VigConfig, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
+import { ESTADO_LABEL, type ConvReview, type Estado, type ExperienciaMetrics, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
 import { experienciaLine, FRICCION_LABEL, MOTIVO_LABEL } from '@/lib/retencion/vigilancia/experiencia'
 
 type Data = {
@@ -28,6 +28,149 @@ const VEREDICTO: Record<ConvReview['veredicto'], { t: string; cls: string }> = {
   incumple: { t: 'Incumple', cls: s.tagRed },
   dudosa: { t: 'Dudosa', cls: s.tagAmber },
   error: { t: 'Sin leer', cls: '' },
+}
+
+/** Los pasos de una revisión, en orden, y cuánto pesan en el porcentaje total. */
+const FASE_ORDEN: Record<VigFase, number> = { mapa: 0, recuento: 1, revision: 2, cierre: 3 }
+const FASES: { id: VigFase; t: string }[] = [
+  { id: 'mapa', t: 'Conectar con el MCP' },
+  { id: 'recuento', t: 'Contar conversaciones' },
+  { id: 'revision', t: 'Leer una a una' },
+  { id: 'cierre', t: 'Calcular el estado' },
+]
+function pctTotal(fase: VigFase, pctRevision: number): number {
+  if (fase === 'mapa') return 3
+  if (fase === 'recuento') return 8
+  if (fase === 'revision') return 12 + Math.round(pctRevision * 0.83)
+  return 97
+}
+
+/** Los cuatro pasos de la revisión en curso: hecho, en marcha o pendiente. */
+function FasesRun({ fase, pct, detalle, dark }: { fase: VigFase; pct: number; detalle?: string; dark?: boolean }) {
+  const cur = FASE_ORDEN[fase]
+  return (
+    <ol className="flex flex-col gap-1.5">
+      {FASES.map((f, i) => {
+        const done = i < cur
+        const on = i === cur
+        return (
+          <li key={f.id} className={`flex items-center gap-2 text-[13px] ${on ? (dark ? 'text-white' : 'text-gray-900') : done ? (dark ? 'text-white/70' : 'text-gray-600') : dark ? 'text-white/35' : 'text-gray-400'}`}>
+            {done ? (
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-[10px] text-white">✓</span>
+            ) : on ? (
+              <Loader2 className="h-4 w-4 animate-spin text-sky-500" />
+            ) : (
+              <span className={`h-4 w-4 rounded-full border ${dark ? 'border-white/25' : 'border-gray-300'}`} />
+            )}
+            <span className={on ? 'font-medium' : ''}>{f.t}</span>
+            {on && f.id === 'revision' && <span className="tabular-nums">· {pct}%</span>}
+            {on && detalle && <span className={`truncate ${dark ? 'text-white/50' : 'text-gray-400'}`}>· {detalle}</span>}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+/** A quién llega el parte de la mañana: los socios (sí/no) y los números de WhatsApp de este cliente. */
+function WaDestinos({
+  cfg,
+  isAdmin,
+  busy,
+  onPatch,
+  onTest,
+}: {
+  cfg: VigConfig
+  isAdmin: boolean
+  busy: string | null
+  onPatch: (patch: Partial<Pick<VigConfig, 'wa_socios' | 'wa_numeros'>>) => Promise<unknown>
+  onTest: () => Promise<{ wa_enviados?: number } | null>
+}) {
+  const [nuevo, setNuevo] = useState('')
+  const [aviso, setAviso] = useState('')
+  const numeros = cfg.wa_numeros || []
+  const limpio = nuevo.replace(/[^\d]/g, '')
+  const valido = limpio.length >= 8 && limpio.length <= 15
+  const add = async () => {
+    if (!valido) return
+    setAviso('')
+    await onPatch({ wa_numeros: [...numeros, limpio] })
+    setNuevo('')
+  }
+  const test = async () => {
+    setAviso('')
+    const r = await onTest()
+    if (r?.wa_enviados != null) setAviso(`Enviado a ${r.wa_enviados} número${r.wa_enviados === 1 ? '' : 's'}. Si no llega, revisa el número (con prefijo de país).`)
+  }
+  const disabled = !isAdmin || busy === 'config'
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+      <label className="flex cursor-pointer items-center justify-between gap-3">
+        <span>
+          <span className="block text-sm font-medium text-gray-900">Enviar a los socios</span>
+          <span className="block text-[12px] text-gray-500">En su mensaje de cada mañana con todos los clientes.</span>
+        </span>
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-emerald-600"
+          checked={cfg.wa_socios !== false}
+          disabled={disabled}
+          onChange={(e) => void onPatch({ wa_socios: e.target.checked })}
+        />
+      </label>
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-gray-900">Otros números</span>
+        {numeros.length ? (
+          <div className="flex flex-wrap gap-1.5">
+            {numeros.map((n) => (
+              <span key={n} className="inline-flex items-center gap-1 rounded-full bg-gray-100 py-1 pl-3 pr-1 text-[13px] tabular-nums text-gray-800">
+                +{n}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    aria-label={`Quitar +${n}`}
+                    disabled={disabled}
+                    className="flex h-5 w-5 items-center justify-center rounded-full text-gray-500 hover:bg-gray-200"
+                    onClick={() => void onPatch({ wa_numeros: numeros.filter((x) => x !== n) })}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[12px] text-gray-500">Ninguno. Añade los móviles que quieres que reciban el parte de este cliente.</p>
+        )}
+        {isAdmin && (
+          <div className="flex gap-2">
+            <input
+              value={nuevo}
+              onChange={(e) => setNuevo(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void add()}
+              inputMode="tel"
+              placeholder="34 600 000 000 (con prefijo)"
+              className="min-w-0 flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400"
+            />
+            <button type="button" className={s.btn} disabled={disabled || !valido || numeros.length >= 20} onClick={() => void add()}>
+              Añadir
+            </button>
+          </div>
+        )}
+        {nuevo && !valido && <p className="text-[12px] text-amber-700">Pon el número completo con el prefijo del país (de 8 a 15 cifras).</p>}
+      </div>
+      {cfg.wa_socios === false && !numeros.length && (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Sin socios ni números, el parte de este cliente no le llega a nadie.</p>
+      )}
+      {isAdmin && numeros.length > 0 && (
+        <button type="button" className={ws.hudBtn} disabled={busy === 'wa_test'} onClick={() => void test()}>
+          {busy === 'wa_test' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MessageCircle className="h-3.5 w-3.5" />}
+          Mandar el último parte ahora a estos números
+        </button>
+      )}
+      {aviso && <p className="text-[12px] text-emerald-700">{aviso}</p>}
+    </div>
+  )
 }
 
 const fechaHora = (iso: string) =>
@@ -231,7 +374,7 @@ export default function VigilanciaPanel({
       const d = await readJson<any>(res)
       if (d.config) setData(d as Data)
       if (!res.ok) throw new Error(d.error || 'Error')
-      return d as Data & { run_id?: string; weekly_id?: string }
+      return d as Data & { run_id?: string; weekly_id?: string; wa_enviados?: number }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error')
       return null
@@ -294,6 +437,14 @@ export default function VigilanciaPanel({
   const estadoNode = lastOk?.estado
   const progress = current?.progress
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0
+  // En qué paso va la revisión en curso: los nodos se encienden uno detrás de otro
+  const fase: VigFase | null = current ? progress?.fase ?? (progress?.total ? 'revision' : 'recuento') : null
+  const step = fase ? FASE_ORDEN[fase] : -1
+  const isTest = current?.trigger === 'prueba'
+  const totalPct = fase ? pctTotal(fase, pct) : 0
+  const aproximado = Boolean(mapping?.sources.some((x) => x.aproximado) || lastOk?.coverage?.aproximado)
+  const waNumeros = cfg?.wa_numeros ?? []
+  const waDestinos = [cfg?.wa_socios !== false ? 'Socios' : '', waNumeros.length ? `${waNumeros.length} número${waNumeros.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' + ')
 
   return (
     <div className={`${s.canvas} rounded-[28px]`}>
@@ -302,7 +453,10 @@ export default function VigilanciaPanel({
           {running ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Revisando {progress ? `${progress.done}/${progress.total}` : '…'}
+              {isTest ? 'Prueba' : 'Revisión'} · <span className="tabular-nums">{totalPct}%</span>
+              <span className="max-w-[260px] truncate text-gray-500">
+                · {fase === 'revision' ? `${progress?.done ?? 0}/${progress?.total ?? '?'} leídas` : progress?.detalle || FASES.find((f) => f.id === fase)?.t}
+              </span>
               {progress?.cost_usd != null && <span className="tabular-nums text-gray-500">· {usd(progress.cost_usd)}</span>}
             </>
           ) : lastOk?.estado ? (
@@ -366,47 +520,65 @@ export default function VigilanciaPanel({
           <FlowNode
             icon={Clock}
             title="Disparador"
-            sub={cfg?.enabled ? 'Cada día · 5:30' : 'Apagado'}
-            state={cfg?.enabled ? 'done' : 'dim'}
+            sub={current ? (isTest ? 'Prueba en marcha' : current.trigger === 'cron' ? 'Revisión de las 5:30' : 'Revisión a mano') : cfg?.enabled ? 'Cada día · 5:30' : 'Apagado'}
+            state={current ? 'done' : cfg?.enabled ? 'done' : 'dim'}
             selected={sheet === 'disparador'}
             onClick={() => setSheet(sheet === 'disparador' ? null : 'disparador')}
           />
-          <LineWire lit={mapOk} />
+          <LineWire lit={current ? true : mapOk} />
           <FlowNode
             icon={ListChecks}
             title="Recuento"
             sub={
-              !mcpOk
-                ? 'Sin MCP'
-                : !mapOk
-                  ? mapping?.problema
-                    ? 'Sin verificar'
-                    : 'Por detectar'
-                  : lastOk?.coverage
-                    ? `${lastOk.coverage.total} el ${dia(lastOk.day)}`
-                    : `${mapping!.sources.length} fuente${mapping!.sources.length === 1 ? '' : 's'}`
+              current && step <= 1
+                ? progress?.detalle || (step === 0 ? 'Conectando con el MCP…' : 'Contando…')
+                : current
+                  ? `${progress?.encontradas ?? progress?.total ?? 0} encontradas${aproximado ? ' · aprox.' : ''}`
+                  : !mcpOk
+                    ? 'Sin MCP'
+                    : !mapOk
+                      ? mapping?.problema
+                        ? 'Sin verificar'
+                        : 'Por detectar'
+                      : lastOk?.coverage
+                        ? `${lastOk.coverage.total} el ${dia(lastOk.day)}${aproximado ? ' · aprox.' : ''}`
+                        : `${mapping!.sources.length} fuente${mapping!.sources.length === 1 ? '' : 's'}${aproximado ? ' · aprox.' : ''}`
             }
-            state={!mcpOk ? 'error' : mapOk && !mapping?.problema ? 'done' : mapping ? 'error' : 'idle'}
+            state={current ? (step <= 1 ? 'running' : 'done') : !mcpOk ? 'error' : mapOk && !mapping?.problema ? 'done' : mapping ? 'error' : 'idle'}
             selected={sheet === 'recuento'}
             onClick={() => setSheet(sheet === 'recuento' ? null : 'recuento')}
-          />
-          <LineWire lit={Boolean(lastOk)} />
+          >
+            {current && step <= 1 ? (
+              <span className="flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full bg-sky-50 px-2 text-[13px] font-semibold tabular-nums text-sky-700">
+                {progress?.encontradas ?? 0}
+              </span>
+            ) : undefined}
+          </FlowNode>
+          <LineWire lit={current ? step >= 2 : Boolean(lastOk)} />
           <FlowNode
             icon={BookOpenCheck}
             title="Revisión una a una"
-            sub={running ? `${progress?.done ?? 0}/${progress?.total ?? '?'} leídas` : `${data?.normas_activas ?? 0} normas`}
-            state={running ? 'running' : lastOk ? 'done' : brainReady ? 'idle' : 'dim'}
+            sub={
+              current
+                ? step < 2
+                  ? 'Esperando el recuento'
+                  : step === 2
+                    ? `${progress?.done ?? 0}/${progress?.total ?? '?'} leídas`
+                    : `${progress?.total ?? 0} leídas`
+                : `${data?.normas_activas ?? 0} normas`
+            }
+            state={current ? (step < 2 ? 'idle' : step === 2 ? 'running' : 'done') : lastOk ? 'done' : brainReady ? 'idle' : 'dim'}
             selected={sheet === 'revision'}
             onClick={() => setSheet(sheet === 'revision' ? null : 'revision')}
           >
-            {running ? <ProgressRing value={pct} /> : undefined}
+            {current && step >= 2 ? <ProgressRing value={step > 2 ? 100 : pct} done={step > 2} /> : undefined}
           </FlowNode>
-          <LineWire lit={Boolean(lastOk)} />
+          <LineWire lit={current ? step >= 3 : Boolean(lastOk)} />
           <FlowNode
             icon={AlertTriangle}
-            title="Estado del día"
-            sub={estadoNode ? ESTADO_LABEL[estadoNode] : 'Pendiente'}
-            state={estadoNode === 'rojo' ? 'error' : estadoNode ? 'done' : 'idle'}
+            title={isTest ? 'Resultado de la prueba' : 'Estado del día'}
+            sub={current ? (step === 3 ? 'Calculando…' : 'Pendiente') : estadoNode ? ESTADO_LABEL[estadoNode] : 'Pendiente'}
+            state={current ? (step === 3 ? 'running' : 'idle') : estadoNode === 'rojo' ? 'error' : estadoNode ? 'done' : 'idle'}
             selected={sheet === 'estado'}
             onClick={() => setSheet(sheet === 'estado' ? null : 'estado')}
           >
@@ -414,21 +586,29 @@ export default function VigilanciaPanel({
               <span className="h-4 w-4 rounded-full" style={{ background: estadoNode ? RING[estadoNode] : '#d4d4d8' }} />
             </span>
           </FlowNode>
-          <LineWire lit={Boolean(data?.weekly.length)} />
+          <LineWire lit={isTest ? false : Boolean(data?.weekly.length)} />
           <FlowNode
             icon={Lightbulb}
             title="Semana y mejoras"
-            sub={weeklyRunning ? 'Escribiendo…' : week?.status === 'ok' ? `${week.output?.mejoras.length ?? 0} mejoras` : 'Los lunes'}
-            state={weeklyRunning ? 'running' : week?.status === 'ok' ? 'done' : 'idle'}
+            sub={isTest ? 'No cuenta en pruebas' : weeklyRunning ? 'Escribiendo…' : week?.status === 'ok' ? `${week.output?.mejoras.length ?? 0} mejoras` : 'Los lunes'}
+            state={isTest ? 'dim' : weeklyRunning ? 'running' : week?.status === 'ok' ? 'done' : 'idle'}
             selected={sheet === 'semana'}
             onClick={() => setSheet(sheet === 'semana' ? null : 'semana')}
           />
-          <LineWire lit={Boolean(cfg?.enabled)} />
+          <LineWire lit={isTest ? false : Boolean(cfg?.enabled && waDestinos)} />
           <FlowNode
             icon={MessageCircle}
-            title="WhatsApp a los socios"
-            sub={cfg?.enabled ? 'Parte a las 8:30' : 'Apagado · activa la vigilancia'}
-            state={cfg?.enabled ? 'done' : 'dim'}
+            title="WhatsApp"
+            sub={
+              isTest
+                ? 'No se envía en pruebas'
+                : !cfg?.enabled
+                  ? 'Apagado · activa la vigilancia'
+                  : waDestinos
+                    ? `${waDestinos} · 8:30`
+                    : 'Sin destinatarios'
+            }
+            state={isTest || !cfg?.enabled ? 'dim' : waDestinos ? 'done' : 'error'}
             selected={sheet === 'whatsapp'}
             onClick={() => setSheet(sheet === 'whatsapp' ? null : 'whatsapp')}
           />
@@ -448,7 +628,7 @@ export default function VigilanciaPanel({
                     revision: 'Revisión una a una',
                     estado: 'Estado del día',
                     semana: 'Semana y posibles mejoras',
-                    whatsapp: 'WhatsApp a los socios',
+                    whatsapp: 'WhatsApp: a quién llega el parte',
                     pruebas: 'Pruebas y comparar modelos',
                   }[sheet]
                 }
@@ -462,7 +642,7 @@ export default function VigilanciaPanel({
             {sheet === 'disparador' && cfg && (
               <>
                 <p className="text-sm text-gray-600">
-                  Cada día a las 5:30 se revisa el día anterior entero. A las 8:30 llega el parte a los socios y los lunes, además, el informe de la semana.
+                  Cada día a las 5:30 se revisa el día anterior entero. A las 8:30 llega el parte por WhatsApp (a los socios y/o a los números del nodo WhatsApp) y los lunes, además, el informe de la semana.
                 </p>
                 <div className={ws.field}>
                   <label>Vigilancia</label>
@@ -515,10 +695,11 @@ export default function VigilanciaPanel({
                           <div key={`${src.servidor}-${src.list_tool}`} className={s.li}>
                             <span className="flex items-start justify-between gap-2">
                               <span className="font-medium capitalize">{src.fuente}</span>
-                              <span className={`${s.tag} ${src.date_filter || src.date_field ? s.tagGreen : s.tagRed}`}>
-                                {src.date_filter ? 'filtra por día' : src.date_field ? 'con fecha' : 'sin fecha'}
+                              <span className={`${s.tag} ${src.aproximado ? s.tagAmber : src.date_filter || src.date_field ? s.tagGreen : s.tagRed}`}>
+                                {src.aproximado ? 'aproximado' : src.date_filter ? 'filtra por día' : src.date_field ? 'con fecha' : 'sin fecha'}
                               </span>
                             </span>
+                            {src.aproximado && src.nota && <span className={s.liSub}>{src.nota}</span>}
                             <span className={s.liSub}>
                               Lista con «{src.list_tool}»{src.page_mode !== 'none' ? ` · por páginas de ${src.page_size}` : ''}
                               {src.detail_tool ? ` · abre cada una con «${src.detail_tool}»` : ' · la lista ya trae todo'}
@@ -535,6 +716,19 @@ export default function VigilanciaPanel({
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         {mapping.problema}
                       </p>
+                    )}
+                    {aproximado && (
+                      <div className="flex flex-col gap-1.5 rounded-2xl bg-amber-50 px-3 py-3 text-[13px] text-amber-900">
+                        <p className="flex items-start gap-2">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            <b>Recuento aproximado.</b> El MCP no tiene una herramienta que liste las conversaciones y llamadas por fecha de actividad, así que se cuentan por otro camino (por ejemplo, los leads del periodo) y alguna puede quedarse fuera. Por eso el día sale como mucho en naranja.
+                          </span>
+                        </p>
+                        <p className="pl-[22px] text-amber-800">
+                          Para que sea exacto, hay que añadir al MCP del cliente <code>listar_conversaciones(desde, hasta, pagina, por_pagina)</code> y <code>listar_llamadas(desde, hasta, pagina, por_pagina)</code>, filtradas por la fecha del último mensaje o de la llamada. Después, «Volver a detectar».
+                        </p>
+                      </div>
                     )}
                     {mapping?.checked_at && <p className="text-[12px] text-gray-400">Comprobado {timeAgo(mapping.checked_at)}</p>}
                     {isAdmin && (
@@ -599,12 +793,15 @@ export default function VigilanciaPanel({
                     Probar modelos con las últimas conversaciones
                   </button>
                 )}
-                {current && (
-                  <div className="flex items-center gap-3">
-                    <ProgressRing value={pct} />
-                    <p className="text-sm text-gray-700">
-                      Leyendo {progress?.done ?? 0} de {progress?.total ?? '?'} del {dia(current.day)}…
-                    </p>
+                {current && fase && (
+                  <div className="flex items-center gap-4 rounded-2xl bg-gray-50 p-4">
+                    <ProgressRing value={totalPct} />
+                    <div className="min-w-0 flex-1">
+                      <p className="mb-2 text-[13px] font-medium text-gray-800">
+                        {isTest ? 'Prueba en marcha' : `Revisión del ${dia(current.day)}`} · {totalPct}%
+                      </p>
+                      <FasesRun fase={fase} pct={pct} detalle={fase === 'revision' ? `${progress?.done ?? 0} de ${progress?.total ?? '?'}` : progress?.detalle} />
+                    </div>
                   </div>
                 )}
                 {!brainReady && (
@@ -810,14 +1007,23 @@ export default function VigilanciaPanel({
                     )}
                   </div>
                 )}
+                {cfg && (
+                  <WaDestinos
+                    cfg={cfg}
+                    isAdmin={isAdmin}
+                    busy={busy}
+                    onPatch={(patch) => call('config', 'PATCH', patch)}
+                    onTest={() => call('wa_test', 'POST', { action: 'wa_test' })}
+                  />
+                )}
                 <p className="text-sm text-gray-600">
-                  Cada mañana a las 8:30 los socios reciben un solo mensaje con el semáforo de todos los clientes con vigilancia, y cuántas conversaciones se han leído de cuántas:
+                  Cada mañana a las 8:30 los socios (si está activado) reciben un solo mensaje con el semáforo de todos los clientes con vigilancia. Los números de arriba reciben solo la línea de este cliente. Así queda:
                 </p>
                 <pre className="whitespace-pre-wrap rounded-2xl bg-gray-50 p-3 text-[12px] leading-relaxed text-gray-700">
                   {`Vigilancia · lunes 30 nov\n\n🟢 Vicente: 47/47 leídas enteras · 6 normas · 0 incumplimientos · 0 errores · 91% resueltas · 4 a una persona\n🟠 Clínica: 31/31 leídas enteras · 6 normas · 2 incumplimientos · 0 errores · 74% resueltas · 9 a una persona → 2 incumplimientos\n\nEscribe «informe Vicente» y te mando el PDF con todo lo revisado.`}
                 </pre>
                 <p className="text-[13px] text-gray-500">
-                  El PDF solo se manda si se pide por WhatsApp: «informe {'<cliente>'}» manda el del día (con el anexo de todas las conversaciones) y «mejoras {'<cliente>'}» el de la semana. Cuándo y cómo llega el parte se cambia en Avisos («Vigilancia de los clientes»).
+                  El PDF solo se manda si se pide por WhatsApp: «informe {'<cliente>'}» manda el del día (con el anexo de todas las conversaciones) y «mejoras {'<cliente>'}» el de la semana. Pedir el PDF solo funciona desde el móvil de un socio o del equipo; los números añadidos aquí reciben el parte, pero no pueden pedir informes. El mensaje de los socios se ajusta en Avisos («Vigilancia de los clientes»).
                 </p>
               </>
             )}
@@ -843,8 +1049,9 @@ export default function VigilanciaPanel({
                       </div>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-white/15">
-                      <div className="h-full rounded-full bg-emerald-400 transition-all duration-500" style={{ width: `${pct}%` }} />
+                      <div className="h-full rounded-full bg-emerald-400 transition-all duration-500" style={{ width: `${totalPct}%` }} />
                     </div>
+                    {fase && <FasesRun dark fase={fase} pct={pct} detalle={fase === 'revision' ? undefined : progress?.detalle} />}
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-[12px] text-white/60">
                         {progress && progress.done >= 3 && progress.total && progress.cost_usd != null

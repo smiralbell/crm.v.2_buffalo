@@ -183,6 +183,7 @@ function summarizeRun(census: CensusResult, reviews: ConvReview[], normas: Norma
   for (const r of leidas) if (r.resultado) porResultado[r.resultado] = (porResultado[r.resultado] || 0) + 1
   const coverage: Coverage = {
     verificable: census.verificable,
+    aproximado: census.aproximado || undefined,
     motivo: census.motivo,
     total: census.items.length,
     revisadas: leidas.length,
@@ -257,14 +258,19 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
 
     // 1. Cómo leer el MCP (se detecta la primera vez o si se perdió)
     let mapping = cfg.mapping
+    await vigHeartbeat(runId, { done: 0, total: 0, cost_usd: 0, fase: 'mapa', detalle: 'Conectando con el MCP del cliente' })
     if (conns.length && (!mapping || !mapping.sources.length)) {
+      await vigHeartbeat(runId, { done: 0, total: 0, cost_usd: 0, fase: 'mapa', detalle: 'Aprendiendo a listar las conversaciones del MCP' })
       mapping = await raceStop(key, detectMapping(proyectoId, meter))
       await saveVigConfig(proyectoId, { mapping })
     }
+    await vigHeartbeat(runId, { done: 0, total: 0, cost_usd: usage.cost_usd, fase: 'recuento', encontradas: 0, detalle: 'Contando las conversaciones del periodo' })
 
     // 2. Recuento sin IA
     const census = conns.length
-      ? await runCensus(conns, mapping || { sources: [], problema: null, checked_at: null }, desde, hasta, maxConv, () => checkStop(key))
+      ? await runCensus(conns, mapping || { sources: [], problema: null, checked_at: null }, desde, hasta, maxConv, () => checkStop(key), (n, detalle) =>
+          vigHeartbeat(runId, { done: 0, total: 0, cost_usd: usage.cost_usd, fase: 'recuento', encontradas: n, detalle: `${detalle} · ${n} encontradas` })
+        )
       : { items: [], verificable: false, motivo: 'El proyecto no tiene ningún MCP conectado.', truncado: false, por_fuente: {}, encontradas: 0, recortado: false }
 
     // 3. Cada una, leída entera y revisada
@@ -273,7 +279,15 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     const ctx: ReviewCtx = { name, brain: brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, model, verificar: cfg.verificar, refs: referenciasText(refs) }
     let next = 0
     let budgetHit = false
-    const beat = () => vigHeartbeat(runId, { done: reviews.length, total: census.items.length, cost_usd: usage.cost_usd })
+    const beat = () =>
+      vigHeartbeat(runId, {
+        done: reviews.length,
+        total: census.items.length,
+        cost_usd: usage.cost_usd,
+        fase: 'revision',
+        encontradas: census.encontradas,
+        detalle: `${reviews.length} de ${census.items.length} leídas`,
+      })
     await beat()
     const worker = async () => {
       while (next < census.items.length) {
@@ -313,6 +327,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     }
 
     // 4. Números y semáforo (reglas fijas)
+    await vigHeartbeat(runId, { done: reviews.length, total: census.items.length, cost_usd: usage.cost_usd, fase: 'cierre', encontradas: census.encontradas, detalle: 'Calculando el estado' })
     const { coverage, metrics, incumpleAlta } = summarizeRun(census, reviews, normas, ops, desde, hasta)
     const { estado, razones } = semaforo({ coverage, metrics, incumpleAlta })
     await finishVigRun(runId, { status: 'ok', estado, razones, coverage, metrics, usage, error: null })

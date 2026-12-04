@@ -62,6 +62,12 @@ Mapa: **A mano** y **Desde tareas** → **Filtro** → **Normas** y **Referencia
 
 Tablas: `retencion_norma_fuentes`, `retencion_norma_unif`, `retencion_norma_refs`. API: `/api/retencion/proyectos/[id]/normas-fuentes`.
 
+## Vigilancia: progreso, recuento y WhatsApp
+
+- **Progreso en directo:** una revisión (o una prueba) pasa por cuatro pasos y los nodos se encienden en orden: conectar con el MCP → contar conversaciones (con lo encontrado y la página por la que va) → leer una a una (con porcentaje) → calcular el estado. Arriba sale el porcentaje total y lo que hace en ese momento. En las pruebas, «Semana» y «WhatsApp» se quedan apagados: no se envía nada.
+- **Recuento aproximado:** si el MCP del cliente no tiene una lista por fecha de actividad (solo, por ejemplo, leads por fecha de alta), se cuenta por ese camino y se marca como aproximado: alguna conversación puede quedarse fuera y el día sale como mucho en naranja. Para que sea exacto, el MCP necesita `listar_conversaciones(desde, hasta, pagina, por_pagina)` y `listar_llamadas(...)` filtradas por la fecha del último mensaje o de la llamada. Las fechas se pueden pasar como `{desde_dma}`/`{hasta_dma}` (DD-MM-AAAA) a los MCP que las piden así.
+- **WhatsApp:** en el nodo WhatsApp de cada cliente se elige a quién llega el parte de las 8:30: a los socios (en su mensaje con todos los clientes; activado por defecto) y/o a otros números, que reciben solo la línea de ese cliente. «Mandar el último parte ahora» lo prueba. Pedir el PDF («informe <cliente>») solo funciona desde el móvil de un socio o del equipo. Columnas `retencion_vig_config.wa_socios` y `wa_numeros` (`prisma/CREATE_RETENCION_VIGILANCIA.sql`).
+
 ## Pruebas de cambios
 
 Tres entradas, combinables, cada una con su disparador:

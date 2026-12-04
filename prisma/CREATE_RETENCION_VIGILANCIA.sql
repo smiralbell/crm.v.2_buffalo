@@ -1,0 +1,7 @@
+-- Vigilancia de los clientes: a quién llega el parte de la mañana.
+-- Idempotente: también se ejecuta solo desde lib/retencion/vigilancia/store.ts.
+-- wa_socios: el parte de este cliente va en el mensaje de los socios (por defecto, sí, como hasta ahora).
+-- wa_numeros: otros móviles (solo cifras, con prefijo de país) que reciben la línea de este cliente.
+
+ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_socios BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_numeros JSONB NOT NULL DEFAULT '[]'::jsonb;

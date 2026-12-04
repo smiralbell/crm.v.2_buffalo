@@ -8,7 +8,7 @@ import { listModels, qaModel } from '@/lib/retencion/qa/llm'
 import { listNormas } from '@/lib/retencion/qa/store'
 import { countFuentes } from '@/lib/retencion/vigilancia/normas-store'
 import { isRunning } from '@/lib/retencion/run-control'
-import { dailyPdf, weeklyPdf } from '@/lib/retencion/vigilancia/delivery'
+import { dailyPdf, sendTestDigest, weeklyPdf } from '@/lib/retencion/vigilancia/delivery'
 import { remapProject, runVigilancia, stopVigilancia, todayMadrid, vigKey, yesterdayMadrid } from '@/lib/retencion/vigilancia/runner'
 import { getVigConfig, getVigRun, getWeekly, listConvReviews, listVigRuns, listWeekly, saveVigConfig } from '@/lib/retencion/vigilancia/store'
 import { lastWeekStart, runWeekly } from '@/lib/retencion/vigilancia/weekly'
@@ -22,10 +22,14 @@ const patchSchema = z.object({
   /** null = volver al modelo por defecto */
   model: modelId.nullable().optional(),
   verificar: z.boolean().optional(),
+  /** El parte de la mañana va a los socios */
+  wa_socios: z.boolean().optional(),
+  /** Números de WhatsApp que reciben el parte de este cliente (además o en vez de los socios) */
+  wa_numeros: z.array(z.string().max(40)).max(20).optional(),
 })
 
 const postSchema = z.object({
-  action: z.enum(['run', 'stop', 'map', 'weekly', 'test']),
+  action: z.enum(['run', 'stop', 'map', 'weekly', 'test', 'wa_test']),
   day: z.string().regex(/^(hoy|ayer|\d{4}-\d{2}-\d{2})$/).optional(),
   /** Solo para «test»: el modelo a probar y cuántas de las últimas conversaciones leer */
   model: modelId.optional(),
@@ -39,7 +43,7 @@ const postSchema = z.object({
  * GET: configuración, días revisados, informes semanales (?run=ID → sus conversaciones; ?pdf=dia:ID|semana:ID → el PDF).
  * ?modelos=1 → los modelos de OpenRouter con su precio (para elegir cuál lee las conversaciones).
  * PATCH: activar / tope / modelo / segunda lectura · POST {action}: run (day hoy|ayer|fecha), stop, map (volver a detectar el MCP),
- * weekly, test (prueba con las últimas `limit` conversaciones y el `model` indicado; no cuenta para el semáforo ni el parte).
+ * weekly, wa_test (manda ya el último parte a los números del nodo WhatsApp), test (prueba con las últimas `limit` conversaciones y el `model` indicado; no cuenta para el semáforo ni el parte).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -113,6 +117,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (body.action === 'map') {
         const mapping = await remapProject(proyectoId)
         return respond(200, { mapping })
+      }
+      if (body.action === 'wa_test') {
+        const r = await sendTestDigest(proyectoId)
+        return respond(200, { wa_enviados: r.enviados })
       }
       if (body.action === 'weekly') {
         const id = await runWeekly(proyectoId, lastWeekStart())

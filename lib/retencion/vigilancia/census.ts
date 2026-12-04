@@ -29,16 +29,16 @@ Tienes la lista de herramientas (solo lectura) de sus servidores MCP. Hay que po
 
 Para cada tipo (conversaciones y llamadas) que el MCP permita listar, indica:
 - servidor y list_tool: la herramienta que lista.
-- list_args: sus argumentos. Usa estos marcadores donde toquen: {desde} {hasta} (ISO con hora), {desde_fecha} {hasta_fecha} (AAAA-MM-DD), {pagina} (1, 2, 3…), {offset} (0, 50…), {limite} (tamaño de página). No inventes argumentos que no existan.
+- list_args: sus argumentos. Usa estos marcadores donde toquen: {desde} {hasta} (ISO con hora), {desde_fecha} {hasta_fecha} (AAAA-MM-DD), {desde_dma} {hasta_dma} (DD-MM-AAAA: úsalos si la herramienta pide las fechas así), {pagina} (1, 2, 3…), {offset} (0, 50…), {limite} (tamaño de página). No inventes argumentos que no existan.
 - items_path: ruta al array en la respuesta (p. ej. "data.items"), "" si la respuesta es el array, o null si no lo sabes.
 - id_field: campo con el identificador de cada elemento. date_field: campo con su fecha/hora (o null).
 - date_filter: true si la herramienta filtra por fecha con los argumentos que has puesto.
 - page_mode: "page", "offset" o "none". page_size: cuántos devuelve por página (el límite que pones o el que tiene por defecto).
 - detail_tool y detail_id_arg: la herramienta que devuelve UNA conversación/llamada entera y el nombre del argumento del id (o null si la lista ya trae todo).
 
-Si no hay forma de listar por día, dilo en "problema" con qué tendría que añadirse al MCP.
+Si no hay forma de listar por fecha de ACTIVIDAD, no te quedes sin nada: propón la mejor aproximación que exista. Por ejemplo, listar los contactos o leads por fecha de alta (o los más recientes) con su teléfono como id_field, y leer cada uno con la herramienta de detalle que acepte ese teléfono (detail_tool y detail_id_arg). En ese caso pon "aproximado": true y en "nota" qué se queda fuera (p. ej. conversaciones de leads antiguos con actividad ese día). Además, en "problema" di qué habría que añadir al MCP para hacerlo exacto.
 Responde SOLO con JSON:
-{"sources":[{"fuente":"conversaciones","servidor":"","list_tool":"","list_args":{},"items_path":null,"id_field":"id","date_field":null,"date_filter":false,"page_mode":"none","page_size":50,"detail_tool":null,"detail_id_arg":null}],"problema":null}`
+{"sources":[{"fuente":"conversaciones","servidor":"","list_tool":"","list_args":{},"items_path":null,"id_field":"id","date_field":null,"date_filter":false,"page_mode":"none","page_size":50,"detail_tool":null,"detail_id_arg":null,"aproximado":false,"nota":null}],"problema":null}`
 
 function normalizeSource(v: unknown, servers: string[]): SourceMap | null {
   if (!v || typeof v !== 'object') return null
@@ -61,6 +61,8 @@ function normalizeSource(v: unknown, servers: string[]): SourceMap | null {
     page_size: Number.isFinite(ps) && ps > 0 ? Math.min(ps, 500) : 50,
     detail_tool: o.detail_tool ? String(o.detail_tool) : null,
     detail_id_arg: o.detail_id_arg ? String(o.detail_id_arg) : null,
+    aproximado: Boolean(o.aproximado),
+    nota: o.nota ? String(o.nota).slice(0, 500) : null,
   }
 }
 
@@ -157,6 +159,8 @@ export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) =>
 export type CensusResult = {
   items: CensusItem[]
   verificable: boolean
+  /** Alguna fuente es una aproximación (no lista por actividad): puede faltar alguna conversación */
+  aproximado?: boolean
   motivo: string | null
   truncado: boolean
   por_fuente: Record<string, number>
@@ -175,7 +179,9 @@ export async function runCensus(
   desde: Date,
   hasta: Date,
   max: number,
-  check: () => void
+  check: () => void,
+  /** Avance página a página: cuántas lleva encontradas y qué está leyendo */
+  onPage?: (encontradas: number, detalle: string) => Promise<void>
 ): Promise<CensusResult> {
   const out: CensusResult = { items: [], verificable: true, motivo: null, truncado: false, por_fuente: {}, encontradas: 0, recortado: false }
   const motivos: string[] = []
@@ -183,6 +189,10 @@ export async function runCensus(
     return { ...out, verificable: false, motivo: mapping.problema || 'No se sabe cómo listar las conversaciones de este MCP.' }
   }
   for (const src of mapping.sources) {
+    if (src.aproximado) {
+      out.aproximado = true
+      motivos.push(`${src.fuente}: recuento aproximado con «${src.list_tool}»${src.nota ? ` (${src.nota})` : ''}.`)
+    }
     const why = unverifiableReason(src)
     if (why) {
       out.verificable = false
@@ -206,6 +216,7 @@ export async function runCensus(
         break
       }
       const { items, parsed } = itemsFromPage(r.resultado, src)
+      await onPage?.(out.items.length + items.length, `${src.fuente} · página ${page + 1}`)
       if (!parsed) {
         out.verificable = false
         motivos.push(

@@ -1,6 +1,7 @@
 import { query } from '@/lib/db'
 import type { BrainUsage } from '@/lib/retencion/qa/types'
 import {
+  cleanPhones,
   DEFAULT_VIG_CONFIG,
   type ConvReview,
   type Coverage,
@@ -86,6 +87,9 @@ export function ensureVigTables(): Promise<void> {
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS evidencia TEXT`)
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS verificacion TEXT`)
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS experiencia JSONB`)
+      // A quién va el parte de WhatsApp: los socios (por defecto) y/o otros números
+      await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_socios BOOLEAN NOT NULL DEFAULT TRUE`)
+      await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_numeros JSONB NOT NULL DEFAULT '[]'::jsonb`)
     })().catch((e) => {
       ensured = null
       throw e
@@ -101,12 +105,28 @@ const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : 
 
 export async function getVigConfig(proyectoId: string): Promise<VigConfig> {
   await ensureVigTables()
-  const { rows } = await query<{ enabled: boolean; mapping: VigMapping | null; max_conversaciones: number; model: string | null; verificar: boolean }>(
-    `SELECT enabled, mapping, max_conversaciones, model, verificar FROM retencion_vig_config WHERE proyecto_id = $1`,
+  const { rows } = await query<{
+    enabled: boolean
+    mapping: VigMapping | null
+    max_conversaciones: number
+    model: string | null
+    verificar: boolean
+    wa_socios: boolean
+    wa_numeros: unknown
+  }>(
+    `SELECT enabled, mapping, max_conversaciones, model, verificar, wa_socios, wa_numeros FROM retencion_vig_config WHERE proyecto_id = $1`,
     [proyectoId]
   )
   return rows[0]
-    ? { enabled: rows[0].enabled, mapping: rows[0].mapping, max_conversaciones: rows[0].max_conversaciones, model: rows[0].model || null, verificar: rows[0].verificar !== false }
+    ? {
+        enabled: rows[0].enabled,
+        mapping: rows[0].mapping,
+        max_conversaciones: rows[0].max_conversaciones,
+        model: rows[0].model || null,
+        verificar: rows[0].verificar !== false,
+        wa_socios: rows[0].wa_socios !== false,
+        wa_numeros: cleanPhones(rows[0].wa_numeros),
+      }
     : { ...DEFAULT_VIG_CONFIG }
 }
 
@@ -114,13 +134,22 @@ export async function saveVigConfig(proyectoId: string, patch: Partial<VigConfig
   const cur = await getVigConfig(proyectoId)
   const next = { ...cur, ...patch }
   await query(
-    `INSERT INTO retencion_vig_config (proyecto_id, enabled, mapping, max_conversaciones, model, verificar, updated_at)
-     VALUES ($1, $2, $3::jsonb, $4, $5, $6, NOW())
+    `INSERT INTO retencion_vig_config (proyecto_id, enabled, mapping, max_conversaciones, model, verificar, wa_socios, wa_numeros, updated_at)
+     VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8::jsonb, NOW())
      ON CONFLICT (proyecto_id) DO UPDATE
        SET enabled = EXCLUDED.enabled, mapping = EXCLUDED.mapping,
            max_conversaciones = EXCLUDED.max_conversaciones, model = EXCLUDED.model,
-           verificar = EXCLUDED.verificar, updated_at = NOW()`,
-    [proyectoId, next.enabled, next.mapping ? JSON.stringify(next.mapping) : null, next.max_conversaciones, next.model, next.verificar]
+           verificar = EXCLUDED.verificar, wa_socios = EXCLUDED.wa_socios, wa_numeros = EXCLUDED.wa_numeros, updated_at = NOW()`,
+    [
+      proyectoId,
+      next.enabled,
+      next.mapping ? JSON.stringify(next.mapping) : null,
+      next.max_conversaciones,
+      next.model,
+      next.verificar,
+      next.wa_socios,
+      JSON.stringify(cleanPhones(next.wa_numeros)),
+    ]
   )
   return next
 }
@@ -193,7 +222,7 @@ export async function startVigRun(proyectoId: string, dayIso: string, trigger: '
   return rows[0]?.id ?? null
 }
 
-export async function vigHeartbeat(runId: string, progress: { done: number; total: number; cost_usd?: number | null } | null): Promise<void> {
+export async function vigHeartbeat(runId: string, progress: VigRun['progress']): Promise<void> {
   await query(`UPDATE retencion_vig_runs SET heartbeat_at = NOW(), progress = $2::jsonb WHERE id = $1`, [runId, progress ? JSON.stringify(progress) : null])
 }
 

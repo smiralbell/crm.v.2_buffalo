@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { fillArgs, findItems, inPeriod, itemsFromPage, keepNewest, parseDate, parseLoose, reviewFrom, unverifiableReason } from './census-parse'
+import { dma, fillArgs, findItems, inPeriod, itemsFromPage, keepNewest, parseDate, parseLoose, reviewFrom, unverifiableReason } from './census-parse'
 import { digestLine, semaforo } from './semaforo'
-import type { Coverage, DayMetrics, SourceMap } from './types'
+import { cleanPhones, type Coverage, type DayMetrics, type SourceMap } from './types'
 
 const src: SourceMap = {
   fuente: 'conversaciones',
@@ -140,5 +140,33 @@ describe('cada revisión: las nuevas desde la anterior, como mucho las 200 más 
     expect(r.items[0].id).toBe('249')
     expect(r.items.some((x) => x.id === 'sin-fecha')).toBe(false)
     expect(keepNewest(items.slice(0, 10), 200)).toMatchObject({ encontradas: 10, recortado: false })
+  })
+})
+
+describe('fechas a la española y recuento aproximado', () => {
+  it('dma da DD-MM-AAAA y los marcadores _dma se rellenan', () => {
+    expect(dma(new Date('2026-12-03T10:00:00Z'))).toBe('03-12-2026')
+    const a = fillArgs({ fecha_desde: '{desde_dma}', fecha_hasta: '{hasta_dma}', texto: 'del {desde_dma}' }, {
+      desde: new Date('2026-12-01T00:00:00Z'),
+      hasta: new Date('2026-12-03T00:00:00Z'),
+      pagina: 1,
+      offset: 0,
+      limite: 50,
+    })
+    expect(a).toEqual({ fecha_desde: '01-12-2026', fecha_hasta: '03-12-2026', texto: 'del 01-12-2026' })
+  })
+
+  it('un recuento aproximado nunca da verde', () => {
+    const r = semaforo({ coverage: cov({ aproximado: true }), metrics: met(), incumpleAlta: 0 })
+    expect(r.estado).toBe('naranja')
+    expect(r.razones.join(' ')).toContain('aproximado')
+  })
+})
+
+describe('números de WhatsApp del parte', () => {
+  it('deja solo cifras, quita repetidos y lo que no es un móvil', () => {
+    expect(cleanPhones(['+34 600 11 22 33', '34600112233', '123', 'abc'])).toEqual(['34600112233'])
+    expect(cleanPhones('34600112233, 34611223344')).toEqual(['34600112233', '34611223344'])
+    expect(cleanPhones(null)).toEqual([])
   })
 })
