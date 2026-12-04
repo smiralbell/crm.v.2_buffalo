@@ -72,8 +72,8 @@ export default function QaWorkspace({
     setTourOverride(null)
   }
 
-  const start = async () => {
-    const res = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start' }) })
+  const start = async (completo = false) => {
+    const res = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start', completo }) })
     const d = await readJson<any>(res)
     if (!res.ok) throw new Error(d.error || 'No se pudo lanzar')
     setData(d as BrainData)

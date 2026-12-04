@@ -57,7 +57,7 @@ export type UnifStats = {
 export type UnifRun = {
   id: string
   status: 'running' | 'ok' | 'error' | 'stopped'
-  progress: { done: number; total: number; cost_usd: number | null; fase: string } | null
+  progress: { done: number; total: number; cost_usd: number | null; fase: string; pasos?: UnifPaso[] } | null
   items: UnifItem[]
   stats: UnifStats | null
   usage: { model: string; tokens_in: number; tokens_out: number; cost_usd: number | null; calls: number } | null
@@ -68,11 +68,77 @@ export type UnifRun = {
 
 export type Referencia = { id: string; texto: string; fuentes: string[]; created_at: string }
 
+/** Los pasos del filtro, para enseñar en pantalla cómo va y qué ha hecho cada uno. */
+export type UnifPasoId = 'filtro' | 'extraer' | 'unir'
+export type UnifPaso = { id: UnifPasoId; estado: 'pendiente' | 'en_curso' | 'hecho' | 'aviso' | 'error'; detalle: string }
+
+export const UNIF_PASOS: { id: UnifPasoId; titulo: string; que: string }[] = [
+  { id: 'filtro', titulo: 'Filtro sin IA', que: 'Quita lo vacío y lo repetido, recorta lo enorme y parte el texto en trozos.' },
+  { id: 'extraer', titulo: 'Sacar los puntos', que: 'La IA lee cada trozo y lo parte en puntos de una sola idea: norma, referencia o sobra.' },
+  { id: 'unir', titulo: 'Unir y comparar', que: 'Junta los puntos que dicen lo mismo, resuelve contradicciones (gana lo más reciente) y compara con las normas activas.' },
+]
+
+export function pasosIniciales(): UnifPaso[] {
+  return UNIF_PASOS.map((p) => ({ id: p.id, estado: 'pendiente', detalle: '' }))
+}
+
+/**
+ * Lee los puntos de la respuesta de la IA sin romperse nunca: JSON entero, JSON con texto o
+ * ```json alrededor, o una respuesta cortada a medias (se rescatan los puntos completos).
+ * `completo` dice si la respuesta se pudo leer entera.
+ */
+export function parseItemsLoose(text: string): { items: unknown[]; completo: boolean } {
+  const t = (text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '')
+  if (!t) return { items: [], completo: false }
+  const tryParse = (s: string): unknown => {
+    try {
+      return JSON.parse(s)
+    } catch {
+      return undefined
+    }
+  }
+  const pick = (j: unknown): unknown[] | null =>
+    Array.isArray(j) ? j : j && typeof j === 'object' && Array.isArray((j as { items?: unknown }).items) ? ((j as { items: unknown[] }).items) : null
+  const whole = pick(tryParse(t)) ?? (t.indexOf('{') >= 0 ? pick(tryParse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1))) : null)
+  if (whole) return { items: whole, completo: true }
+
+  // Rescate: cada objeto { … } completo dentro de la lista, respetando las comillas.
+  const from = t.indexOf('[')
+  const items: unknown[] = []
+  if (from < 0) return { items, completo: false }
+  let depth = 0
+  let start = -1
+  let inStr = false
+  let esc = false
+  for (let i = from + 1; i < t.length; i++) {
+    const c = t[i]
+    if (inStr) {
+      if (esc) esc = false
+      else if (c === '\\') esc = true
+      else if (c === '"') inStr = false
+      continue
+    }
+    if (c === '"') inStr = true
+    else if (c === '{') {
+      if (depth === 0) start = i
+      depth++
+    } else if (c === '}') {
+      depth--
+      if (depth === 0 && start >= 0) {
+        const o = tryParse(t.slice(start, i + 1))
+        if (o && typeof o === 'object') items.push(o)
+        start = -1
+      }
+    } else if (c === ']' && depth === 0) break
+  }
+  return { items, completo: false }
+}
+
 /** Lo que la IA lee como mucho de cada fuente y en total. */
 export const MAX_FUENTE_CHARS = 20_000
 export const MAX_TOTAL_CHARS = 300_000
-/** Tamaño de cada trozo que se manda a la IA para sacar los puntos. */
-export const CHUNK_CHARS = 30_000
+/** Tamaño de cada trozo que se manda a la IA para sacar los puntos (pequeño para que la respuesta no se corte). */
+export const CHUNK_CHARS = 12_000
 
 /** Minúsculas, sin tildes, sin signos y con los espacios colapsados. */
 export function squashText(s: string): string {

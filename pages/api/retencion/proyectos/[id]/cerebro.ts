@@ -18,7 +18,7 @@ const patchSchema = z.object({
 /**
  * Cerebro del proyecto (calidad).
  * GET: estado y cerebro (?estimate=1 coste estimado · ?docs=1 lo que se leyó)
- * PATCH: repositorio y paso del tutorial · POST {action:'start'}: lanza la araña.
+ * PATCH: repositorio y paso del tutorial · POST {action:'start', completo?}: lanza la araña (solo lo nuevo, o todo con completo).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -67,13 +67,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method === 'POST') {
       if (user.role !== 'admin') return res.status(403).json({ error: 'Solo administradores' })
-      const action = (req.body as { action?: string } | undefined)?.action
+      const { action, completo } = (req.body || {}) as { action?: string; completo?: boolean }
       if (action === 'stop') {
         await requestSpiderStop(proyectoId)
         return respond()
       }
       if (action !== 'start') return res.status(400).json({ error: 'action debe ser start o stop' })
-      const started = await startSpider(proyectoId)
+      // Por defecto solo lo nuevo desde la última versión; «completo» lo vuelve a leer todo.
+      const started = await startSpider(proyectoId, completo === true ? 'completo' : 'auto')
       if (!started) return res.status(409).json({ error: 'Ya hay un rastreo en marcha' })
       return respond(202)
     }

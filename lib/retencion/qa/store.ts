@@ -90,6 +90,8 @@ export function ensureQaTables(): Promise<void> {
       await query(`CREATE INDEX IF NOT EXISTS retencion_qa_inbox_proyecto ON retencion_qa_inbox (proyecto_id, created_at DESC)`)
       await query(`ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS usage JSONB`)
       await query(`ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS facts JSONB`)
+      // Qué leyó el último rastreo (commit y huellas), para que el siguiente lea solo lo nuevo.
+      await query(`ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS spider_state JSONB`)
       // Todo lo que se leyó en el último rastreo, entero, para los siguientes flujos.
       await query(`
         CREATE TABLE IF NOT EXISTS retencion_qa_docs (
@@ -145,6 +147,8 @@ type BrainRow = {
   progress: number
   phases: BrainPhase[] | null
   brain: unknown
+  facts: unknown
+  spider_state: unknown
   usage: BrainUsage | null
   version: number
   error: string | null
@@ -293,20 +297,30 @@ export async function markSpiderStopped(proyectoId: string, phases: BrainPhase[]
 export async function finishSpider(
   proyectoId: string,
   result:
-    | { ok: true; brain: Brain; facts: unknown; phases: BrainPhase[]; usage: BrainUsage; docs: BrainDoc[] }
+    | {
+        ok: true
+        brain: Brain
+        facts: unknown
+        phases: BrainPhase[]
+        usage: BrainUsage
+        docs: BrainDoc[]
+        state: unknown
+        /** Rastreo incremental: se conservan los documentos anteriores menos estos (fuente|ruta). */
+        keepDocsExcept?: string[]
+      }
     | { ok: false; error: string; phases: BrainPhase[]; usage?: BrainUsage }
 ): Promise<void> {
   if (result.ok) {
     const { rows } = await query<{ version: number }>(
       `UPDATE retencion_qa_brain
-         SET status = 'done', progress = 100, phases = $2::jsonb, brain = $3::jsonb, facts = $4::jsonb, usage = $5::jsonb,
+         SET status = 'done', progress = 100, phases = $2::jsonb, brain = $3::jsonb, facts = $4::jsonb, usage = $5::jsonb, spider_state = $6::jsonb,
              version = version + 1, finished_at = NOW(), updated_at = NOW(),
              tour_step = CASE WHEN tour_step IN ('bienvenida','fuentes','rastreo') THEN 'cerebro' ELSE tour_step END
        WHERE proyecto_id = $1
        RETURNING version`,
-      [proyectoId, JSON.stringify(result.phases), JSON.stringify(result.brain), JSON.stringify(result.facts), JSON.stringify(result.usage)]
+      [proyectoId, JSON.stringify(result.phases), JSON.stringify(result.brain), JSON.stringify(result.facts), JSON.stringify(result.usage), JSON.stringify(result.state)]
     )
-    await saveBrainDocs(proyectoId, rows[0]?.version ?? 1, result.docs)
+    await saveBrainDocs(proyectoId, rows[0]?.version ?? 1, result.docs, result.keepDocsExcept)
   } else {
     await query(
       `UPDATE retencion_qa_brain SET status = 'error', phases = $2::jsonb, error = $3, usage = COALESCE($4::jsonb, usage), finished_at = NOW(), updated_at = NOW() WHERE proyecto_id = $1`,
@@ -315,10 +329,26 @@ export async function finishSpider(
   }
 }
 
+/** Rastreo incremental sin nada nuevo: el cerebro se queda como estaba (misma versión). */
+export async function finishSpiderUnchanged(proyectoId: string, phases: BrainPhase[], usage: BrainUsage, state: unknown): Promise<void> {
+  await query(
+    `UPDATE retencion_qa_brain SET status = 'done', progress = 100, phases = $2::jsonb, usage = $3::jsonb, spider_state = $4::jsonb, finished_at = NOW(), updated_at = NOW() WHERE proyecto_id = $1`,
+    [proyectoId, JSON.stringify(phases), JSON.stringify(usage), JSON.stringify(state)]
+  )
+}
+
 export type BrainDoc = { fuente: string; ruta: string; contenido: string }
 
-/** Guarda lo leído en este rastreo y quita lo de versiones anteriores (solo vale la última). */
-async function saveBrainDocs(proyectoId: string, version: number, docs: BrainDoc[]): Promise<void> {
+/**
+ * Guarda lo leído en este rastreo y quita lo de versiones anteriores (solo vale la última). En un
+ * rastreo incremental (`keepExcept`) lo anterior que no ha cambiado pasa a la versión nueva.
+ */
+async function saveBrainDocs(proyectoId: string, version: number, docs: BrainDoc[], keepExcept?: string[]): Promise<void> {
+  if (keepExcept) {
+    const fuera = Array.from(new Set([...keepExcept, ...docs.map((d) => `${d.fuente}|${d.ruta}`)]))
+    await query(`DELETE FROM retencion_qa_docs WHERE proyecto_id = $1 AND version <> $2 AND (fuente || '|' || ruta) = ANY($3::text[])`, [proyectoId, version, fuera])
+    await query(`UPDATE retencion_qa_docs SET version = $2 WHERE proyecto_id = $1 AND version <> $2`, [proyectoId, version])
+  }
   for (let i = 0; i < docs.length; i += 50) {
     const batch = docs.slice(i, i + 50)
     const values: unknown[] = []

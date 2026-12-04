@@ -58,6 +58,8 @@ CREATE INDEX IF NOT EXISTS retencion_qa_inbox_proyecto ON retencion_qa_inbox (pr
 -- Coste y hechos del último rastreo, y parada a mano.
 ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS usage JSONB;
 ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS facts JSONB;
+-- Qué leyó el último rastreo (commit del repositorio y huellas de CRM y MCP), para leer solo lo nuevo.
+ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS spider_state JSONB;
 ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS cancel_requested BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Todo lo leído en el último rastreo (solo la última versión).

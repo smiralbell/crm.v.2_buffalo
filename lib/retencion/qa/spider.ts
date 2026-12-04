@@ -16,12 +16,15 @@ import {
   type SourceBlock,
 } from './brain-format'
 import { charsToTokens, estimateCost, modelPricing, qaChat, qaModel, type ChatUsage } from './llm'
-import { makeRepoReader, mapLimit, selectRepoFiles, visibleTree } from './repo-reader'
+import { changedBlocks, emptyState, factsOrNull, parseState, pruneFacts, repoRef } from './incremental'
+import { makeRepoReader, mapLimit, selectRepoFiles, visibleTree, type RepoDiff, type RepoReader } from './repo-reader'
 import {
   addInbox,
   claimSpiderRun,
   finishSpider,
+  finishSpiderUnchanged,
   getBrainRow,
+  listBrainDocs,
   listNormas,
   markSpiderStopped,
   saveSpiderProgress,
@@ -114,11 +117,15 @@ class UsageMeter {
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** Lanza el rastreo en segundo plano. Devuelve false si ya había uno en marcha. */
-export async function startSpider(proyectoId: string): Promise<boolean> {
+export type SpiderMode = 'auto' | 'completo'
+
+const CRM_LABEL = 'CRM · proyecto, cliente, onboarding, tareas y tickets'
+
+/** Lanza el rastreo en segundo plano («auto»: solo lo nuevo si ya hay cerebro). Devuelve false si ya había uno en marcha. */
+export async function startSpider(proyectoId: string, mode: SpiderMode = 'auto'): Promise<boolean> {
   const ok = await claimSpiderRun(proyectoId)
   if (!ok) return false
-  void runSpider(proyectoId).catch(async (e) => {
+  void runSpider(proyectoId, mode).catch(async (e) => {
     if (e instanceof SpiderStopped) {
       await markSpiderStopped(proyectoId, e.phases).catch(() => undefined)
       return
@@ -147,8 +154,9 @@ async function collectRepo(
   source: string,
   branch: string | null,
   onStep: (fraction: number, detail: string) => Promise<void>
-): Promise<Collected & { read: number; total: number; legibles: number; fuera: number; label: string }> {
+): Promise<Collected & { read: number; total: number; legibles: number; fuera: number; label: string; head: string | null }> {
   const reader = await makeRepoReader(source, branch)
+  const head = await reader.head().catch(() => null)
   const all = await reader.listFiles()
   const picked: typeof all = []
   const legibles = selectRepoFiles(all)
@@ -178,7 +186,7 @@ async function collectRepo(
     blocks.push({ label: `${reader.label}/${f.path}`, text })
     docs.push({ fuente: 'repositorio', ruta: f.path, contenido: text })
   })
-  return { blocks, docs, read: docs.length, total: all.length, legibles: legibles.length, fuera, label: reader.label }
+  return { blocks, docs, read: docs.length, total: all.length, legibles: legibles.length, fuera, label: reader.label, head }
 }
 
 /** Qué se leyó del repositorio y por qué se saltó el resto. */
@@ -261,13 +269,28 @@ async function collectMcp(
 
 /* ───────────── rastreo ───────────── */
 
-async function runSpider(proyectoId: string): Promise<void> {
+/**
+ * El rastreo. En modo «auto», si ya hay un cerebro, solo se lee lo nuevo desde la última versión:
+ * los commits nuevos del repositorio (solo los archivos que cambiaron) y los bloques del CRM o del
+ * MCP que han cambiado. Lo demás se conserva y se junta con lo nuevo. «completo» lo lee todo.
+ */
+async function runSpider(proyectoId: string, mode: SpiderMode): Promise<void> {
   const pr = new Progress(proyectoId)
   const model = qaModel()
   const meter = new UsageMeter(model)
   const row = await getBrainRow(proyectoId)
-  const blocks: SourceBlock[] = []
+  const prevFacts = factsOrNull(row.facts)
+  const prev = parseState(row.spider_state)
+  const incremental = mode === 'auto' && Boolean(row.brain) && Boolean(prevFacts) && row.spider_state != null
+  const desde = `desde la versión ${row.version}`
+  const state = emptyState()
+  /** Lo que va a la IA (en modo incremental, solo lo que cambió). */
+  const toRead: SourceBlock[] = []
   const docs: BrainDoc[] = []
+  /** Claves (archivos, bloques) cuyo conocimiento anterior se tira porque cambió o ya no está. */
+  const claves: string[] = []
+  /** Documentos anteriores que ya no valen (fuente|ruta). */
+  const docsFuera: string[] = []
 
   const proj = await query<{ name: string }>(`SELECT name FROM proyectos WHERE id = $1`, [proyectoId])
   const projectName = proj.rows[0]?.name || 'Proyecto'
@@ -276,11 +299,20 @@ async function runSpider(proyectoId: string): Promise<void> {
   await pr.start('crm', 'Leyendo el proyecto en el CRM')
   try {
     const crm = JSON.stringify(await collectCrmKnowledge(proyectoId), null, 1)
-    blocks.push({ label: 'CRM · proyecto, cliente, onboarding, tareas y tickets', text: crm })
-    docs.push({ fuente: 'crm', ruta: 'proyecto', contenido: crm })
-    await pr.end('crm', 'done', 'Proyecto, cliente, onboarding y tickets')
+    const block = { label: CRM_LABEL, text: crm }
+    const ch = changedBlocks([block], incremental ? prev.blocks : {}, 'CRM')
+    Object.assign(state.blocks, ch.hashes)
+    if (ch.cambiados.length) {
+      toRead.push(block)
+      docs.push({ fuente: 'crm', ruta: 'proyecto', contenido: crm })
+      if (incremental) claves.push(CRM_LABEL)
+      await pr.end('crm', 'done', incremental ? 'Ha cambiado: se vuelve a leer' : 'Proyecto, cliente, onboarding y tickets')
+    } else {
+      await pr.end('crm', 'done', `Sin cambios ${desde}`)
+    }
   } catch (e) {
     rethrowStop(e)
+    if (incremental) Object.assign(state.blocks, Object.fromEntries(Object.entries(prev.blocks).filter(([k]) => k.startsWith('CRM'))))
     await pr.end('crm', 'error', errMsg(e))
   }
 
@@ -290,13 +322,46 @@ async function runSpider(proyectoId: string): Promise<void> {
     await pr.end('repo', 'skipped', 'Sin repositorio')
   } else {
     await pr.start('repo', `Abriendo ${repoSource}`)
+    const ref = repoRef(repoSource, row.repo_branch)
+    state.repo_ref = ref
     try {
-      const r = await collectRepo(repoSource, row.repo_branch, (f, d) => pr.step(f, d))
-      blocks.push(...r.blocks)
-      docs.push(...r.docs)
-      await pr.end('repo', 'done', repoDetail(r))
+      let hecho = false
+      if (incremental && prev.repo_ref === ref && prev.repo_sha) {
+        const reader = await makeRepoReader(repoSource, row.repo_branch)
+        const head = await reader.head()
+        state.repo_sha = head
+        if (head === prev.repo_sha) {
+          await pr.end('repo', 'done', `Sin commits nuevos ${desde}`)
+          hecho = true
+        } else {
+          const diff = await reader.diffSince(prev.repo_sha).catch(() => null)
+          if (diff) {
+            const r = await readRepoChanges(reader, diff, (f, d) => pr.step(f, d))
+            toRead.push(...r.blocks)
+            docs.push(...r.docs)
+            claves.push(...r.paths)
+            docsFuera.push(...r.paths.map((p) => `repositorio|${p}`))
+            await pr.end('repo', 'done', `${diff.commits.length} commits nuevos · ${r.leidos} archivos cambiados leídos${r.borrados ? ` · ${r.borrados} borrados` : ''}`)
+            hecho = true
+          }
+        }
+      }
+      if (!hecho) {
+        // Primera vez, repositorio o rama distintos, o no se pudo comparar: se lee entero.
+        if (incremental) {
+          const antes = (await listBrainDocs(proyectoId)).filter((d) => d.fuente === 'repositorio').map((d) => d.ruta)
+          claves.push(...antes)
+          docsFuera.push(...antes.map((p) => `repositorio|${p}`))
+        }
+        const r = await collectRepo(repoSource, row.repo_branch, (f, d) => pr.step(f, d))
+        state.repo_sha = r.head
+        toRead.push(...r.blocks)
+        docs.push(...r.docs)
+        await pr.end('repo', 'done', repoDetail(r))
+      }
     } catch (e) {
       rethrowStop(e)
+      if (incremental) Object.assign(state, { repo_ref: prev.repo_ref, repo_sha: prev.repo_sha })
       await pr.end('repo', 'error', errMsg(e))
     }
   }
@@ -307,18 +372,39 @@ async function runSpider(proyectoId: string): Promise<void> {
     const m = await collectMcp(proyectoId, (f, d) => pr.step(f, d))
     if (!m) await pr.end('mcp', 'skipped', 'Sin conectores MCP conectados')
     else {
-      blocks.push(...m.blocks)
-      docs.push(...m.docs)
-      await pr.end('mcp', 'done', `${m.servers} MCP · ${m.calls} consultas`)
+      const ch = changedBlocks(m.blocks, incremental ? prev.blocks : {}, 'MCP ')
+      Object.assign(state.blocks, ch.hashes)
+      const nuevos = new Set(ch.cambiados.map((b) => b.label))
+      toRead.push(...ch.cambiados)
+      docs.push(...m.docs.filter((d) => nuevos.has(`MCP ${d.ruta}`)))
+      if (incremental) {
+        claves.push(...ch.cambiados.map((b) => b.label), ...ch.quitados)
+        docsFuera.push(...ch.quitados.map((l) => `mcp|${l.replace(/^MCP /, '')}`))
+      }
+      await pr.end(
+        'mcp',
+        'done',
+        incremental
+          ? ch.cambiados.length
+            ? `${m.servers} MCP · ${ch.cambiados.length} respuestas nuevas o cambiadas de ${m.blocks.length}`
+            : `${m.servers} MCP · sin cambios ${desde}`
+          : `${m.servers} MCP · ${m.calls} consultas`
+      )
     }
   } catch (e) {
     rethrowStop(e)
+    if (incremental) Object.assign(state.blocks, Object.fromEntries(Object.entries(prev.blocks).filter(([k]) => k.startsWith('MCP '))))
     await pr.end('mcp', 'error', errMsg(e))
   }
 
   /* 4 · IA: extraer por trozos y juntar */
-  const chunks = chunkSources(blocks, CHUNK_CHARS)
-  await pr.start('ia', `Leyendo ${chunks.length} trozos con ${model}`)
+  if (incremental && !toRead.length) {
+    await pr.end('ia', 'done', `Nada nuevo que leer: el cerebro sigue en la versión ${row.version}`)
+    await finishSpiderUnchanged(proyectoId, pr.phases, meter.u, state)
+    return
+  }
+  const chunks = chunkSources(toRead, CHUNK_CHARS)
+  await pr.start('ia', `Leyendo ${chunks.length} ${chunks.length === 1 ? 'trozo' : 'trozos'}${incremental ? ' (solo lo nuevo)' : ''} con ${model}`)
   try {
     if (!chunks.length) throw new Error('No hay nada que leer: conecta un repositorio o un MCP.')
     let done = 0
@@ -350,9 +436,16 @@ async function runSpider(proyectoId: string): Promise<void> {
     })
     const ok = factsList.filter((f): f is BrainFacts => Boolean(f))
     if (!ok.length) throw new Error('La IA no pudo leer ningún trozo')
-    const facts = mergeFacts(ok)
+    let quitados = 0
+    let base: BrainFacts[] = []
+    if (incremental && prevFacts) {
+      const p = pruneFacts(prevFacts, claves)
+      quitados = p.quitados
+      base = [p.facts]
+    }
+    const facts = mergeFacts([...base, ...ok])
 
-    await pr.step(0.9, 'Juntando y escribiendo el resumen')
+    await pr.step(0.9, incremental ? 'Juntando lo nuevo con lo que ya sabía' : 'Juntando y escribiendo el resumen')
     const normas = (await listNormas(proyectoId)).filter((n) => n.estado === 'activa')
     const synth = await qaChat(
       [
@@ -393,13 +486,52 @@ async function runSpider(proyectoId: string): Promise<void> {
       })
       if (added) nuevas++
     }
-    await pr.end('ia', 'done', `${chunks.length} trozos · ${brain.entradas.length} entradas · ${nuevas} normas nuevas`)
-    await finishSpider(proyectoId, { ok: true, brain, facts, phases: pr.phases, usage: meter.u, docs })
+    await pr.end(
+      'ia',
+      'done',
+      `${incremental ? 'Solo lo nuevo · ' : ''}${chunks.length} ${chunks.length === 1 ? 'trozo' : 'trozos'} · ${brain.entradas.length} entradas · ${nuevas} normas nuevas${quitados ? ` · ${quitados} datos viejos sustituidos` : ''}`
+    )
+    await finishSpider(proyectoId, { ok: true, brain, facts, phases: pr.phases, usage: meter.u, docs, state, keepDocsExcept: incremental ? docsFuera : undefined })
   } catch (e) {
     rethrowStop(e)
     await pr.end('ia', 'error', errMsg(e))
     await finishSpider(proyectoId, { ok: false, error: `La IA no pudo construir el cerebro: ${errMsg(e)}`, phases: pr.phases, usage: meter.u })
   }
+}
+
+/** Lee del repositorio solo los archivos que cambiaron en los commits nuevos. */
+async function readRepoChanges(
+  reader: RepoReader,
+  diff: RepoDiff,
+  onStep: (fraction: number, detail: string) => Promise<void>
+): Promise<Collected & { paths: string[]; leidos: number; borrados: number }> {
+  const paths = Array.from(new Set(diff.files.map((f) => f.path)))
+  const legibles = selectRepoFiles(paths.map((p) => ({ path: p })))
+  const blocks: SourceBlock[] = [
+    {
+      label: `${reader.label} · cambios nuevos`,
+      text: [`Commits nuevos (${diff.commits.length}):`, ...diff.commits.map((c) => `- ${c.sha.slice(0, 7)} ${c.message}`), '', `Archivos cambiados (${paths.length}):`, ...paths.map((p) => `- ${p}`)].join('\n'),
+    },
+  ]
+  const docs: BrainDoc[] = []
+  let done = 0
+  let borrados = 0
+  const texts = await mapLimit(legibles, 8, async (f) => {
+    const text = await reader.readFile(f.path)
+    done++
+    await onStep(done / Math.max(1, legibles.length), `Leyendo lo cambiado: ${f.path}`)
+    return text
+  })
+  legibles.forEach((f, i) => {
+    const text = texts[i]
+    if (!text) {
+      borrados++
+      return
+    }
+    blocks.push({ label: `${reader.label}/${f.path}`, text })
+    docs.push({ fuente: 'repositorio', ruta: f.path, contenido: text })
+  })
+  return { blocks, docs, paths, leidos: docs.length, borrados }
 }
 
 /* ───────────── estimación ───────────── */

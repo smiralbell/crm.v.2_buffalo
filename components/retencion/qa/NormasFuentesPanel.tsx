@@ -4,7 +4,7 @@ import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
 import { usd } from './BrainPanel'
-import type { Fuente, Referencia, UnifDecision, UnifItem, UnifRun, UnifTipo } from '@/lib/retencion/vigilancia/normas-filtro'
+import { UNIF_PASOS, type Fuente, type Referencia, type UnifDecision, type UnifItem, type UnifPaso, type UnifRun, type UnifTipo } from '@/lib/retencion/vigilancia/normas-filtro'
 
 export type NormasFuentesData = {
   fuentes: Fuente[]
@@ -418,6 +418,9 @@ export default function NormasFuentesPanel({
       <p className={s.secTitle}>Lo que leerá la IA · {miles(data.filtro.caracteres)} caracteres</p>
       {listaFuentes(fuentes, 'Todavía no hay nada que filtrar: añade texto a mano o tareas.')}
 
+      <p className={s.secTitle}>Cómo trabaja{unif ? (running ? ' · en marcha' : unif.finished_at ? ` · última vez ${new Date(unif.finished_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '') : ''}</p>
+      <PasosUnif pasos={unif?.progress?.pasos} />
+
       {isAdmin && !running && (
         <button
           type="button"
@@ -567,6 +570,45 @@ export default function NormasFuentesPanel({
 
       {err && <p className="text-sm text-red-700">{err}</p>}
     </>
+  )
+}
+
+const PASO_ESTILO: Record<UnifPaso['estado'], { dot: string; t: string }> = {
+  pendiente: { dot: 'bg-gray-300', t: 'Pendiente' },
+  en_curso: { dot: 'bg-gray-900 animate-pulse', t: 'En curso' },
+  hecho: { dot: 'bg-emerald-500', t: 'Hecho' },
+  aviso: { dot: 'bg-amber-500', t: 'Con avisos' },
+  error: { dot: 'bg-red-500', t: 'Error' },
+}
+
+/** Los tres pasos del filtro, con su estado y lo que hizo cada uno en la última ejecución. */
+function PasosUnif({ pasos }: { pasos?: UnifPaso[] }) {
+  return (
+    <ol className="flex flex-col gap-1.5">
+      {UNIF_PASOS.map((p, i) => {
+        const st = pasos?.find((x) => x.id === p.id) || { estado: 'pendiente' as const, detalle: '' }
+        const e = PASO_ESTILO[st.estado]
+        return (
+          <li key={p.id} className="flex gap-3 rounded-2xl bg-gray-50 px-3 py-2.5">
+            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-[12px] font-semibold text-gray-700 ring-1 ring-black/5">
+              {st.estado === 'en_curso' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : i + 1}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium text-gray-900">{p.titulo}</span>
+                <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-gray-500">
+                  <span className={`h-2 w-2 rounded-full ${e.dot}`} />
+                  {e.t}
+                </span>
+              </span>
+              <span className={`block text-[13px] ${st.estado === 'error' ? 'text-red-700' : st.estado === 'aviso' ? 'text-amber-800' : 'text-gray-500'}`}>
+                {st.detalle || p.que}
+              </span>
+            </span>
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 

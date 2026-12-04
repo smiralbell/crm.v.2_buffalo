@@ -93,7 +93,7 @@ export default function BrainPanel({
   isAdmin: boolean
   sheet: BrainSheet
   onSheet: (s: BrainSheet) => void
-  onStart: () => Promise<void>
+  onStart: (completo?: boolean) => Promise<void>
   onStop: () => Promise<void>
   onSaved: (d: BrainData) => void
   onGoMcp: () => void
@@ -174,11 +174,11 @@ export default function BrainPanel({
     }
   }
 
-  const start = async () => {
+  const start = async (completo = false) => {
     setStarting(true)
     setErr('')
     try {
-      await onStart()
+      await onStart(completo)
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error')
     } finally {
@@ -319,7 +319,9 @@ export default function BrainPanel({
             sub={
               nf.running
                 ? unif?.progress?.fase || 'Unificando'
-                : nr.porDecidir
+                : unif?.status === 'error'
+                  ? 'Falló · ábrelo para ver por qué'
+                  : nr.porDecidir
                   ? `${nr.porDecidir} por decidir`
                   : nr.usadas
                     ? `${nr.usadas} pasan${nr.fuera ? ` · ${nr.fuera} fuera` : ''}`
@@ -427,7 +429,7 @@ export default function BrainPanel({
               <>
                 {!running && (
                   <div className="rounded-[20px] bg-gray-50 px-4 py-3">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">Coste estimado</p>
+                    <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">{brain ? 'Coste de un rastreo completo (el de solo lo nuevo cuesta mucho menos)' : 'Coste estimado'}</p>
                     {estimating ? (
                       <p className="mt-1 flex items-center gap-2 text-sm text-gray-500">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" /> Calculando…
@@ -474,15 +476,35 @@ export default function BrainPanel({
                       Parar el rastreo · {progress}%
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={starting}
-                      onClick={() => void start()}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-gray-900 px-4 text-sm font-medium text-white disabled:opacity-50"
-                    >
-                      {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                      {brain ? 'Volver a rastrear' : 'Lanzar rastreo'}
-                    </button>
+                    <>
+                      {brain && (
+                        <p className="rounded-2xl bg-emerald-50 px-3 py-2 text-[13px] text-emerald-900">
+                          <b>Volver a rastrear</b> lee solo lo nuevo desde la versión {b?.version}: los commits nuevos del repositorio (solo los archivos que cambiaron) y lo que haya cambiado en el CRM o en el MCP. Lo demás se conserva y se junta con lo nuevo. Si no hay nada nuevo, no gasta IA.
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        disabled={starting}
+                        onClick={() => void start(false)}
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-gray-900 px-4 text-sm font-medium text-white disabled:opacity-50"
+                      >
+                        {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                        {brain ? 'Volver a rastrear · solo lo nuevo' : 'Lanzar rastreo'}
+                      </button>
+                      {brain && (
+                        <button
+                          type="button"
+                          disabled={starting}
+                          onClick={() => {
+                            if (window.confirm('¿Leerlo todo otra vez desde cero? Cuesta lo que dice la estimación de arriba.')) void start(true)
+                          }}
+                          className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-gray-200 bg-white px-4 text-sm font-medium text-gray-700 disabled:opacity-50"
+                        >
+                          <RotateCw className="h-4 w-4" />
+                          Rastreo completo (todo desde cero)
+                        </button>
+                      )}
+                    </>
                   ))}
                 {b?.status === 'stopped' && <p className="text-[13px] text-amber-700">Lo paraste. El cerebro anterior sigue como estaba.</p>}
               </>

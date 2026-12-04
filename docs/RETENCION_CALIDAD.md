@@ -36,6 +36,16 @@ En pantalla sale primero el resumen. Debajo, «Todo el sistema» despliega cada 
 - Antes de lanzar, la Araña muestra el **coste estimado**: tamaño de lo que se leerá, número de trozos y precio del modelo según OpenRouter. Al terminar guarda el **coste real**, que devuelve OpenRouter, junto con los tokens y las llamadas. Los informes también guardan su coste real.
 - Referencia con Haiku 5.5: PREICO entero (157 archivos, 1,9 M caracteres, 14 trozos) ≈ 0,10 $; Vicente ≈ 0,03 $.
 
+**Qué se lee del repositorio:** todos los archivos de texto (código, documentación, configuración, scripts, esquemas), de más a menos útil. Solo se saltan imágenes, binarios, dependencias, compilados, bloqueos y tests. El nodo dice cuántos se saltaron y por qué.
+
+**Rastreo incremental (por defecto):** si ya hay cerebro, «Volver a rastrear» lee solo lo nuevo desde la última versión:
+- **Repositorio:** compara el último commit leído con el actual y lee solo los archivos que cambiaron (y una lista de los commits nuevos). Si cambia el repositorio o la rama, o no se puede comparar, se lee entero.
+- **CRM y MCP:** se guarda una huella de cada bloque; solo va a la IA lo que tiene otro contenido.
+- Lo que el cerebro sabía de un archivo o bloque que cambió o se borró se quita antes de juntar, para no dejar información vieja. Lo demás se conserva.
+- Si no hay nada nuevo, termina sin gastar IA y el cerebro sigue en la misma versión.
+- «Rastreo completo» (en la hoja de la Araña) lo vuelve a leer todo desde cero.
+- El estado se guarda en `retencion_qa_brain.spider_state` (repositorio y rama, último commit y huellas).
+
 El rastreo corre en segundo plano y guarda el progreso. Si no avanza en 10 minutos (reinicio del servidor), se marca como interrumpido. Un trozo que falla dos veces se salta y queda anotado en los huecos del cerebro.
 
 Las normas propuestas por el cerebro van a la bandeja del flujo de cambios.
@@ -46,7 +56,7 @@ Mapa: **A mano** y **Desde tareas** → **Filtro** → **Normas** y **Referencia
 
 - **A mano:** texto libre (normas del cliente, registros de cambios, notas). Se guarda tal cual.
 - **Desde tareas:** se eligen tareas del proyecto (`project_dev_tasks`) y se guarda una copia de su texto; volver a añadirla la actualiza.
-- **Filtro:** primero sin IA (quita lo vacío y lo repetido aunque cambien tildes o mayúsculas, recorta lo enorme y aplica un tope total) y después con IA: extrae los puntos, une los que dicen lo mismo, los compara con las normas activas y separa normas (se comprueban leyendo una conversación), referencias (contexto del sistema que no se ve en una conversación) y lo que sobra. Al pulsar el nodo se ve exactamente lo que leerá la IA. El coste sale en directo y se puede parar.
+- **Filtro:** primero sin IA (quita lo vacío y lo repetido aunque cambien tildes o mayúsculas, recorta lo enorme y aplica un tope total) y después con IA: extrae los puntos, une los que dicen lo mismo, los compara con las normas activas y separa normas (se comprueban leyendo una conversación), referencias (contexto del sistema que no se ve en una conversación) y lo que sobra. Al pulsar el nodo se ve exactamente lo que leerá la IA. El coste sale en directo y se puede parar. La hoja enseña los tres pasos (filtro sin IA, sacar los puntos, unir y comparar) con su estado y lo que hizo cada uno. Los trozos son de 12 mil caracteres para que la respuesta no se corte; la respuesta se lee aunque llegue con texto alrededor o cortada (se rescatan los puntos completos), un trozo sin respuesta válida se reintenta una vez y, si sigue fallando, se salta y se avisa. Si la unión falla, se muestran los puntos sin unir en vez de perderlo todo.
 - **Normas:** cada punto aprobado entra como norma activa (o sustituye a otra). Nada cuenta sin aprobación.
 - **Referencias:** se pasan al auditor al revisar cada conversación, separadas de las normas.
 

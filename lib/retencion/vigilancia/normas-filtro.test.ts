@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chunkFuentes, MAX_FUENTE_CHARS, normalizeUnifItems, prefilter, referenciasText, type Fuente } from './normas-filtro'
+import { chunkFuentes, MAX_FUENTE_CHARS, normalizeUnifItems, parseItemsLoose, prefilter, referenciasText, type Fuente } from './normas-filtro'
 import { reviewInput } from './review'
 
 let n = 0
@@ -89,6 +89,26 @@ describe('normalizeUnifItems', () => {
   it('una respuesta rota no da puntos', () => {
     expect(normalizeUnifItems(null, labels, normas)).toEqual([])
     expect(normalizeUnifItems({ items: 'no' }, labels, normas)).toEqual([])
+  })
+})
+
+describe('parseItemsLoose (respuesta de la IA)', () => {
+  it('lee el JSON normal, con ```json o con texto alrededor', () => {
+    expect(parseItemsLoose('{"items":[{"tipo":"norma"}]}')).toEqual({ items: [{ tipo: 'norma' }], completo: true })
+    expect(parseItemsLoose('```json\n{"items":[{"a":1}]}\n```').items).toHaveLength(1)
+    expect(parseItemsLoose('Aquí tienes: {"items":[{"a":1},{"a":2}]} Espero que sirva').items).toHaveLength(2)
+    expect(parseItemsLoose('[{"a":1}]').completo).toBe(true)
+  })
+  it('rescata los puntos completos de una respuesta cortada', () => {
+    const cut = '{"items":[{"tipo":"norma","regla":"Con } y \\" dentro","fuentes":["F1"]},{"tipo":"referencia","regla":"Otra"},{"tipo":"norma","regla":"cort'
+    const r = parseItemsLoose(cut)
+    expect(r.completo).toBe(false)
+    expect(r.items).toHaveLength(2)
+    expect((r.items[0] as { regla: string }).regla).toBe('Con } y " dentro')
+  })
+  it('una respuesta vacía o sin JSON no rompe nada', () => {
+    expect(parseItemsLoose('')).toEqual({ items: [], completo: false })
+    expect(parseItemsLoose('Lo siento, no puedo').items).toEqual([])
   })
 })
 
