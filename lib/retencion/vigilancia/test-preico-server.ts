@@ -110,6 +110,22 @@ export function startFakePreico(): Promise<{ server: Server; url: string; stats:
       if (limited) return limited
       return text({ telefono: a.telefono, departamento: { nombre: 'Civil' }, datos: { name: 'Persona de Prueba', dni: '00000000T', email: 'prueba@example.com' } })
     })
+    mcp.registerTool(
+      'buscar_eventos',
+      { description: 'Busca eventos del registro', inputSchema: { evento: z.string().optional(), desde: z.string().optional(), hasta: z.string().optional(), por_pagina: z.number().optional(), pagina: z.number().optional() }, annotations: ro },
+      async (a) => {
+        const limited = guard('buscar_eventos', a)
+        if (limited) return limited
+        const ev = (telefono: string, fecha: string, motivo: string) => ({ telefono, fecha, motivo, evento: 'friction' })
+        const paginas = [
+          [ev('34600000002', '2026-12-03T10:00:00Z', 'repeated_input'), ev('34600000002', '2026-12-03T11:00:00Z', 'fallback_reply')],
+          // La segunda trae uno de antes del periodo, que no cuenta
+          [ev('34600000002', '2026-12-03T09:00:00Z', 'repeated_input'), ev('34600000003', '2026-12-01T09:00:00Z', 'repeated_input')],
+        ]
+        const pagina = a.pagina || 1
+        return text({ eventos: paginas[pagina - 1] || [], paginacion: { pagina, total_paginas: paginas.length, hay_siguiente: pagina < paginas.length } })
+      }
+    )
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
     res.on('close', () => void transport.close())
     await mcp.connect(transport)

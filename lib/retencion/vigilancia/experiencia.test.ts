@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { esNotable, experienciaLine, experienciaResumen, parseExperiencia, summarizeExperiencia } from './experiencia'
+import { casosDe, esNotable, experienciaLine, parseExperiencia, porQue, preguntas, preguntasTexto, summarizeExperiencia } from './experiencia'
+import { equipoOf } from './census-parse'
+import { sinDatosPersonales } from './privacidad'
 import { parseReview } from './review'
 import { digestLine } from './semaforo'
 import type { ConvReview, Coverage, DayMetrics, Experiencia } from './types'
@@ -82,12 +84,98 @@ describe('textos', () => {
     expect(esNotable(exp({ naturalidad: 1 }))).toBe(true)
     expect(esNotable(null)).toBe(false)
   })
-  it('el resumen para el PDF trae los números con nombre', () => {
-    const r = experienciaResumen(summarizeExperiencia([conv(exp()), conv(exp({ derivada: true, motivo_derivacion: 'queja_o_enfado' }))]))!
-    expect(r['Conversaciones analizadas']).toBe(2)
-    expect(r['Pasan a una persona']).toBe('1 (50%)')
-    expect(r['Por qué pasan a una persona']).toContain('queja o enfado')
-    expect(experienciaResumen(null)).toBeNull()
+})
+
+describe('las cinco preguntas', () => {
+  const buena = () =>
+    conv(parseExperiencia({ satisfaccion_inicio: 0, satisfaccion_final: 0.6, peticion: 'cita', resuelta: 'si', naturalidad: 4, derivada: false }))
+  const mala = () =>
+    conv({
+      ...parseExperiencia({
+        satisfaccion_inicio: 0.2,
+        satisfaccion_final: '-0,6',
+        peticion: 'precio',
+        resuelta: 'no',
+        detalle_resolucion: 'Preguntó el precio y no se lo dieron',
+        friccion: ['no_le_entienden'],
+        naturalidad: 2,
+        naturalidad_motivos: ['respuestas_largas', 'inventado'],
+        derivada: true,
+        motivo_derivacion: 'lo_pidio_la_persona',
+        causa_derivacion: 'ia_no_supo',
+      })!,
+    })
+  const por = (l: ReturnType<typeof preguntas>) => Object.fromEntries(l!.map((p) => [p.id, p]))
+
+  it('mide la satisfacción de -1 a 1 y deduce el tono', () => {
+    const e = mala().experiencia!
+    expect([e.satisfaccion_inicio, e.satisfaccion_final, e.inicio, e.final]).toEqual([0.2, -0.6, 'neutro', 'negativo'])
+    expect(e.naturalidad_motivos).toEqual(['respuestas_largas'])
+    expect(parseExperiencia({ satisfaccion_inicio: 7 })!.satisfaccion_inicio).toBeNull()
+  })
+
+  it('contesta las cinco, con sus motivos', () => {
+    const q = por(preguntas(summarizeExperiencia([buena(), buena(), buena(), mala()])))
+    expect(q.satisfaccion.valor).toBe('+0,25')
+    expect(q.satisfaccion.detalle.join(' ')).toContain('3 salen mejor · 1 peor (25 %)')
+    expect(q.satisfaccion.alerta).toBe('El 25 % sale peor de lo que entró')
+    expect(q.resolucion.valor).toBe('75 %')
+    expect(q.resolucion.detalle.join(' ')).toContain('cita 3 de 3 · precio 0 de 1')
+    expect(q.resolucion.alerta).toBeNull()
+    expect(q.friccion.valor).toBe('25 %')
+    expect(q.friccion.alerta).toBeNull()
+    expect(q.naturalidad.valor).toBe('3,5 de 5')
+    expect(q.naturalidad.alerta).toBeNull()
+    expect(q.persona.valor).toBe('1 de 4')
+    expect(q.persona.detalle.join(' ')).toContain('la IA no supo 1')
+    expect(q.persona.alerta).toBeNull()
+  })
+
+  it('avisa al comparar con la semana anterior', () => {
+    const antes = summarizeExperiencia([buena(), buena(), buena(), buena(), mala()])
+    const ahora = summarizeExperiencia([buena(), mala(), mala()])
+    const q = por(preguntas(ahora, antes))
+    expect(q.satisfaccion.alerta).toContain('La media baja')
+    expect(q.resolucion.alerta).toBe('Solo el 33 % resuelto')
+    expect(q.friccion.alerta).toBe('Sube del 20 % al 67 %')
+    expect(q.naturalidad.alerta).toContain('por debajo de 3,5')
+    expect(q.persona.alerta).toContain('«La IA no supo» sube: 2 de 3')
+    expect(preguntasTexto(preguntas(ahora, antes))[1]).toContain('AVISO: Solo el 33 % resuelto')
+  })
+
+  it('dice quién está detrás de cada una y por qué', () => {
+    const convs = [buena(), mala()]
+    expect(casosDe('resolucion', convs)).toEqual([convs[1]])
+    expect(casosDe('persona', convs)).toEqual([convs[1]])
+    expect(porQue('resolucion', convs[1].experiencia!)).toBe('No · precio · Preguntó el precio y no se lo dieron')
+    expect(porQue('satisfaccion', convs[1].experiencia!)).toContain('Entra en +0,20 y sale en −0,60')
+  })
+
+  it('suma lo que se sabe sin IA: el equipo, las transferencias y el registro', () => {
+    const e = { ...buena().experiencia!, sistema: { despacho: true, transferida: false, log: { repeated_input: 2 } } }
+    const m = summarizeExperiencia([conv(e)])!
+    expect([m.al_equipo, m.despacho, m.derivadas, m.con_friccion]).toEqual([1, 1, 0, 1])
+    expect(m.causas).toEqual({ proceso: 0, ia_no_supo: 0, despacho: 1 })
+    expect(por(preguntas(m)).friccion.detalle.join(' ')).toContain('repitió un mensaje o un dato 1')
+    expect(experienciaLine(e)).toContain('el equipo apaga la IA')
+  })
+
+  it('reconoce los mensajes del equipo y las llamadas transferidas', () => {
+    const chat = JSON.stringify({ datos: { mensajes: [{ id: 1, emisor: 'cliente' }, { id: 2, emisor: 'despacho' }, { id: 3, emisor: 'ia' }] } })
+    const llamada = '[ver_llamada c1]\n{ "disconnection_reason": "call_transfer" }'
+    expect(equipoOf([chat, chat, llamada])).toEqual({ despacho: 1, transferidas: 1 })
+  })
+
+  it('una revisión antigua se sigue pudiendo leer', () => {
+    const q = por(preguntas(summarizeExperiencia([conv(exp()), conv(exp({ inicio: 'positivo', final: 'negativo' }))])))
+    expect(q.satisfaccion.valor).toBe('1 mejor, 1 peor')
+    expect(preguntas(null)).toBeNull()
+  })
+
+  it('sin permiso, los motivos van sin datos personales', () => {
+    const c = { ...mala(), contacto: { nombre: 'Persona Inventada', telefono: null, dni: null, email: null } }
+    c.experiencia = { ...c.experiencia!, detalle_resolucion: 'Persona Inventada preguntó el precio' }
+    expect(sinDatosPersonales(c).experiencia!.detalle_resolucion).toBe('[nombre] preguntó el precio')
   })
 })
 

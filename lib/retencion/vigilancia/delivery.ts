@@ -163,7 +163,10 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
     const lines: string[] = []
     const paraSocios: string[] = []
     for (const p of projects) {
-      const line = lineFor(p.name, await latestRunForDay(p.proyecto_id, yesterday))
+      const parte = lineFor(p.name, await latestRunForDay(p.proyecto_id, yesterday))
+      // Los lunes, los avisos de las cinco preguntas de la semana
+      const avisos = dow === 1 ? await avisosSemana(p.proyecto_id, lastWeekStart(now)).catch(() => []) : []
+      const line = [parte, ...avisos].join('\n')
       const cfg = await getVigConfig(p.proyecto_id)
       if (cfg.wa_socios) {
         lines.push(line)
@@ -186,6 +189,12 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
     const { notify } = await import('@/lib/notifications/notify')
     await notify({ event: 'vigilancia_diaria', subject: '[CRM] Vigilancia de los clientes', text, url: '/retencion', dedupeKey: `vigilancia-${yesterday}` })
   }
+}
+
+/** De las cinco preguntas del informe semanal, las que saltan. */
+async function avisosSemana(proyectoId: string, week: string): Promise<string[]> {
+  const w = (await listWeekly(proyectoId, 3)).find((x) => x.status === 'ok' && x.week_start === week)
+  return (w?.output?.preguntas || []).filter((p) => p.alerta).map((p) => `   ⚠ ${p.titulo} (semana): ${p.alerta}`)
 }
 
 /** Manda el parte de un cliente a sus números de WhatsApp (uno a uno: si uno falla, siguen los demás). */

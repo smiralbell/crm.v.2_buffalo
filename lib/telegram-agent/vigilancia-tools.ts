@@ -1,5 +1,7 @@
 import { consultarCasos, FILTROS, resumenRevision, type Filtro } from '@/lib/retencion/vigilancia/consulta'
 import { findVigProject, pdfForProject, statusLines } from '@/lib/retencion/vigilancia/delivery'
+import { preguntasTexto } from '@/lib/retencion/vigilancia/experiencia'
+import { experienciaSemana } from '@/lib/retencion/vigilancia/weekly'
 import { listVigRuns } from '@/lib/retencion/vigilancia/store'
 
 /**
@@ -18,7 +20,7 @@ const CLIENTE = { type: 'string', description: 'Nombre o parte del nombre del cl
 export const VIGILANCIA_TOOLS = [
   tool(
     'vigilancia_estado',
-    'Cómo van las revisiones de la vigilancia de los clientes. Sin cliente: el semáforo de todos con su última revisión. Con cliente: el historial día a día (contactos, conversaciones, mensajes, llamadas, incumplimientos, dudosas, sin revisar, coste). Para «¿cómo están los clientes?», «¿todo bien en X?», «¿cuántas conversaciones hubo?», «¿cuánto cuesta?».',
+    'Cómo van las revisiones de la vigilancia de los clientes. Sin cliente: el semáforo de todos con su última revisión. Con cliente: las cinco preguntas de la última semana (satisfacción, resolución, fricción, naturalidad y paso a una persona, con sus avisos) y el historial día a día (contactos, conversaciones, mensajes, llamadas, incumplimientos, dudosas, sin revisar, coste). Para «¿cómo están los clientes?», «¿todo bien en X?», «¿cuántas conversaciones hubo?», «¿cuánto cuesta?».',
     { cliente: CLIENTE }
   ),
   tool(
@@ -29,7 +31,8 @@ export const VIGILANCIA_TOOLS = [
       filtro: {
         type: 'string',
         enum: FILTROS,
-        description: 'problemas (incumplen y dudosas, por defecto), incumplen, dudosas, sin_revisar, derivadas (piden o pasan a una persona) o todas',
+        description:
+          'problemas (incumplen y dudosas, por defecto), incumplen, dudosas, sin_revisar, derivadas (acaban en el equipo), salen_peor (menos contentos al salir), sin_resolver (no consiguieron lo que querían), friccion (les costó), roboticas (no suena a persona) o todas',
       },
       dia: { type: 'string', description: 'Día revisado en formato AAAA-MM-DD. Si se omite, el último revisado.' },
       persona: { type: 'string', description: 'Nombre, teléfono, DNI o correo de una persona: devuelve sus apariciones en las últimas revisiones.' },
@@ -69,7 +72,14 @@ export async function runVigilanciaTool(name: string, args: Record<string, unkno
     const c = await elegirCliente(args.cliente)
     if (!('proyecto_id' in c)) return c
     const runs = await listVigRuns(c.proyecto_id, 30)
-    return { ok: true, cliente: c.name, revisiones: runs.slice(0, 14).map(resumenRevision) }
+    const ultima = runs.find((r) => r.status === 'ok' && r.trigger !== 'prueba')
+    const semana = ultima ? await experienciaSemana(c.proyecto_id, ultima.day).catch(() => null) : null
+    return {
+      ok: true,
+      cliente: c.name,
+      cinco_preguntas_semana: semana ? { desde: semana.desde, hasta: semana.hasta, respuestas: preguntasTexto(semana.preguntas) } : 'Sin datos de experiencia todavía.',
+      revisiones: runs.slice(0, 14).map(resumenRevision),
+    }
   }
   if (name === 'vigilancia_casos') {
     const c = await elegirCliente(args.cliente)

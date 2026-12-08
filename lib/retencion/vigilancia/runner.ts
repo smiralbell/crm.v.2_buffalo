@@ -9,9 +9,10 @@ import { detectMapping, findFichas, projectConnections, readContact, readConvers
 import { summarizeExperiencia } from './experiencia'
 import { referenciasText } from './normas-filtro'
 import { listRefs } from './normas-store'
-import { reviewFrom } from './census-parse'
+import { phoneOf, reviewFrom } from './census-parse'
 import { applyVerification, parseReview, parseVerify, REVIEW_PROMPT, reviewConversation, reviewPrefix, verifyInput, VERIFY_PROMPT } from './review'
 import { semaforo } from './semaforo'
+import { readSenalesLog, type SenalesLog } from './senales'
 import {
   finishVigRun,
   getVigConfig,
@@ -102,7 +103,7 @@ export function gravedadDe(codes: string[], normas: Norma[]): Gravedad {
   return g || 'media'
 }
 
-type ReviewCtx = { prefix: string; normas: Norma[]; model: string; verificar: boolean; fichas: Record<string, Ficha> }
+type ReviewCtx = { prefix: string; normas: Norma[]; model: string; verificar: boolean; fichas: Record<string, Ficha>; senales: SenalesLog }
 
 /** Margen para la respuesta: los modelos nuevos «piensan» antes y eso también sale de aquí (solo se paga lo que usan). */
 const REVIEW_TOKENS = 8000
@@ -175,7 +176,15 @@ async function reviewOne(
     mejora: p.mejora,
     evidencia: p.evidencia,
     verificacion: null,
-    experiencia: p.experiencia,
+    // Lo de la IA más lo que se sabe sin ella (el equipo escribió, transferencias y señales del registro)
+    experiencia: p.experiencia && {
+      ...p.experiencia,
+      sistema: {
+        despacho: (read.actividad?.despacho || 0) > 0,
+        transferida: (read.actividad?.transferidas || 0) > 0,
+        log: ctx.senales.get(phoneOf(item.id) || '') || {},
+      },
+    },
   }
 
   // 2. Segunda lectura de cada incumplimiento, con otro enfoque
@@ -338,7 +347,8 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     partial = () => summarizeRun(census, reviews, normas, ops, desde, hasta)
     const fichas = census.items.length && mapping ? await raceStop(key, findFichas(conns, mapping).catch(() => ({}))) : {}
     const prefix = reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs))
-    const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas }
+    const senales = census.items.length ? await raceStop(key, readSenalesLog(conns, desde, hasta).catch(() => new Map())) : new Map()
+    const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas, senales }
     let next = 0
     let budgetHit = false
     const beat = () =>

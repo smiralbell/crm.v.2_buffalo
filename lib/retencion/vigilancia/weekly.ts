@@ -4,9 +4,9 @@ import { brainDigest, extractJson, gravedadOf, upgradeBrain } from '@/lib/retenc
 import { qaChat, qaModel } from '@/lib/retencion/qa/llm'
 import { addInbox, getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage } from '@/lib/retencion/qa/types'
-import { esNotable, experienciaLine, experienciaResumen, summarizeExperiencia } from './experiencia'
+import { esNotable, experienciaLine, preguntas, preguntasTexto, summarizeExperiencia } from './experiencia'
 import { finishWeekly, getVigConfig, startWeekly, weekData } from './store'
-import type { ConvReview, Estado, VigRun, WeeklyItem, WeeklyOutput } from './types'
+import type { ConvReview, Estado, Pregunta, VigRun, WeeklyItem, WeeklyOutput } from './types'
 
 const TZ = 'Europe/Madrid'
 
@@ -23,6 +23,14 @@ export function lastWeekStart(now = new Date()): string {
 export function addDays(dayIso: string, n: number): string {
   const [y, m, d] = dayIso.split('-').map(Number)
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10)
+}
+
+/** Las cinco preguntas de los 7 días que acaban en `dia`, comparadas con los 7 anteriores (para la pantalla y WhatsApp). */
+export async function experienciaSemana(proyectoId: string, dia: string): Promise<{ desde: string; hasta: string; preguntas: Pregunta[] } | null> {
+  const desde = addDays(dia, -6)
+  const [cur, prev] = await Promise.all([weekData(proyectoId, desde, addDays(dia, 1)), weekData(proyectoId, addDays(desde, -7), desde)])
+  const list = preguntas(summarizeExperiencia(cur.convs), summarizeExperiencia(prev.convs))
+  return list ? { desde, hasta: dia, preguntas: list } : null
 }
 
 const ORDER: Estado[] = ['verde', 'gris', 'naranja', 'rojo']
@@ -59,7 +67,7 @@ Escribe un informe claro para el CEO de Buffalo. Reglas:
 - No inventes: apóyate en lo que te paso y cita las conversaciones por su id.
 - No pongas nombres, teléfonos, correos ni DNI: quién es cada conversación se consulta aparte.
 - Español de España, frases cortas y concretas.
-- Mira también la experiencia de las personas: cuántas se van peor de lo que entraron, qué peticiones quedan sin resolver, dónde hay fricción (repiten, no les entienden, piden una persona, cuelgan), cuánto suena a robot y cuántas pasan a una persona y por qué. Separa las derivaciones evitables (el agente no supo, pidió persona por frustración) de las normales (cierre comercial) y propón mejoras para reducir las evitables.
+- Te paso las cinco preguntas sobre la experiencia ya calculadas (satisfacción, resolución, fricción, naturalidad y paso a una persona). Cada una que lleve AVISO tiene que aparecer en el resumen y tener al menos una mejora concreta, apoyada en las conversaciones. Distingue lo que pedía el proceso de lo que pasa porque la IA no supo.
 
 Responde SOLO con JSON:
 {"resumen":"3-5 frases: cómo ha ido la semana y lo más importante",
@@ -126,15 +134,8 @@ async function execWeekly(id: string, proyectoId: string, weekStart: string): Pr
       incidencias: incs.rows.length,
       tickets_nuevos: tks.rows.length,
     }
-    // Experiencia de las personas (satisfacción, resuelto, fricción, naturalidad, paso a una persona)
-    const ex = summarizeExperiencia(cur.convs)
-    const exPrev = summarizeExperiencia(prev.convs)
-    if (ex) {
-      if (ex.pct_resueltas != null) numeros.resueltas_pct = exPrev?.pct_resueltas != null ? `${ex.pct_resueltas}% (semana anterior: ${exPrev.pct_resueltas}%)` : `${ex.pct_resueltas}%`
-      numeros.pasan_a_una_persona = exPrev ? `${ex.derivadas} (semana anterior: ${exPrev.derivadas})` : ex.derivadas
-      numeros.con_friccion = exPrev ? `${ex.con_friccion} (semana anterior: ${exPrev.con_friccion})` : ex.con_friccion
-      if (ex.naturalidad_media != null) numeros.naturalidad_media = exPrev?.naturalidad_media != null ? `${ex.naturalidad_media} (semana anterior: ${exPrev.naturalidad_media})` : ex.naturalidad_media
-    }
+    // Las cinco preguntas de la semana, con sus avisos (reglas fijas, frente a la anterior)
+    const cinco = preguntas(summarizeExperiencia(cur.convs), summarizeExperiencia(prev.convs))
     const notable = cur.convs.filter((c) => esNotable(c.experiencia))
 
     const line = (c: ConvReview) => `- ${c.fuente} ${c.conv_id}${c.normas.length ? ` [${c.normas.join(', ')}]` : ''}: ${c.motivo}`
@@ -147,7 +148,7 @@ async function execWeekly(id: string, proyectoId: string, weekStart: string): Pr
       `INCUMPLIMIENTOS:\n${cur.convs.filter((c) => c.veredicto === 'incumple').map(line).join('\n').slice(0, 25_000) || '(ninguno)'}`,
       `DUDOSAS:\n${cur.convs.filter((c) => c.veredicto === 'dudosa').map(line).join('\n').slice(0, 10_000) || '(ninguna)'}`,
       `IDEAS DE MEJORA AL LEER CADA CONVERSACIÓN:\n${cur.convs.filter((c) => c.mejora).map((c) => `- ${c.conv_id}: ${c.mejora}`).join('\n').slice(0, 25_000) || '(ninguna)'}`,
-      `EXPERIENCIA DE LAS PERSONAS (calculada, semana anterior entre paréntesis si la hay):\n${JSON.stringify(experienciaResumen(ex) || '(sin datos)')}${exPrev ? `\nSEMANA ANTERIOR: ${JSON.stringify(experienciaResumen(exPrev))}` : ''}`,
+      `LAS CINCO PREGUNTAS (calculadas, no las cambies):\n${preguntasTexto(cinco).join('\n') || '(sin datos)'}`,
       `CONVERSACIONES CON FRICCIÓN, PASO A UNA PERSONA, SIN RESOLVER O ROBÓTICAS:\n${notable.map((c) => `- ${c.fuente} ${c.conv_id}: ${experienciaLine(c.experiencia)}`).join('\n').slice(0, 20_000) || '(ninguna)'}`,
       `RESULTADOS:\n${JSON.stringify(Object.fromEntries(Object.entries(cur.convs.reduce<Record<string, number>>((a, c) => ((a[c.resultado || 'sin dato'] = (a[c.resultado || 'sin dato'] || 0) + 1), a), {}))))}`,
       `INCIDENCIAS:\n${incs.rows.map((i) => `- [${i.status} · ${i.occurrences} veces] ${i.error_text.slice(0, 200)}`).join('\n') || '(ninguna)'}`,
@@ -188,6 +189,7 @@ async function execWeekly(id: string, proyectoId: string, weekStart: string): Pr
       bien: strs(j.bien),
       mejoras,
       proximos_pasos: strs(j.proximos_pasos),
+      preguntas: cinco,
     }
 
     // Las mejoras que son reglas de comportamiento van a «Normas» (la bandeja del Cerebro)

@@ -6,8 +6,9 @@ import { readJson } from './http'
 import { FanWire, FlowNode, LineWire, ProgressRing, timeAgo } from './FlowBits'
 import { usd } from './BrainPanel'
 import ModelPicker, { shortModel } from './ModelPicker'
-import { ESTADO_LABEL, type ConvReview, type Estado, type ExperienciaMetrics, type TicketAbierto, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
-import { experienciaLine, FRICCION_LABEL, MOTIVO_LABEL } from '@/lib/retencion/vigilancia/experiencia'
+import { ESTADO_LABEL, type ConvReview, type Estado, type TicketAbierto, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
+import { experienciaLine } from '@/lib/retencion/vigilancia/experiencia'
+import CincoPreguntas, { type Semana } from './CincoPreguntas'
 
 type Data = {
   config: VigConfig
@@ -19,6 +20,7 @@ type Data = {
   normas_fuentes?: number
   /** Tickets sin resolver ahora mismo (no los de cuando se revisó) */
   tickets_ahora?: TicketAbierto[]
+  experiencia_semana?: Semana | null
 }
 type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'whatsapp' | 'pruebas' | 'historial' | null
 type Filtro = 'todas' | 'incumple' | 'dudosa' | 'error' | 'bien'
@@ -273,79 +275,6 @@ const fechaHora = (iso: string) =>
   new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const dia = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })
 const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '')
-
-/** La experiencia de las personas: satisfacción al entrar y al salir, resuelto, fricción, naturalidad y paso a una persona. */
-function ExperienciaCard({ m }: { m: ExperienciaMetrics | null | undefined }) {
-  if (!m || !m.analizadas) return null
-  const tono = (t: ExperienciaMetrics['inicio']) => `${t.positivo} 🙂 · ${t.neutro} 😐 · ${t.negativo} 🙁`
-  const fr = Object.entries(m.friccion).sort((a, b) => b[1] - a[1])
-  const mo = Object.entries(m.motivos).sort((a, b) => b[1] - a[1])
-  return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-gray-100 bg-white p-4">
-      <p className={s.secTitle}>Experiencia de las personas · {m.analizadas} analizadas</p>
-      <div className={s.stats}>
-        <div className={s.stat}>
-          <strong>{m.pct_resueltas != null ? `${m.pct_resueltas}%` : '—'}</strong>
-          <span>resueltas del todo</span>
-        </div>
-        <div className={s.stat}>
-          <strong>
-            {m.derivadas} <span className="text-[13px] font-normal text-gray-400">({m.pct_derivadas ?? 0}%)</span>
-          </strong>
-          <span>pasan a una persona</span>
-        </div>
-        <div className={s.stat}>
-          <strong>{m.naturalidad_media ?? '—'}</strong>
-          <span>naturalidad (1-5)</span>
-        </div>
-        <div className={s.stat}>
-          <strong>{m.con_friccion}</strong>
-          <span>con fricción</span>
-        </div>
-      </div>
-      <div className="flex flex-col gap-1 text-[13px] text-gray-600">
-        <p>
-          <b className="text-gray-800">Al entrar:</b> {tono(m.inicio)}
-        </p>
-        <p>
-          <b className="text-gray-800">Al salir:</b> {tono(m.final)}
-          <span className="text-gray-400">
-            {' '}
-            · {m.mejoran} salen mejor, {m.empeoran} peor
-          </span>
-        </p>
-        <p>
-          <b className="text-gray-800">Petición:</b> {m.resueltas.si} resuelta · {m.resueltas.parcial} a medias · {m.resueltas.no} sin resolver · {m.resueltas.sin_peticion} sin petición
-        </p>
-        {m.roboticas > 0 && (
-          <p>
-            <b className="text-gray-800">Suenan a robot:</b> {m.roboticas}
-          </p>
-        )}
-      </div>
-      {fr.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[12px] text-gray-400">Fricción</span>
-          {fr.map(([k, v]) => (
-            <span key={k} className={`${s.tag} ${s.tagAmber}`}>
-              {FRICCION_LABEL[k as keyof typeof FRICCION_LABEL]} · {v}
-            </span>
-          ))}
-        </div>
-      )}
-      {mo.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[12px] text-gray-400">Por qué pasan a una persona</span>
-          {mo.map(([k, v]) => (
-            <span key={k} className={s.tag}>
-              {MOTIVO_LABEL[k as keyof typeof MOTIVO_LABEL]} · {v}
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
 
 /** Teléfono, DNI, correo y cuánto hubo, en una línea. */
 function contactoLine(c: ConvReview): string {
@@ -932,8 +861,8 @@ export default function VigilanciaPanel({
                   <div className={s.li}>
                     <span className="font-medium">4 · Experiencia de la persona</span>
                     <span className={s.liSub}>
-                      En la misma lectura, aparte de las normas: cómo entra y cómo sale, si se resolvió lo que pedía, la fricción (repite, no le entienden, pide una persona, cuelga), si suena natural y cuántas pasan a una persona y por qué.
-                      No cambia el color del día.
+                      En la misma lectura, aparte de las normas, contesta cinco preguntas: si sale más contenta de lo que entró, si consiguió lo que buscaba, si le costó, si suena a persona y si acabó en el equipo y por qué. Suma lo que se sabe sin IA: mensajes
+                      escritos por el equipo, llamadas transferidas y las señales de fricción del registro del cliente. No cambia el color del día.
                     </span>
                   </div>
                   <div className={s.li}>
@@ -1082,7 +1011,7 @@ export default function VigilanciaPanel({
                         </p>
                       </>
                     )}
-                    <ExperienciaCard m={shown.metrics?.experiencia} />
+                    <CincoPreguntas m={shown.metrics?.experiencia} convs={convs} semana={data?.experiencia_semana} />
                     {shown.coverage?.desde && shown.coverage.hasta && (
                       <p className="text-[13px] text-gray-500">
                         Conversaciones nuevas del {fechaHora(shown.coverage.desde)} al {fechaHora(shown.coverage.hasta)}
@@ -1140,6 +1069,7 @@ export default function VigilanciaPanel({
                           </div>
                         ))}
                     </div>
+                    <CincoPreguntas items={week.output.preguntas} />
                     <p className={s.secTitle}>Posibles mejoras · {week.output.mejoras.length}</p>
                     <div className={s.list}>
                       {week.output.mejoras.map((m, i) => (
@@ -1362,7 +1292,7 @@ export default function VigilanciaPanel({
                                 {r.metrics?.experiencia && (
                                   <>
                                     <span className={s.tag}>{r.metrics.experiencia.pct_resueltas != null ? `${r.metrics.experiencia.pct_resueltas}% resueltas` : 'resueltas —'}</span>
-                                    <span className={s.tag}>{r.metrics.experiencia.derivadas} a persona</span>
+                                    <span className={s.tag}>{r.metrics.experiencia.al_equipo ?? r.metrics.experiencia.derivadas} a persona</span>
                                     <span className={s.tag}>natural. {r.metrics.experiencia.naturalidad_media ?? '—'}</span>
                                   </>
                                 )}
@@ -1381,7 +1311,7 @@ export default function VigilanciaPanel({
                 {testShown && hasData(testShown) && (
                   <>
                     {testShown.status === 'stopped' && testShown.error && <p className="text-[13px] text-amber-800">{testShown.error}</p>}
-                    <ExperienciaCard m={testShown.metrics?.experiencia} />
+                    <CincoPreguntas m={testShown.metrics?.experiencia} convs={convs} />
                     {testShown.coverage?.recortado && (
                       <p className="text-[13px] text-gray-500">Había {testShown.coverage.encontradas} en los últimos 90 días: se han leído las {testShown.coverage.total} más recientes.</p>
                     )}

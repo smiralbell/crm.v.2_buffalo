@@ -28,6 +28,12 @@ export function sinDatosPersonales(c: ConvReview): ConvReview {
     ...c,
     conv_id: /^[\d\s+().-]+$/.test(c.conv_id) && digits.length >= 9 ? `…${digits.slice(-4)}` : c.conv_id.replace(EMAIL, '[correo]'),
     contacto: null,
+    experiencia: c.experiencia && {
+      ...c.experiencia,
+      detalle_derivacion: o(c.experiencia.detalle_derivacion),
+      detalle_resolucion: o(c.experiencia.detalle_resolucion),
+      naturalidad_detalle: o(c.experiencia.naturalidad_detalle),
+    },
     motivo: t(c.motivo),
     mejora: o(c.mejora),
     evidencia: o(c.evidencia),

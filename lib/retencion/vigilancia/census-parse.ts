@@ -326,6 +326,33 @@ export function activityOf(texts: string[], since?: Date | null): Actividad {
   }
 }
 
+const DEL_EQUIPO = /^(despacho|humano|human|staff|operador|equipo)$/i
+const TRANSFERIDA = /"(disconnection_reason|disconnectionReason|motivo_fin|motivo_desconexion|end_reason)"\s*:\s*"[^"]*transfer/gi
+
+/**
+ * Sin IA: cuántos mensajes escribió una persona del equipo (con eso la IA se apaga) y cuántas llamadas
+ * se transfirieron. `texts` ya viene recortado al periodo.
+ */
+export function equipoOf(texts: string[]): { despacho: number; transferidas: number } {
+  const escritos = new Set<string>()
+  let transferidas = 0
+  const walk = (v: unknown, depth: number) => {
+    if (!v || typeof v !== 'object' || depth > 6) return
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1))
+    const o = v as Record<string, unknown>
+    const quien = o.emisor ?? o.sender ?? o.autor
+    if (typeof quien === 'string' && DEL_EQUIPO.test(quien)) escritos.add(o.id != null ? String(o.id) : JSON.stringify(o))
+    for (const x of Object.values(o)) walk(x, depth + 1)
+  }
+  for (const t of texts) {
+    // El detalle de una llamada llega con una cabecera «[herramienta id]» delante
+    const body = t.replace(/^\[[^\]\n]*\]\n/, '')
+    walk(parseLoose(body), 0)
+    transferidas += (body.match(TRANSFERIDA) || []).length
+  }
+  return { despacho: escritos.size, transferidas }
+}
+
 /** Bloques de la ficha que hablan de otro (quien atiende, un departamento, la otra parte): no se miran. */
 const OTRA_PERSONA = /departamento|agente|abogad|asesor|comercial|empresa|despacho|asignad|responsable|contrari|tercero|formulario|herramienta/i
 

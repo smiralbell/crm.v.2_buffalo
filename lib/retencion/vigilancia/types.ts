@@ -94,7 +94,16 @@ export type CensusItem = {
 export type Contacto = { nombre: string | null; telefono: string | null; dni: string | null; email: string | null }
 
 /** Lo que hubo en el periodo para un contacto, contado por el sistema (sin IA). */
-export type Actividad = { conversaciones: number; mensajes: number; llamadas: number; primera: string | null; ultima: string | null }
+export type Actividad = {
+  conversaciones: number
+  mensajes: number
+  llamadas: number
+  primera: string | null
+  ultima: string | null
+  /** Mensajes escritos por una persona del equipo (la IA se apaga) y llamadas transferidas */
+  despacho?: number
+  transferidas?: number
+}
 
 /** Lo que se vio de una norma concreta en una conversación. */
 export type Hallazgo = {
@@ -136,10 +145,28 @@ export type Resuelta = 'si' | 'parcial' | 'no' | 'sin_peticion'
 export type Friccion = 'repite_lo_mismo' | 'no_le_entienden' | 'pide_persona' | 'cuelga_a_mitad' | 'frustracion'
 export type MotivoDerivacion = 'lo_pidio_la_persona' | 'el_agente_no_supo' | 'tema_fuera_del_alcance' | 'queja_o_enfado' | 'cierre_comercial' | 'otro'
 
+/** Qué vino a buscar la persona */
+export type Peticion = 'cita' | 'precio' | 'informacion_de_su_caso' | 'consulta_nueva' | 'hablar_con_persona' | 'pago_o_documentos' | 'queja' | 'otro'
+/** Por qué no suena a persona */
+export type NaturalidadMotivo = 'frases_de_robot' | 'respuestas_largas' | 'repeticiones' | 'tono_frio'
+/** Si acaba en el equipo: era lo previsto o la IA no supo */
+export type Causa = 'proceso' | 'ia_no_supo'
+/** Lo que se sabe sin IA: el equipo escribió (y la IA se apagó), llamada transferida y señales del registro del cliente */
+export type SenalesSistema = { despacho: boolean; transferida: boolean; log: Record<string, number> }
+
 export type Experiencia = {
   /** Tono de la persona al entrar y al salir */
   inicio: Tono | null
   final: Tono | null
+  /** Satisfacción con la atención, de -1 a 1 (falta en las revisiones antiguas, como lo demás opcional) */
+  satisfaccion_inicio?: number | null
+  satisfaccion_final?: number | null
+  peticion?: Peticion | null
+  detalle_resolucion?: string | null
+  naturalidad_motivos?: NaturalidadMotivo[]
+  naturalidad_detalle?: string | null
+  causa_derivacion?: Causa | null
+  sistema?: SenalesSistema | null
   /** ¿Se resolvió lo que pedía? */
   resuelta: Resuelta | null
   friccion: Friccion[]
@@ -169,6 +196,33 @@ export type ExperienciaMetrics = {
   derivadas: number
   pct_derivadas: number | null
   motivos: Partial<Record<MotivoDerivacion, number>>
+  /** Lo siguiente falta en las revisiones antiguas */
+  comparables?: number
+  satisfaccion?: { medidas: number; inicio: number | null; final: number | null; diferencia: number | null }
+  peticiones?: Partial<Record<Peticion, { total: number; resueltas: number }>>
+  senales_log?: Record<string, number>
+  naturalidad_motivos?: Partial<Record<NaturalidadMotivo, number>>
+  al_equipo?: number
+  despacho?: number
+  transferidas?: number
+  causas?: { proceso: number; ia_no_supo: number; despacho: number }
+}
+
+export type PreguntaId = 'satisfaccion' | 'resolucion' | 'friccion' | 'naturalidad' | 'persona'
+
+/** Una de las cinco preguntas, ya contestada */
+export type Pregunta = {
+  id: PreguntaId
+  titulo: string
+  pregunta: string
+  /** Cuándo salta el aviso */
+  regla: string
+  valor: string
+  detalle: string[]
+  /** El dato de la semana anterior, si se compara */
+  antes: string | null
+  /** Por qué salta el aviso, o null */
+  alerta: string | null
 }
 
 export type ConvReview = {
@@ -264,6 +318,8 @@ export type WeeklyOutput = {
   bien: string[]
   mejoras: WeeklyItem[]
   proximos_pasos: string[]
+  /** Las cinco preguntas de la semana (falta en los informes antiguos) */
+  preguntas?: Pregunta[] | null
 }
 
 export type VigWeekly = {

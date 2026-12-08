@@ -12,7 +12,20 @@ import { dailyPdf, sendTestDigest, weeklyPdf } from '@/lib/retencion/vigilancia/
 import { sinDatosPersonales } from '@/lib/retencion/vigilancia/privacidad'
 import { closeOrphans, remapProject, runVigilancia, stopVigilancia, todayMadrid, vigKey, yesterdayMadrid } from '@/lib/retencion/vigilancia/runner'
 import { getVigConfig, getVigRun, getWeekly, listConvReviews, listVigRuns, listWeekly, openTickets, saveVigConfig } from '@/lib/retencion/vigilancia/store'
-import { lastWeekStart, runWeekly } from '@/lib/retencion/vigilancia/weekly'
+import { experienciaSemana, lastWeekStart, runWeekly } from '@/lib/retencion/vigilancia/weekly'
+
+/** Las cinco preguntas de la última semana: se recalculan solo cuando hay una revisión nueva. */
+const semanaCache = new Map<string, { runId: string; value: Awaited<ReturnType<typeof experienciaSemana>> }>()
+
+async function semanaDe(proyectoId: string, runs: Awaited<ReturnType<typeof listVigRuns>>) {
+  const run = runs.find((r) => r.status === 'ok' && r.trigger !== 'prueba')
+  if (!run) return null
+  const hit = semanaCache.get(proyectoId)
+  if (hit?.runId === run.id) return hit.value
+  const value = await experienciaSemana(proyectoId, run.day)
+  semanaCache.set(proyectoId, { runId: run.id, value })
+  return value
+}
 
 /** Un id de OpenRouter: «proveedor/modelo» (con «:» y «~» opcionales). */
 const modelId = z.string().trim().regex(/^~?[\w.-]+\/[\w.:-]+$/, 'Modelo no válido').max(120)
@@ -74,6 +87,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         normas_activas: normas.filter((n) => n.estado === 'activa').length,
         normas_fuentes: await countFuentes(proyectoId).catch(() => 0),
         tickets_ahora: await openTickets(proyectoId),
+        experiencia_semana: await semanaDe(proyectoId, runs).catch(() => null),
         ...extra,
       })
     }

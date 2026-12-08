@@ -69,6 +69,22 @@ Tablas: `retencion_norma_fuentes`, `retencion_norma_unif`, `retencion_norma_refs
 - **Informe PDF:** `components/retencion/VigilanciaPDF.tsx`, con el diseño del kit de documentos Buffalo (portada, secciones numeradas, una ficha por caso y tabla de todos los contactos). Para verlo con datos inventados: `PDF_OUT=carpeta npx vitest run lib/retencion/vigilancia/pdf.test.ts`.
 - **Preguntas de los socios (WhatsApp o Telegram):** el agente lleva en su memoria la última revisión de cada cliente y tiene `vigilancia_estado` (semáforo e historial), `vigilancia_casos` (quién incumple o deja dudas y por qué; o la historia de una persona) y `vigilancia_pdf`. Para leer una conversación entera delega en el subagente de vigilancia, que usa el MCP del cliente. El agente del equipo no tiene estas herramientas.
 
+## Vigilancia: las cinco preguntas sobre la experiencia
+
+Se contestan en la misma lectura que las normas, pero no cambian el semáforo. Lógica y límites en `lib/retencion/vigilancia/experiencia.ts` (`preguntas`, `LIMITES`).
+
+| Pregunta | Cómo se mide | Aviso |
+|---|---|---|
+| ¿Sale más contento de lo que entró? | Satisfacción con la atención de -1 a 1 al principio y al final; cuenta la diferencia (0,2 o más es salir mejor o peor) | La media de la semana baja 0,05 o más, o más del 15 % sale peor |
+| ¿Consiguió lo que vino a buscar? | Sí, a medias o no, por motivo (cita, precio, su caso, consulta nueva…) | Menos del 70 % resuelto del todo |
+| ¿Le costó? | Repite, no le entienden, pide una persona por frustración, cuelga; más las señales del registro del cliente (`buscar_eventos` con `evento=friction`, `senales.ts`) | El % de conversaciones con fricción sube más de un 30 % |
+| ¿Suena a persona? | Nota de 1 a 5 con el motivo (frases de robot, respuestas largas, repeticiones, tono frío) | Media por debajo de 3,5 |
+| ¿Cuántas acaban en el equipo y por qué? | Derivaciones, mensajes del equipo (la IA se apaga) y llamadas transferidas; separa «lo pedía el proceso», «la IA no supo» y «el equipo entró por su cuenta» | Sube la parte de «la IA no supo» |
+
+- Los avisos que comparan usan los últimos 7 días revisados frente a los 7 anteriores. Salen en la pantalla, en el informe semanal, en su PDF y, los lunes, en el parte de WhatsApp.
+- Lo que se sabe sin IA (equipo, transferencias y registro) no depende del modelo. Las señales del registro solo existen si el MCP del cliente tiene `buscar_eventos`.
+- Las revisiones anteriores a este cambio no tienen satisfacción numérica, motivos ni señales: hay que volver a revisar el día.
+
 ## Vigilancia: progreso, recuento y WhatsApp
 
 - **Progreso en directo:** una revisión (o una prueba) pasa por cuatro pasos y los nodos se encienden en orden: conectar con el MCP → contar conversaciones (con lo encontrado y la página por la que va) → leer una a una (con porcentaje) → calcular el estado. Arriba sale el porcentaje total y lo que hace en ese momento. En las pruebas, «Semana» y «WhatsApp» se quedan apagados: no se envía nada.

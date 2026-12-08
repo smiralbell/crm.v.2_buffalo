@@ -1,7 +1,7 @@
 import React from 'react'
 import { Document, Font, Image, Page, StyleSheet, Text as PdfText, View } from '@react-pdf/renderer'
-import { experienciaLine, experienciaResumen } from '@/lib/retencion/vigilancia/experiencia'
-import { ESTADO_LABEL, type ConvReview, type Hallazgo, type TicketAbierto, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
+import { casosDe, porQue, PREGUNTAS, preguntas } from '@/lib/retencion/vigilancia/experiencia'
+import { ESTADO_LABEL, type ConvReview, type Hallazgo, type Pregunta, type TicketAbierto, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
 
 /**
  * Los informes de la vigilancia con el diseño del kit de documentos Buffalo: portada, secciones
@@ -96,6 +96,7 @@ export function clean(v: unknown): string {
   return String(v ?? '')
     .replace(/\s*(→|⇒|->)\s*/g, ': ')
     .replace(/[✓✔]/g, 'sí')
+    .replace(/−/g, '-')
     .replace(/[^\n\x20-\x7E -ÿ–—‘’“”•…€]/g, '')
 }
 
@@ -309,6 +310,51 @@ function Tabla({ convs }: { convs: ConvReview[] }) {
   )
 }
 
+/** Máximo de contactos que se nombran bajo cada pregunta */
+const CASOS_POR_PREGUNTA = 8
+
+/** Las cinco preguntas contestadas; con `convs`, debajo de cada una quién está detrás y por qué. */
+function CincoPreguntasPdf({ items, convs }: { items: Pregunta[]; convs?: ConvReview[] }) {
+  return (
+    <View>
+      {items.map((p) => {
+        const casos = convs ? casosDe(p.id, convs) : []
+        return (
+          <View key={p.id} style={s.caso} wrap={casos.length > 3}>
+            <View style={s.casoHead} wrap={false}>
+              <Text style={s.casoName}>{clean(p.pregunta)}</Text>
+              <Text style={[s.cardN, { fontSize: 14 }]}>{clean(p.valor)}</Text>
+            </View>
+            {p.detalle.map((d, i) => (
+              <Text key={i} style={s.regla}>
+                {clean(d)}
+              </Text>
+            ))}
+            {p.antes ? <Text style={s.regla}>{clean(`Semana anterior: ${p.antes}`)}</Text> : null}
+            {p.alerta ? (
+              <View style={s.callout} wrap={false}>
+                <Text style={s.calloutLabel}>Aviso</Text>
+                <Text>{clean(p.alerta)}</Text>
+              </View>
+            ) : null}
+            {casos.length ? (
+              <View style={s.hallazgo}>
+                <Text style={s.hallazgoTitle}>{clean(`${PREGUNTAS[p.id].verCuales} (${casos.length})`)}</Text>
+                {casos.slice(0, CASOS_POR_PREGUNTA).map((c) => (
+                  <Text key={`${c.fuente}-${c.conv_id}`} style={s.regla}>
+                    {clean(`${quien(c)}${c.contacto?.nombre ? ` (${c.contacto.telefono || c.conv_id})` : ''}: ${porQue(p.id, c.experiencia!)}`)}
+                  </Text>
+                ))}
+                {casos.length > CASOS_POR_PREGUNTA ? <Text style={s.regla}>{`Y ${casos.length - CASOS_POR_PREGUNTA} más: están en la pantalla de Vigilancia.`}</Text> : null}
+              </View>
+            ) : null}
+          </View>
+        )
+      })}
+    </View>
+  )
+}
+
 export type DailyData = {
   run: VigRun
   convs: ConvReview[]
@@ -339,10 +385,9 @@ export function DailyReport({ run, convs, proyecto, reglas, tickets, generado, l
   const incumplen = convs.filter((x) => x.veredicto === 'incumple')
   const dudosas = convs.filter((x) => x.veredicto === 'dudosa')
   const errores = convs.filter((x) => x.veredicto === 'error')
-  const derivadas = convs.filter((x) => x.experiencia?.derivada)
   const mejoras = Array.from(new Set([...incumplen, ...dudosas].map((x) => x.mejora).filter((x): x is string => Boolean(x)))).slice(0, 12)
   const periodo = c?.desde && c.hasta ? `Del ${fechaHora(c.desde)} al ${fechaHora(c.hasta)}` : diaLargo(run.day)
-  const experiencia = m ? experienciaResumen(m.experiencia) : null
+  const experiencia = preguntas(m?.experiencia)
   const a = m?.actividad
   let n = 0
   return (
@@ -440,13 +485,7 @@ export function DailyReport({ run, convs, proyecto, reglas, tickets, generado, l
         {experiencia ? (
           <>
             <H2 n={++n}>Cómo lo vivieron las personas</H2>
-            <Bullets items={Object.entries(experiencia).map(([k, v]) => `${k.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())}: ${v}`)} />
-            {derivadas.length ? (
-              <>
-                <Text style={s.h3}>Pasan a una persona del equipo</Text>
-                <Bullets items={derivadas.slice(0, 40).map((x) => `${quien(x)}${x.contacto?.nombre ? ` (${x.contacto.telefono || x.conv_id})` : ''}: ${experienciaLine(x.experiencia)}`)} />
-              </>
-            ) : null}
+            <CincoPreguntasPdf items={experiencia} convs={convs} />
           </>
         ) : null}
 
@@ -502,6 +541,12 @@ export function WeeklyReport({ weekly, proyecto, generado, logoHeader, logoCover
               </View>
             ))}
           </View>
+        ) : null}
+        {o?.preguntas?.length ? (
+          <>
+            <H2 n={++n}>Cómo lo vivieron las personas</H2>
+            <CincoPreguntasPdf items={o.preguntas} />
+          </>
         ) : null}
         {o?.mejoras.length ? (
           <>

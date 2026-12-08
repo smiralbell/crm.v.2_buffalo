@@ -6,6 +6,7 @@ import { qaChat, type ChatUsage } from '@/lib/retencion/qa/llm'
 import type { Brain } from '@/lib/retencion/qa/types'
 import {
   activityOf,
+  equipoOf,
   contactFrom,
   dateOfElement,
   daysToList,
@@ -493,10 +494,13 @@ export async function readConversation(conns: Conn[], mapping: VigMapping, item:
       if (r && r.ok && !r.esError) parts.push(`[${fw.tool} ${id}]\n${r.resultado}`)
     }
   }
-  const actividad = activityOf(
-    pages.map((x) => (since ? pruneBefore(x.text, since).text : x.text)),
-    since
-  )
+  const actividad = {
+    ...activityOf(
+      pages.map((x) => (since ? pruneBefore(x.text, since).text : x.text)),
+      since
+    ),
+    ...equipoOf(parts),
+  }
   return { ok: true, text: parts.join('\n'), actividad }
 }
 

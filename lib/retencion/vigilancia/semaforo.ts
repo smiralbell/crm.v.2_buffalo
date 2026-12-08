@@ -48,7 +48,7 @@ export function digestLine(name: string, estado: Estado, c: Coverage | null, m: 
   const ex = m.experiencia
   if (ex && ex.analizadas > 0) {
     if (ex.pct_resueltas != null) parts.push(`${ex.pct_resueltas}% resueltas`)
-    parts.push(`${ex.derivadas} a una persona`)
+    parts.push(`${ex.al_equipo ?? ex.derivadas} a una persona`)
   }
   // Las cifras ya van delante: detrás solo lo que no dicen
   const extra = razones.filter((r) => !/^\d+ (incumplimientos?|dudosas?)$/.test(r))
