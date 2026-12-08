@@ -17,7 +17,7 @@ import {
   listWeekly,
   openTickets,
 } from './store'
-import { runVigilancia, yesterdayMadrid } from './runner'
+import { closeOrphans, runVigilancia, yesterdayMadrid } from './runner'
 import { lastWeekStart, runWeekly } from './weekly'
 import type { VigRun } from './types'
 
@@ -127,6 +127,7 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
   if (!projects.length) return
   const yesterday = yesterdayMadrid(now)
 
+  for (const p of projects) await closeOrphans(p.proyecto_id).catch(() => undefined)
   const running = await query(`SELECT 1 FROM retencion_vig_runs WHERE status = 'running' LIMIT 1`).catch(() => ({ rows: [1] }))
   const runningWeekly = await query(`SELECT 1 FROM retencion_vig_weekly WHERE status = 'running' LIMIT 1`).catch(() => ({ rows: [1] }))
 

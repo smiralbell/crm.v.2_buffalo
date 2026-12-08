@@ -210,14 +210,27 @@ export async function lastCoveredUntil(proyectoId: string, antes: Date): Promise
   return rows[0]?.t ? new Date(rows[0].t) : null
 }
 
+export const CORTADA = 'Se cortó a mitad porque el servidor se reinició (suele pasar al actualizar el CRM). Vuelve a lanzarla.'
+
+/** Una revisión «en marcha» sin señal de vida desde hace 3 minutos ya no la está haciendo nadie. */
+export async function closeOrphanVigRuns(proyectoId: string): Promise<void> {
+  await ensureVigTables()
+  await query(
+    `UPDATE retencion_vig_runs SET status = 'error', error = $2, finished_at = NOW()
+      WHERE proyecto_id = $1 AND status = 'running' AND COALESCE(heartbeat_at, started_at) < NOW() - INTERVAL '3 minutes'`,
+    [proyectoId, CORTADA]
+  )
+}
+
+/** Señal de vida mientras corre (también en los pasos largos que no avanzan el contador). */
+export async function vigAlive(runId: string): Promise<void> {
+  await query(`UPDATE retencion_vig_runs SET heartbeat_at = NOW() WHERE id = $1 AND status = 'running'`, [runId])
+}
+
 /** Abre una ejecución. Si ya hay una en marcha para ese proyecto (con latido reciente), no abre otra. */
 export async function startVigRun(proyectoId: string, dayIso: string, trigger: 'manual' | 'cron' | 'prueba'): Promise<string | null> {
   await ensureVigTables()
-  await query(
-    `UPDATE retencion_vig_runs SET status = 'error', error = 'Se cortó (reinicio del servidor)', finished_at = NOW()
-      WHERE proyecto_id = $1 AND status = 'running' AND COALESCE(heartbeat_at, started_at) < NOW() - INTERVAL '10 minutes'`,
-    [proyectoId]
-  )
+  await closeOrphanVigRuns(proyectoId)
   const busy = await query(`SELECT 1 FROM retencion_vig_runs WHERE proyecto_id = $1 AND status = 'running' LIMIT 1`, [proyectoId])
   if (busy.rows.length) return null
   const { rows } = await query<{ id: string }>(
@@ -244,11 +257,11 @@ export async function finishVigRun(
   )
 }
 
-export async function markVigRunsStopped(proyectoId: string): Promise<void> {
+export async function markVigRunsStopped(proyectoId: string, motivo = 'Parado a mano'): Promise<void> {
   await ensureVigTables()
   await query(
-    `UPDATE retencion_vig_runs SET status = 'stopped', error = 'Parado a mano', finished_at = NOW() WHERE proyecto_id = $1 AND status = 'running'`,
-    [proyectoId]
+    `UPDATE retencion_vig_runs SET status = 'stopped', error = $2, finished_at = NOW() WHERE proyecto_id = $1 AND status = 'running'`,
+    [proyectoId, motivo]
   )
 }
 

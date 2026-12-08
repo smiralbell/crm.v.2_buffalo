@@ -362,6 +362,33 @@ function contactoLine(c: ConvReview): string {
     .join(' · ')
 }
 
+/** Parar pide una segunda pulsación: una revisión a medias no sirve para el parte. */
+function Parar({ busy, onStop, className, label }: { busy: boolean; onStop: () => void; className: string; label: string }) {
+  const [armed, setArmed] = useState(0)
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(0), 5000)
+    return () => clearTimeout(t)
+  }, [armed])
+  return (
+    <button
+      type="button"
+      className={className}
+      disabled={busy}
+      onClick={() => {
+        if (!armed) return setArmed(Date.now())
+        // Un doble clic no cuenta como confirmación
+        if (Date.now() - armed < 700) return
+        setArmed(0)
+        onStop()
+      }}
+    >
+      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3 w-3" />}
+      {armed ? '¿Seguro? Pulsa otra vez' : label}
+    </button>
+  )
+}
+
 /** Las cifras del día: primero lo que hubo y después cómo salió la revisión. */
 function Cifras({ items }: { items: { n: string | number; t: string; cls?: string }[] }) {
   return (
@@ -545,7 +572,7 @@ export default function VigilanciaPanel({
     }
   }, [api, viewing?.id, viewing?.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = async (day: 'hoy' | 'ayer') => {
+  const run = async (day: string) => {
     const d = await call('run', 'POST', { action: 'run', day })
     if (d?.run_id) {
       setRunId(d.run_id)
@@ -613,10 +640,7 @@ export default function VigilanciaPanel({
         </span>
         <div className="flex items-center gap-2">
           {isAdmin && running && (
-            <button type="button" className={s.btn} disabled={busy === 'stop'} onClick={() => void call('stop', 'POST', { action: 'stop' })}>
-              {busy === 'stop' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3 w-3" />}
-              Parar
-            </button>
+            <Parar busy={busy === 'stop'} onStop={() => void call('stop', 'POST', { action: 'stop' })} className={s.btn} label="Parar" />
           )}
           {onTutorial && (
             <button type="button" className={s.btn} onClick={onTutorial}>
@@ -983,8 +1007,26 @@ export default function VigilanciaPanel({
                 ) : (
                   <p className="text-sm text-gray-500">Todavía no hay revisiones. Pulsa «Revisar hoy».</p>
                 )}
-                {shown && shown.status === 'error' && <p className="text-sm text-red-700">{shown.error || 'La revisión falló.'}</p>}
-                {shown && shown.status === 'stopped' && <p className="text-sm text-amber-700">La paraste antes de terminar.</p>}
+                {shown && (shown.status === 'error' || shown.status === 'stopped') && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-gray-900">{shown.status === 'stopped' ? 'No terminó: se paró a mitad' : 'No terminó: falló'}</p>
+                      <p className="text-[13px] text-gray-600">{shown.error || 'Sin más detalle.'}</p>
+                      {shown.progress?.total ? (
+                        <p className="text-[13px] text-gray-500">
+                          Llegó a leer {shown.progress.done} de {shown.progress.total} contactos.
+                        </p>
+                      ) : null}
+                    </div>
+                    {isAdmin && (
+                      <button type="button" className={`${s.btn} ${s.btnDark}`} disabled={running || busy === 'run' || !mcpOk} onClick={() => void run(shown.day)}>
+                        {busy === 'run' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                        Revisar de nuevo
+                      </button>
+                    )}
+                  </div>
+                )}
+                {shown && shown.status === 'stopped' && convs?.length ? <ConvList convs={convs} filtro={filtro} onFiltro={setFiltro} empty="" /> : null}
                 {shown && shown.status === 'ok' && shown.estado && (
                   <>
                     <div className="flex items-start gap-3 rounded-2xl border border-gray-100 bg-white p-4">
@@ -1228,15 +1270,12 @@ export default function VigilanciaPanel({
                           : 'Calculando lo que costará…'}
                       </p>
                       {isAdmin && (
-                        <button
-                          type="button"
-                          disabled={busy === 'stop'}
-                          onClick={() => void call('stop', 'POST', { action: 'stop' })}
+                        <Parar
+                          busy={busy === 'stop'}
+                          onStop={() => void call('stop', 'POST', { action: 'stop' })}
                           className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-medium text-gray-900 disabled:opacity-50"
-                        >
-                          {busy === 'stop' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3 w-3" />}
-                          Parar ahora
-                        </button>
+                          label="Parar ahora"
+                        />
                       )}
                     </div>
                     <p className="text-[12px] text-white/50">Al parar se guarda lo leído hasta ese momento y se puede ver abajo.</p>
@@ -1331,7 +1370,7 @@ export default function VigilanciaPanel({
                                 {secs != null && <span className={s.tag}>{secs >= 120 ? `${Math.round(secs / 60)} min` : `${secs} s`}</span>}
                               </span>
                             ) : (
-                              <span className={s.liSub}>{r.status === 'stopped' ? 'La paraste antes de terminar.' : r.error || 'Falló.'}</span>
+                              <span className={s.liSub}>{r.error || (r.status === 'stopped' ? 'Se paró antes de terminar.' : 'Falló.')}</span>
                             )}
                           </button>
                         )

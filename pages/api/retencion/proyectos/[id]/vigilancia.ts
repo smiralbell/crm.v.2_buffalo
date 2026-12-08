@@ -10,7 +10,7 @@ import { countFuentes } from '@/lib/retencion/vigilancia/normas-store'
 import { isRunning } from '@/lib/retencion/run-control'
 import { dailyPdf, sendTestDigest, weeklyPdf } from '@/lib/retencion/vigilancia/delivery'
 import { sinDatosPersonales } from '@/lib/retencion/vigilancia/privacidad'
-import { remapProject, runVigilancia, stopVigilancia, todayMadrid, vigKey, yesterdayMadrid } from '@/lib/retencion/vigilancia/runner'
+import { closeOrphans, remapProject, runVigilancia, stopVigilancia, todayMadrid, vigKey, yesterdayMadrid } from '@/lib/retencion/vigilancia/runner'
 import { getVigConfig, getVigRun, getWeekly, listConvReviews, listVigRuns, listWeekly, openTickets, saveVigConfig } from '@/lib/retencion/vigilancia/store'
 import { lastWeekStart, runWeekly } from '@/lib/retencion/vigilancia/weekly'
 
@@ -57,6 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!eligible.ok) return res.status(eligible.status).json({ error: eligible.error })
 
     const respond = async (status = 200, extra: Record<string, unknown> = {}) => {
+      await closeOrphans(proyectoId).catch(() => undefined)
       const [config, runs, weekly, servers, normas] = await Promise.all([
         getVigConfig(proyectoId),
         listVigRuns(proyectoId),
@@ -116,7 +117,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'POST') {
       const body = postSchema.parse(req.body || {})
       if (body.action === 'stop') {
-        await stopVigilancia(proyectoId)
+        await stopVigilancia(proyectoId, user.name || user.email)
         return respond()
       }
       if (body.action === 'map') {

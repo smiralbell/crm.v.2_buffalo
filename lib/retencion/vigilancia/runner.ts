@@ -4,7 +4,7 @@ import { brainDigest, extractJson, gravedadOf, upgradeBrain } from '@/lib/retenc
 import { qaChat, qaModel, type ChatUsage } from '@/lib/retencion/qa/llm'
 import { getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage, Gravedad, Norma } from '@/lib/retencion/qa/types'
-import { RunStopped, checkStop, markFinished, markRunning, raceStop, requestStop } from '@/lib/retencion/run-control'
+import { RunStopped, checkStop, isRunning, markFinished, markRunning, raceStop, requestStop } from '@/lib/retencion/run-control'
 import { detectMapping, findFichas, projectConnections, readContact, readConversation, runCensus, type CensusResult, type Conn, type Ficha } from './census'
 import { summarizeExperiencia } from './experiencia'
 import { referenciasText } from './normas-filtro'
@@ -17,6 +17,8 @@ import {
   getVigConfig,
   lastCoveredUntil,
   markVigRunsStopped,
+  closeOrphanVigRuns,
+  vigAlive,
   openTickets,
   saveConvReview,
   saveVigConfig,
@@ -30,9 +32,22 @@ const PARALLEL = 3
 
 export const vigKey = (proyectoId: string) => `vigilancia:${proyectoId}`
 
+/** Quién pidió parar cada revisión, para dejarlo escrito en ella. */
+const motivosParada = new Map<string, string>()
+
 /** Para la revisión en marcha. Si ya no corre en este proceso, se cierra en la base. */
-export async function stopVigilancia(proyectoId: string): Promise<void> {
-  if (!requestStop(vigKey(proyectoId))) await markVigRunsStopped(proyectoId)
+export async function stopVigilancia(proyectoId: string, quien?: string | null): Promise<void> {
+  const hora = new Date().toLocaleString('es-ES', { timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const motivo = `Parada con el botón «Parar» por ${quien || 'un administrador'} el ${hora}.`
+  console.warn('[vigilancia]', proyectoId, motivo)
+  const key = vigKey(proyectoId)
+  if (requestStop(key)) motivosParada.set(key, motivo)
+  else await markVigRunsStopped(proyectoId, motivo)
+}
+
+/** Si el servidor se reinició a mitad de una revisión, se cierra para que no quede «en curso» para siempre. */
+export async function closeOrphans(proyectoId: string): Promise<void> {
+  if (!isRunning(vigKey(proyectoId))) await closeOrphanVigRuns(proyectoId)
 }
 
 /** Inicio y fin (UTC) de un día de Madrid; para hoy, hasta ahora. */
@@ -259,13 +274,18 @@ export async function runVigilancia(proyectoId: string, dayIso: string, trigger:
   if (!runId) return null
   const key = vigKey(proyectoId)
   markRunning(key)
+  motivosParada.delete(key)
+  const vivo = setInterval(() => void vigAlive(runId).catch(() => undefined), 30_000)
   void execute(runId, proyectoId, dayIso, trigger, opts)
     .catch(async (e) => {
       await finishVigRun(runId, { status: 'error', estado: null, razones: [], coverage: null, metrics: null, usage: null, error: e instanceof Error ? e.message : String(e) }).catch(
         () => undefined
       )
     })
-    .finally(() => markFinished(key))
+    .finally(() => {
+      clearInterval(vivo)
+      markFinished(key)
+    })
   return runId
 }
 
@@ -377,7 +397,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     if (e instanceof RunStopped) {
       // Se guarda lo leído hasta ahora para poder verlo (sin semáforo)
       const part = partial?.() ?? null
-      await finishVigRun(runId, { status: 'stopped', estado: null, razones: [], coverage: part?.coverage ?? null, metrics: part?.metrics ?? null, usage, error: 'Parado a mano' })
+      await finishVigRun(runId, { status: 'stopped', estado: null, razones: [], coverage: part?.coverage ?? null, metrics: part?.metrics ?? null, usage, error: motivosParada.get(key) || 'Parado a mano' })
       return
     }
     await finishVigRun(runId, { status: 'error', estado: null, razones: [], coverage: null, metrics: null, usage, error: e instanceof Error ? e.message : String(e) })
