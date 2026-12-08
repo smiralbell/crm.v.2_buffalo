@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { casosDe, esNotable, experienciaLine, parseExperiencia, porQue, preguntas, preguntasTexto, summarizeExperiencia } from './experiencia'
+import { casosDe, esNotable, experienciaLine, parseExperiencia, parteExperiencia, porQue, preguntas, preguntasTexto, summarizeExperiencia } from './experiencia'
 import { equipoOf } from './census-parse'
 import { sinDatosPersonales } from './privacidad'
 import { parseReview } from './review'
@@ -186,10 +186,22 @@ describe('parte de WhatsApp', () => {
     incidencias_abiertas: 0, incidencias_nuevas: 0, tickets_abiertos: 0, tickets_urgentes: 0, por_resultado: {},
     experiencia: summarizeExperiencia([conv(exp()), conv(exp({ derivada: true, motivo_derivacion: 'otro' }))]),
   }
-  it('añade resueltas y derivadas', () => {
-    expect(digestLine('Vicente', 'verde', cov, met, [])).toContain('100% resueltas · 1 a una persona')
+  it('la línea de las normas no repite la experiencia', () => {
+    expect(digestLine('Vicente', 'verde', cov, met, [])).not.toContain('resueltas')
   })
-  it('sin experiencia queda igual que antes', () => {
-    expect(digestLine('Vicente', 'verde', cov, { ...met, experiencia: null }, [])).not.toContain('resueltas')
+  it('contesta las cinco preguntas, una por línea', () => {
+    const lineas = parteExperiencia(met.experiencia)
+    expect(lineas).toHaveLength(5)
+    expect(lineas[1]).toBe('▫️ Consiguen lo que buscan: 100 % (2 sí, 0 a medias, 0 no)')
+    expect(lineas[4]).toBe('▫️ Acaban en el equipo: 1 de 2 (proceso 1, la IA no supo 0, el equipo entró solo 0)')
+  })
+  it('marca la que está en aviso en los últimos 7 días y dice por qué', () => {
+    const semana = preguntas(summarizeExperiencia([conv(exp({ resuelta: 'no' }))]))
+    const lineas = parteExperiencia(met.experiencia, semana)
+    expect(lineas[1]).toMatch(/^⚠️ Consiguen lo que buscan: 100 %/)
+    expect(lineas[2]).toBe('      7 días: Solo el 0 % resuelto')
+  })
+  it('sin experiencia no añade nada', () => {
+    expect(parteExperiencia(null)).toEqual([])
   })
 })

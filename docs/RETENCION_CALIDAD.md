@@ -81,7 +81,8 @@ Se contestan en la misma lectura que las normas, pero no cambian el semáforo. L
 | ¿Suena a persona? | Nota de 1 a 5 con el motivo (frases de robot, respuestas largas, repeticiones, tono frío) | Media por debajo de 3,5 |
 | ¿Cuántas acaban en el equipo y por qué? | Derivaciones, mensajes del equipo (la IA se apaga) y llamadas transferidas; separa «lo pedía el proceso», «la IA no supo» y «el equipo entró por su cuenta» | Sube la parte de «la IA no supo» |
 
-- Los avisos que comparan usan los últimos 7 días revisados frente a los 7 anteriores. Salen en la pantalla, en el informe semanal, en su PDF y, los lunes, en el parte de WhatsApp.
+- Los avisos que comparan usan los últimos 7 días revisados frente a los 7 anteriores. Salen en la pantalla, en el informe semanal, en su PDF y en el parte de WhatsApp de cada mañana.
+- **Parte de WhatsApp (08:30):** por cada cliente, la línea de las normas y debajo las cinco respuestas del día revisado (`parteExperiencia`); la que esté en aviso con los últimos 7 días va marcada con ⚠️ y el motivo. Si un socio tiene ese aviso en formato corto, en resumen o en horas de silencio, le llega recortado.
 - Lo que se sabe sin IA (equipo, transferencias y registro) no depende del modelo. Las señales del registro solo existen si el MCP del cliente tiene `buscar_eventos`.
 - Las revisiones anteriores a este cambio no tienen satisfacción numérica, motivos ni señales: hay que volver a revisar el día.
 

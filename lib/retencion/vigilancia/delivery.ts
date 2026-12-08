@@ -4,6 +4,7 @@ import { crmPublicBaseUrl } from '@/lib/ops-alerts'
 import { elegirRevision } from './consulta'
 import { renderDailyPdf, renderWeeklyPdf, type PdfFile } from './pdf'
 import { digestLine } from './semaforo'
+import { parteExperiencia } from './experiencia'
 import {
   claimDigest,
   getVigConfig,
@@ -18,7 +19,7 @@ import {
   openTickets,
 } from './store'
 import { closeOrphans, runVigilancia, yesterdayMadrid } from './runner'
-import { lastWeekStart, runWeekly } from './weekly'
+import { experienciaSemana, lastWeekStart, runWeekly } from './weekly'
 import type { VigRun } from './types'
 
 const TZ = 'Europe/Madrid'
@@ -106,6 +107,15 @@ function lineFor(name: string, run: VigRun | null): string {
   return digestLine(name, run.estado, run.coverage, run.metrics, run.razones)
 }
 
+/** El parte de un cliente: lo de las normas y, debajo, las cinco respuestas sobre la experiencia. */
+async function parteDe(proyectoId: string, name: string, run: VigRun | null): Promise<string> {
+  const normas = lineFor(name, run)
+  if (!run || run.status !== 'ok' || !run.coverage?.total) return normas
+  const semana = await experienciaSemana(proyectoId, run.day).catch(() => null)
+  const cinco = parteExperiencia(run.metrics?.experiencia, semana?.preguntas)
+  return [normas, ...(cinco.length ? ['Cómo lo vivieron:', ...cinco] : ['Cómo lo vivieron: sin datos en esta revisión.'])].join('\n')
+}
+
 /* ───────────── programación ───────────── */
 
 const REVIEW_FROM = 5 * 60 + 30 // 05:30: se revisa el día anterior
@@ -163,10 +173,7 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
     const lines: string[] = []
     const paraSocios: string[] = []
     for (const p of projects) {
-      const parte = lineFor(p.name, await latestRunForDay(p.proyecto_id, yesterday))
-      // Los lunes, los avisos de las cinco preguntas de la semana
-      const avisos = dow === 1 ? await avisosSemana(p.proyecto_id, lastWeekStart(now)).catch(() => []) : []
-      const line = [parte, ...avisos].join('\n')
+      const line = await parteDe(p.proyecto_id, p.name, await latestRunForDay(p.proyecto_id, yesterday))
       const cfg = await getVigConfig(p.proyecto_id)
       if (cfg.wa_socios) {
         lines.push(line)
@@ -179,7 +186,7 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
     const text = [
       `Vigilancia · ${fecha}`,
       '',
-      ...lines,
+      lines.join('\n\n'),
       '',
       `Pregúntame lo que quieras: «dudosas ${example}», «qué ha incumplido ${example}» o «qué pasó con» un nombre.`,
       `Con «informe ${example}» te mando el PDF con todo lo revisado.`,
@@ -189,12 +196,6 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
     const { notify } = await import('@/lib/notifications/notify')
     await notify({ event: 'vigilancia_diaria', subject: '[CRM] Vigilancia de los clientes', text, url: '/retencion', dedupeKey: `vigilancia-${yesterday}` })
   }
-}
-
-/** De las cinco preguntas del informe semanal, las que saltan. */
-async function avisosSemana(proyectoId: string, week: string): Promise<string[]> {
-  const w = (await listWeekly(proyectoId, 3)).find((x) => x.status === 'ok' && x.week_start === week)
-  return (w?.output?.preguntas || []).filter((p) => p.alerta).map((p) => `   ⚠ ${p.titulo} (semana): ${p.alerta}`)
 }
 
 /** Manda el parte de un cliente a sus números de WhatsApp (uno a uno: si uno falla, siguen los demás). */
@@ -212,7 +213,7 @@ export async function sendTestDigest(proyectoId: string): Promise<{ enviados: nu
   const { rows } = await query<{ name: string }>(`SELECT COALESCE(name, 'Proyecto') AS name FROM proyectos WHERE id = $1`, [proyectoId])
   const name = rows[0]?.name || 'Proyecto'
   const run = (await listVigRuns(proyectoId, 30)).find((r) => r.trigger !== 'prueba' && r.status !== 'running')
-  await sendToNumbers(cfg.wa_numeros, [`Vigilancia · ${name} (mensaje de prueba)`, '', lineFor(name, run || null)].join('\n'))
+  await sendToNumbers(cfg.wa_numeros, [`Vigilancia · ${name} (mensaje de prueba)`, '', await parteDe(proyectoId, name, run || null)].join('\n'))
   return { enviados: cfg.wa_numeros.length }
 }
 

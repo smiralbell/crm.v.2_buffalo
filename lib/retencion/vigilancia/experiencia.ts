@@ -388,6 +388,37 @@ export function preguntasTexto(list: Pregunta[] | null): string[] {
   return (list || []).map((p) => `${p.alerta ? '⚠ ' : ''}${p.pregunta} ${p.valor}${p.antes ? ` (antes: ${p.antes})` : ''}${p.detalle.length ? `. ${p.detalle.join('. ')}` : ''}${p.alerta ? `. AVISO: ${p.alerta}` : ''}`)
 }
 
+/**
+ * Las cinco respuestas del día para el parte de WhatsApp, una por línea. El aviso sale de los
+ * últimos 7 días (`semana`); sin ella, del propio día.
+ */
+export function parteExperiencia(m: ExperienciaMetrics | null | undefined, semana?: Pregunta[] | null): string[] {
+  const dia = preguntas(m)
+  if (!m || !dia) return []
+  const mayor = <K extends string>(o: Partial<Record<K, number>> | undefined, label: (k: K) => string) =>
+    ((Object.entries(o || {}) as [K, number][]).sort((a, b) => b[1] - a[1])[0] || []).slice(0, 1).map((k) => label(k as K))[0]
+  const par = (t: string | false | null | undefined) => (t ? ` (${t})` : '')
+  const valor = Object.fromEntries(dia.map((p) => [p.id, p.valor])) as Record<PreguntaId, string>
+  const comparables = m.comparables ?? m.mejoran + m.empeoran
+  const friccion = mayor(m.friccion, (k: Friccion) => FRICCION_LABEL[k]) || mayor(m.senales_log, senalLabel)
+  const robot = mayor(m.naturalidad_motivos, (k: NaturalidadMotivo) => NATURALIDAD_LABEL[k])
+  const equipo = m.al_equipo ?? m.derivadas
+  const texto: Record<PreguntaId, string> = {
+    satisfaccion: `Salen más contentos: ${valor.satisfaccion}${par(m.satisfaccion?.diferencia != null && comparables ? `${m.mejoran} mejor, ${m.empeoran} peor` : null)}`,
+    resolucion: `Consiguen lo que buscan: ${valor.resolucion}${par(m.pct_resueltas != null && `${m.resueltas.si} sí, ${m.resueltas.parcial} a medias, ${m.resueltas.no} no`)}`,
+    friccion: `Les costó: ${valor.friccion}${par(`${m.con_friccion} de ${m.analizadas}${friccion ? `, sobre todo: ${friccion}` : ''}`)}`,
+    naturalidad: `Suena a persona: ${valor.naturalidad}${par(robot && `lo que más falla: ${robot}`)}`,
+    persona: `Acaban en el equipo: ${valor.persona}${par(
+      equipo > 0 && m.causas && `proceso ${m.causas.proceso}, la IA no supo ${m.causas.ia_no_supo}, el equipo entró solo ${m.causas.despacho}`
+    )}`,
+  }
+  return dia.flatMap((p) => {
+    const w = semana?.find((x) => x.id === p.id)
+    const aviso = w ? w.alerta : p.alerta
+    return [`${aviso ? '⚠️' : '▫️'} ${texto[p.id]}`, ...(aviso ? [`      ${w ? '7 días: ' : ''}${aviso}`] : [])]
+  })
+}
+
 /** Las conversaciones que están detrás de cada respuesta. */
 export function casosDe(id: PreguntaId, convs: ConvReview[]): ConvReview[] {
   return convs.filter((c) => {
