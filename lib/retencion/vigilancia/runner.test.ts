@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { startFakePreico } from './test-preico-server'
+import { FECHAS, startFakePreico } from './test-preico-server'
 
 /**
  * Una revisión entera (recuento → lectura una a una → semáforo) contra un MCP que imita al de PREICO.
@@ -42,7 +42,7 @@ vi.mock('./store', () => ({
 }))
 
 import { MCP_PACE } from '@/lib/retencion/mcp/client'
-import { closeOrphans, runVigilancia, stopVigilancia } from './runner'
+import { closeOrphans, REINTENTOS, runVigilancia, stopVigilancia } from './runner'
 import { MAP_VERSION } from './types'
 
 const MAPPING = {
@@ -106,6 +106,20 @@ describe('una revisión entera', () => {
     expect(r.status).toBe('ok')
     expect(r.coverage!.total).toBeGreaterThan(0)
     expect(r.coverage!.revisadas).toBe(r.coverage!.total)
+  }, 30_000)
+
+  it('un teléfono sin conversación no cuenta, y lo que falla se reintenta hasta leerlo', async () => {
+    REINTENTOS.pausas = [5, 5]
+    FECHAS['04-12-2026'].push('34600000099')
+    let fallos = 1
+    state.onReview = async () => {
+      if (fallos-- > 0) throw new Error('OpenRouter 503: OpenRouter no respondió tras 3 intentos')
+    }
+    await runVigilancia('p1', '2026-12-04', 'manual')
+    await wait(1)
+    FECHAS['04-12-2026'].pop()
+    const c = state.finished[0].coverage as unknown as { total: number; revisadas: number; sin_leer: number; sin_conversacion: number }
+    expect(c).toMatchObject({ total: 3, revisadas: 3, sin_leer: 0, sin_conversacion: 1 })
   }, 30_000)
 
   it('si alguien pulsa Parar queda escrito quién, y la siguiente vuelve a terminar', async () => {

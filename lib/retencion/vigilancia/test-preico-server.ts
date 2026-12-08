@@ -84,6 +84,8 @@ export function startFakePreico(): Promise<{ server: Server; url: string; stats:
       async (a) => {
         const limited = guard('ver_conversaciones', a)
         if (limited) return limited
+        // Un teléfono que sale en el registro pero no es nadie (aviso vacío de WhatsApp)
+        if (a.telefono.endsWith('99')) return { content: [{ type: 'text' as const, text: 'No existe ningún lead con ese número' }], isError: true }
         const todos = a.telefono === '34600000002' ? mensajes() : []
         const por = a.por_pagina || 100
         const pagina = a.pagina || 1

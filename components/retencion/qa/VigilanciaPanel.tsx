@@ -773,7 +773,7 @@ export default function VigilanciaPanel({
             {sheet === 'recuento' && (
               <>
                 <p className="text-sm text-gray-600">
-                  El sistema lista por el MCP todas las conversaciones y llamadas nuevas desde la revisión anterior (como mucho, las {cfg?.max_conversaciones ?? 200} más recientes), página a página y sin IA, y apunta cuántas hay. La IA solo ayuda una vez a entender qué herramienta lista y cómo; después se comprueba con una llamada real.
+                  El sistema lista por el MCP todas las conversaciones y llamadas del día entero, y las de antes si quedó algún hueco (como mucho, las {cfg?.max_conversaciones ?? 200} más recientes), página a página y sin IA, y apunta cuántas hay. La IA solo ayuda una vez a entender qué herramienta lista y cómo; después se comprueba con una llamada real.
                 </p>
                 {!mcpOk ? (
                   <>
@@ -1016,6 +1016,7 @@ export default function VigilanciaPanel({
                       <p className="text-[13px] text-gray-500">
                         Conversaciones nuevas del {fechaHora(shown.coverage.desde)} al {fechaHora(shown.coverage.hasta)}
                         {shown.coverage.recortado ? ` · había ${shown.coverage.encontradas}: se han leído las ${shown.coverage.total} más recientes` : ''}
+                        {shown.coverage.sin_conversacion ? ` · ${shown.coverage.sin_conversacion} teléfonos sin ninguna conversación (aviso vacío de WhatsApp), no cuentan` : ''}
                       </p>
                     )}
                     {shown.coverage && !shown.coverage.verificable && (

@@ -6,11 +6,11 @@ import { getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage, Gravedad, Norma } from '@/lib/retencion/qa/types'
 import { RunStopped, checkStop, isRunning, markFinished, markRunning, raceStop, requestStop } from '@/lib/retencion/run-control'
 import { detectMapping, findFichas, projectConnections, readContact, readConversation, runCensus, type CensusResult, type Conn, type Ficha } from './census'
-import { summarizeExperiencia } from './experiencia'
+import { completarExperiencia, faltaClasificar, parseExperiencia, summarizeExperiencia } from './experiencia'
 import { referenciasText } from './normas-filtro'
 import { listRefs } from './normas-store'
 import { phoneOf, reviewFrom } from './census-parse'
-import { applyVerification, parseReview, parseVerify, REVIEW_PROMPT, reviewConversation, reviewPrefix, verifyInput, VERIFY_PROMPT } from './review'
+import { applyVerification, COMPLETAR_PROMPT, parseReview, parseVerify, REVIEW_PROMPT, reviewConversation, reviewPrefix, verifyInput, VERIFY_PROMPT } from './review'
 import { semaforo } from './semaforo'
 import { readSenalesLog, type SenalesLog } from './senales'
 import {
@@ -26,7 +26,7 @@ import {
   startVigRun,
   vigHeartbeat,
 } from './store'
-import { MAP_VERSION, type CensusItem, type ConvReview, type Coverage, type DayMetrics, type VigMapping } from './types'
+import { MAP_VERSION, type CensusItem, type ConvReview, type Experiencia, type Coverage, type DayMetrics, type VigMapping } from './types'
 
 const TZ = 'Europe/Madrid'
 const PARALLEL = 3
@@ -89,6 +89,14 @@ export async function remapProject(proyectoId: string): Promise<VigMapping> {
   return mapping
 }
 
+/** Esperas antes de volver a intentar lo que falló (una ronda por cada una). */
+export const REINTENTOS = { pausas: [5_000, 30_000] }
+
+const pausa = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+/** Lo que salía en el listado pero no es una conversación del periodo */
+type Descartado = { descartado: 'inexistente' | 'fuera'; error: ConvReview }
+
 /* ───────────── revisión de una conversación ───────────── */
 
 const RANK: Record<Gravedad, number> = { baja: 1, media: 2, alta: 3 }
@@ -136,14 +144,14 @@ async function reviewOne(
   item: CensusItem,
   ctx: ReviewCtx,
   meter: (u: ChatUsage) => void
-): Promise<ConvReview> {
+): Promise<ConvReview | Descartado> {
   const [read, ficha] = await raceStop(key, Promise.all([readConversation(conns, mapping, item), readContact(conns, ctx.fichas[item.fuente], item)]))
   // La hora que se enseña es la del último mensaje o llamada, no las 00:00 del día del listado
   const at = read.actividad?.ultima || item.at
   const base = { fuente: item.fuente, conv_id: item.id, at, actividad: read.actividad ?? null, contacto: ficha }
-  if (!read.ok || !read.text.trim()) {
-    return { ...base, veredicto: 'error', normas: [], gravedad: null, motivo: `No se pudo leer: ${read.text.slice(0, 200) || 'vacía'}`, nota: null, resultado: null, mejora: null }
-  }
+  const noLeida: ConvReview = { ...base, veredicto: 'error', normas: [], gravedad: null, motivo: `No se pudo leer: ${read.text.slice(0, 200) || 'vacía'}`, nota: null, resultado: null, mejora: null }
+  if (read.descartado) return { descartado: read.descartado, error: noLeida }
+  if (!read.ok || !read.text.trim()) return noLeida
   const head = `${item.fuente.toUpperCase()} ${item.id}${at ? ` · ${new Date(at).toLocaleString('es-ES', { timeZone: TZ })}` : ''}`
 
   // 1. Cada norma, con cita literal
@@ -163,6 +171,26 @@ async function reviewOne(
     return { ...base, veredicto: 'error', normas: [], gravedad: null, motivo: `Error al revisar: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`, nota: null, resultado: null, mejora: null }
   }
   const p = parseReview(j, read.text)
+  // La experiencia queda siempre clasificada: quién no contestó se sabe sin IA, y lo que falte se vuelve a pedir
+  let experiencia: Experiencia = p.experiencia || parseExperiencia({})!
+  const a = read.actividad
+  if (a?.de_la_persona) experiencia.sin_respuesta = false
+  else if (a?.con_emisor && !a.llamadas) experiencia.sin_respuesta = true
+  if (faltaClasificar(experiencia)) {
+    const extra = await askJson(
+      key,
+      [
+        { role: 'system', content: COMPLETAR_PROMPT },
+        { role: 'user', content: reviewConversation(head, read.text) },
+      ],
+      { model: ctx.model, maxTokens: VERIFY_TOKENS },
+      meter
+    ).catch((e) => {
+      if (e instanceof RunStopped) throw e
+      return null
+    })
+    experiencia = completarExperiencia(experiencia, parseExperiencia(extra))
+  }
   let rv: ConvReview = {
     ...base,
     contacto: { ...ficha, nombre: ficha.nombre || p.persona.nombre, dni: ficha.dni || p.persona.dni, email: ficha.email || p.persona.email },
@@ -177,8 +205,8 @@ async function reviewOne(
     evidencia: p.evidencia,
     verificacion: null,
     // Lo de la IA más lo que se sabe sin ella (el equipo escribió, transferencias y señales del registro)
-    experiencia: p.experiencia && {
-      ...p.experiencia,
+    experiencia: {
+      ...experiencia,
       sistema: {
         despacho: (read.actividad?.despacho || 0) > 0,
         transferida: (read.actividad?.transferidas || 0) > 0,
@@ -229,18 +257,21 @@ async function opsOfDay(proyectoId: string, desde: Date, hasta: Date) {
 export type RunOpts = { model?: string; limit?: number; budget_usd?: number }
 
 /** Cobertura y números de lo revisado hasta ahora (para el cierre normal y para una parada a medias). */
-function summarizeRun(census: CensusResult, reviews: ConvReview[], normas: Norma[], ops: Awaited<ReturnType<typeof opsOfDay>>, desde: Date, hasta: Date) {
+function summarizeRun(census: CensusResult, descartados: Descartado['descartado'][], reviews: ConvReview[], normas: Norma[], ops: Awaited<ReturnType<typeof opsOfDay>>, desde: Date, hasta: Date) {
   const leidas = reviews.filter((r) => r.veredicto !== 'error')
   const notas = leidas.map((r) => r.nota).filter((n): n is number => n != null)
   const porResultado: Record<string, number> = {}
   for (const r of leidas) if (r.resultado) porResultado[r.resultado] = (porResultado[r.resultado] || 0) + 1
+  const total = census.items.length - descartados.length
   const coverage: Coverage = {
     verificable: census.verificable,
     aproximado: census.aproximado || undefined,
     motivo: census.motivo,
-    total: census.items.length,
+    total,
     revisadas: leidas.length,
-    sin_leer: census.items.length - leidas.length,
+    sin_leer: total - leidas.length,
+    sin_conversacion: descartados.filter((d) => d === 'inexistente').length || undefined,
+    error_ejemplo: reviews.find((r) => r.veredicto === 'error')?.motivo.slice(0, 200),
     truncado: census.truncado,
     por_fuente: census.por_fuente,
     desde: desde.toISOString(),
@@ -249,12 +280,12 @@ function summarizeRun(census: CensusResult, reviews: ConvReview[], normas: Norma
     recortado: census.recortado,
   }
   const metrics: DayMetrics = {
-    conversaciones: census.items.length,
+    conversaciones: total,
     revisadas: leidas.length,
     bien: leidas.filter((r) => r.veredicto === 'bien').length,
     incumplen: leidas.filter((r) => r.veredicto === 'incumple').length,
     dudosas: leidas.filter((r) => r.veredicto === 'dudosa').length,
-    sin_leer: census.items.length - leidas.length,
+    sin_leer: total - leidas.length,
     nota_media: notas.length ? Math.round((notas.reduce((a, b) => a + b, 0) / notas.length) * 10) / 10 : null,
     normas_comprobadas: normas.length,
     incidencias_abiertas: ops.abiertas,
@@ -308,11 +339,13 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     const model = opts.model || cfg.model || qaModel()
     usage.model = model
     const conns = await projectConnections(proyectoId)
-    // Desde donde llegó la revisión anterior hasta el final del día (o ahora, si es hoy).
+    // El periodo acaba al final del día (o ahora, si es hoy).
     // Una prueba no mira un día: coge las últimas N conversaciones de los últimos 90 días.
     const isTest = trigger === 'prueba'
     const { hasta } = isTest ? { hasta: new Date() } : dayBounds(dayIso)
-    const desde = isTest ? new Date(hasta.getTime() - 90 * 86400000) : reviewFrom(await lastCoveredUntil(proyectoId, hasta), hasta)
+    // El día se revisa SIEMPRE entero, aunque ya se hubiera revisado a media jornada; y si quedó un hueco antes, también
+    const inicioDia = isTest ? 0 : dayBounds(dayIso).desde.getTime()
+    const desde = isTest ? new Date(hasta.getTime() - 90 * 86400000) : reviewFrom(await lastCoveredUntil(proyectoId, new Date(inicioDia + 1)), hasta)
     const maxConv = isTest ? Math.min(Math.max(opts.limit || 200, 1), 1000) : cfg.max_conversaciones
     const [row, normasAll, refs, proj, ops] = await Promise.all([
       getBrainRow(proyectoId),
@@ -344,23 +377,36 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
 
     // 3. Cada una, leída entera y revisada
     const reviews: ConvReview[] = []
-    partial = () => summarizeRun(census, reviews, normas, ops, desde, hasta)
+    const descartados: Descartado['descartado'][] = []
+    partial = () => summarizeRun(census, descartados, reviews, normas, ops, desde, hasta)
     const fichas = census.items.length && mapping ? await raceStop(key, findFichas(conns, mapping).catch(() => ({}))) : {}
     const prefix = reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs))
     const senales = census.items.length ? await raceStop(key, readSenalesLog(conns, desde, hasta).catch(() => new Map())) : new Map()
     const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas, senales }
     let next = 0
     let budgetHit = false
-    const beat = () =>
+    const beat = (detalle?: string) =>
       vigHeartbeat(runId, {
-        done: reviews.length,
+        done: reviews.length + descartados.length,
         total: census.items.length,
         cost_usd: usage.cost_usd,
         fase: 'revision',
         encontradas: census.encontradas,
-        detalle: `${reviews.length} de ${census.items.length} leídas`,
+        detalle: detalle || `${reviews.length + descartados.length} de ${census.items.length} leídas`,
       })
     await beat()
+    /** Las que no se pudieron leer, para volver a intentarlo al final */
+    const fallidas: { item: CensusItem; en: number }[] = []
+    /** Las que el MCP dice que no existen, por si resulta que lo que falla es la forma de leer */
+    const inexistentes: ConvReview[] = []
+    const leer = async (item: CensusItem): Promise<ConvReview | Descartado> => {
+      try {
+        return await reviewOne(key, conns, mapping!, item, ctx, meter)
+      } catch (e) {
+        if (e instanceof RunStopped) throw e
+        return { fuente: item.fuente, conv_id: item.id, at: item.at, veredicto: 'error', normas: [], gravedad: null, motivo: `Error al revisar: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`, nota: null, resultado: null, mejora: null }
+      }
+    }
     const worker = async () => {
       while (next < census.items.length) {
         checkStop(key)
@@ -370,22 +416,51 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
           return
         }
         const item = census.items[next++]
-        let rv: ConvReview
-        try {
-          rv = await reviewOne(key, conns, mapping!, item, ctx, meter)
-        } catch (e) {
-          if (e instanceof RunStopped) throw e
-          rv = { fuente: item.fuente, conv_id: item.id, at: item.at, veredicto: 'error', normas: [], gravedad: null, motivo: `Error al revisar: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`, nota: null, resultado: null, mejora: null }
+        const rv = await leer(item)
+        if ('descartado' in rv) {
+          descartados.push(rv.descartado)
+          if (rv.descartado === 'inexistente') inexistentes.push(rv.error)
+        } else {
+          if (rv.veredicto === 'error') fallidas.push({ item, en: reviews.length })
+          reviews.push(rv)
+          await saveConvReview(runId, proyectoId, rv)
         }
-        reviews.push(rv)
-        await saveConvReview(runId, proyectoId, rv)
         await beat()
       }
     }
     await Promise.all(Array.from({ length: Math.min(PARALLEL, census.items.length) }, worker))
 
+    // No se deja ninguna sin revisar sin insistir: lo que falló se vuelve a intentar, de una en una y con calma
+    let pendientes = budgetHit ? [] : fallidas
+    for (const ms of REINTENTOS.pausas) {
+      if (!pendientes.length) break
+      await beat(`Reintentando ${pendientes.length} que no se pudieron leer`)
+      await raceStop(key, pausa(ms))
+      const siguen: typeof fallidas = []
+      for (const f of pendientes) {
+        checkStop(key)
+        const rv = await leer(f.item)
+        if ('descartado' in rv || rv.veredicto === 'error') {
+          siguen.push(f)
+          continue
+        }
+        reviews[f.en] = rv
+        await saveConvReview(runId, proyectoId, rv)
+      }
+      pendientes = siguen
+    }
+
+    // Si «no existe» la mayoría, no son avisos vacíos: es que no se están leyendo bien
+    if (inexistentes.length > 5 && inexistentes.length > census.items.length / 2) {
+      for (const rv of inexistentes) {
+        reviews.push(rv)
+        await saveConvReview(runId, proyectoId, rv)
+      }
+      for (let i = descartados.length - 1; i >= 0; i--) if (descartados[i] === 'inexistente') descartados.splice(i, 1)
+    }
+
     if (budgetHit) {
-      const part = summarizeRun(census, reviews, normas, ops, desde, hasta)
+      const part = summarizeRun(census, descartados, reviews, normas, ops, desde, hasta)
       await finishVigRun(runId, {
         status: 'stopped',
         estado: null,
@@ -400,7 +475,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
 
     // 4. Números y semáforo (reglas fijas)
     await vigHeartbeat(runId, { done: reviews.length, total: census.items.length, cost_usd: usage.cost_usd, fase: 'cierre', encontradas: census.encontradas, detalle: 'Calculando el estado' })
-    const { coverage, metrics, incumpleAlta } = summarizeRun(census, reviews, normas, ops, desde, hasta)
+    const { coverage, metrics, incumpleAlta } = summarizeRun(census, descartados, reviews, normas, ops, desde, hasta)
     const { estado, razones } = semaforo({ coverage, metrics, incumpleAlta })
     await finishVigRun(runId, { status: 'ok', estado, razones, coverage, metrics, usage, error: null })
   } catch (e) {

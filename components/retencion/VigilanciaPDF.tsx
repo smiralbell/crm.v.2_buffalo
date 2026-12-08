@@ -448,6 +448,7 @@ export function DailyReport({ run, convs, proyecto, reglas, tickets, generado, l
               ]}
             />
             {c.recortado ? <Text style={s.small}>{`Había ${c.encontradas} contactos: se han revisado los ${c.total} más recientes.`}</Text> : null}
+            {c.sin_conversacion ? <Text style={s.small}>{`Además salían ${c.sin_conversacion} teléfonos sin ninguna conversación (aviso vacío de WhatsApp): no cuentan.`}</Text> : null}
             {!c.verificable || c.motivo ? <Text style={s.small}>{clean(c.motivo)}</Text> : null}
             <Text style={s.small}>
               {clean(

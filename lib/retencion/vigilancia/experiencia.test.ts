@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { casosDe, esNotable, experienciaLine, parseExperiencia, parteExperiencia, porQue, preguntas, preguntasTexto, summarizeExperiencia } from './experiencia'
+import { casosDe, completarExperiencia, esNotable, faltaClasificar, experienciaLine, parseExperiencia, parteExperiencia, porQue, preguntas, preguntasTexto, summarizeExperiencia } from './experiencia'
 import { equipoOf } from './census-parse'
 import { sinDatosPersonales } from './privacidad'
 import { parseReview } from './review'
@@ -117,7 +117,7 @@ describe('las cinco preguntas', () => {
   it('contesta las cinco, con sus motivos', () => {
     const q = por(preguntas(summarizeExperiencia([buena(), buena(), buena(), mala()])))
     expect(q.satisfaccion.valor).toBe('+0,25')
-    expect(q.satisfaccion.detalle.join(' ')).toContain('3 salen mejor · 1 peor (25 %)')
+    expect(q.satisfaccion.detalle[0]).toBe('3 mejor · 1 peor')
     expect(q.satisfaccion.alerta).toBe('El 25 % sale peor de lo que entró')
     expect(q.resolucion.valor).toBe('75 %')
     expect(q.resolucion.detalle.join(' ')).toContain('cita 3 de 3 · precio 0 de 1')
@@ -143,6 +143,34 @@ describe('las cinco preguntas', () => {
     expect(preguntasTexto(preguntas(ahora, antes))[1]).toContain('AVISO: Solo el 33 % resuelto')
   })
 
+  it('cada conversación cae en un grupo y la suma da el total', () => {
+    const callada = () => conv(parseExperiencia({ sin_respuesta: true }))
+    const sinNada = () => conv(parseExperiencia({}))
+    const convs = [buena(), buena(), mala(), callada(), callada(), sinNada()]
+    const q = por(preguntas(summarizeExperiencia(convs)))
+    expect(q.satisfaccion.detalle[0]).toBe('2 mejor · 1 peor · 2 no contestaron · 1 sin clasificar')
+    expect(q.resolucion.detalle[0]).toBe('2 sí · 1 no · 2 no contestaron · 1 sin clasificar')
+    expect(q.friccion.detalle[0]).toBe('1 con problemas · 3 sin problemas · 2 no contestaron')
+    expect(q.naturalidad.detalle[0]).toBe('2 suenan a persona · 1 a robot · 2 no contestaron · 1 sin clasificar')
+    expect(q.persona.detalle[0]).toContain('siguen con la IA 5')
+    for (const p of ['satisfaccion', 'resolucion', 'friccion', 'naturalidad'] as const) {
+      expect((q[p].detalle[0].match(/\d+/g) || []).reduce((a, n) => a + Number(n), 0)).toBe(6)
+    }
+    // Quien no contestó no baja la satisfacción ni aparece en las listas
+    expect(q.satisfaccion.valor).toBe('+0,13')
+    expect(casosDe('resolucion', convs)).toEqual([convs[2]])
+    expect(experienciaLine(convs[3].experiencia)).toBe('no contestó')
+  })
+
+  it('lo que la IA dejó sin clasificar se pide aparte y se completa', () => {
+    const e = parseExperiencia({ satisfaccion_inicio: 0.2, naturalidad: 4 })!
+    expect(faltaClasificar(e)).toBe(true)
+    const c = completarExperiencia(e, parseExperiencia({ satisfaccion_inicio: -1, satisfaccion_final: 0.4, resuelta: 'sin_peticion', naturalidad: 1 }))
+    expect([c.satisfaccion_inicio, c.satisfaccion_final, c.resuelta, c.naturalidad]).toEqual([0.2, 0.4, 'sin_peticion', 4])
+    expect(faltaClasificar(c)).toBe(false)
+    expect(faltaClasificar(parseExperiencia({ sin_respuesta: true })!)).toBe(false)
+  })
+
   it('dice quién está detrás de cada una y por qué', () => {
     const convs = [buena(), mala()]
     expect(casosDe('resolucion', convs)).toEqual([convs[1]])
@@ -163,7 +191,7 @@ describe('las cinco preguntas', () => {
   it('reconoce los mensajes del equipo y las llamadas transferidas', () => {
     const chat = JSON.stringify({ datos: { mensajes: [{ id: 1, emisor: 'cliente' }, { id: 2, emisor: 'despacho' }, { id: 3, emisor: 'ia' }] } })
     const llamada = '[ver_llamada c1]\n{ "disconnection_reason": "call_transfer" }'
-    expect(equipoOf([chat, chat, llamada])).toEqual({ despacho: 1, transferidas: 1 })
+    expect(equipoOf([chat, chat, llamada])).toEqual({ despacho: 1, transferidas: 1, de_la_persona: 1, con_emisor: 3 })
   })
 
   it('una revisión antigua se sigue pudiendo leer', () => {
@@ -189,17 +217,17 @@ describe('parte de WhatsApp', () => {
   it('la línea de las normas no repite la experiencia', () => {
     expect(digestLine('Vicente', 'verde', cov, met, [])).not.toContain('resueltas')
   })
-  it('contesta las cinco preguntas, una por línea', () => {
+  it('contesta las cinco preguntas, con el reparto debajo de cada una', () => {
     const lineas = parteExperiencia(met.experiencia)
-    expect(lineas).toHaveLength(5)
-    expect(lineas[1]).toBe('▫️ Consiguen lo que buscan: 100 % (2 sí, 0 a medias, 0 no)')
-    expect(lineas[4]).toBe('▫️ Acaban en el equipo: 1 de 2 (proceso 1, la IA no supo 0, el equipo entró solo 0)')
+    expect(lineas).toHaveLength(10)
+    expect(lineas.slice(2, 4)).toEqual(['▫️ Consiguen lo que buscan: 100 %', '      2 sí'])
+    expect(lineas.slice(8)).toEqual(['▫️ Acaban en el equipo: 1 de 2', '      Lo pedía el proceso 1 · la IA no supo 0 · el equipo entró por su cuenta 0 · siguen con la IA 1'])
   })
   it('marca la que está en aviso en los últimos 7 días y dice por qué', () => {
     const semana = preguntas(summarizeExperiencia([conv(exp({ resuelta: 'no' }))]))
     const lineas = parteExperiencia(met.experiencia, semana)
-    expect(lineas[1]).toMatch(/^⚠️ Consiguen lo que buscan: 100 %/)
-    expect(lineas[2]).toBe('      7 días: Solo el 0 % resuelto')
+    expect(lineas[2]).toBe('⚠️ Consiguen lo que buscan: 100 %')
+    expect(lineas[4]).toBe('      7 días: Solo el 0 % resuelto')
   })
   it('sin experiencia no añade nada', () => {
     expect(parteExperiencia(null)).toEqual([])

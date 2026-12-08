@@ -156,7 +156,7 @@ export default function GuidedTour({
               <span className={s.stepNum}><Smile className="h-4 w-4" /></span>
               <div>
                 <p className="text-sm font-semibold text-gray-900">Cómo lo vivieron las personas</p>
-                <p className="text-sm text-gray-500">En «Estado del día», cinco preguntas ya contestadas: 1) ¿sale más contento? (de −1 a 1; aviso si baja la media o más del 15 % sale peor), 2) ¿consiguió lo que buscaba? (aviso por debajo del 70 %), 3) ¿le costó? (aviso si sube más de un 30 %), 4) ¿suena a persona? (aviso por debajo de 3,5 sobre 5) y 5) ¿cuántas acaban en el equipo y por qué? (aviso si sube «la IA no supo»). Los avisos comparan los últimos 7 días con los 7 anteriores. En cada una puedes abrir quién está detrás.</p>
+                <p className="text-sm text-gray-500">En «Estado del día», cinco preguntas ya contestadas: 1) ¿sale más contento? (de −1 a 1; aviso si baja la media o más del 15 % sale peor), 2) ¿consiguió lo que buscaba? (aviso por debajo del 70 %), 3) ¿le costó? (aviso si sube más de un 30 %), 4) ¿suena a persona? (aviso por debajo de 3,5 sobre 5) y 5) ¿cuántas acaban en el equipo y por qué? (aviso si sube «la IA no supo»). Los avisos comparan los últimos 7 días con los 7 anteriores. Cada conversación cae en un grupo y la suma da el total (quien no contestó tiene el suyo). En cada una puedes abrir quién está detrás.</p>
               </div>
             </div>
           </div>

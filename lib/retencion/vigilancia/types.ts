@@ -103,6 +103,9 @@ export type Actividad = {
   /** Mensajes escritos por una persona del equipo (la IA se apaga) y llamadas transferidas */
   despacho?: number
   transferidas?: number
+  /** Mensajes escritos por la persona y mensajes que dicen quién los escribió */
+  de_la_persona?: number
+  con_emisor?: number
 }
 
 /** Lo que se vio de una norma concreta en una conversación. */
@@ -135,6 +138,10 @@ export type Coverage = {
   /** Cuántas nuevas había en el periodo y si se cogieron solo las más recientes (el tope) */
   encontradas?: number
   recortado?: boolean
+  /** Teléfonos del listado que no tienen ninguna conversación (p. ej. un aviso vacío de WhatsApp): no cuentan en el total */
+  sin_conversacion?: number
+  /** Por qué falló una de las que quedan sin revisar */
+  error_ejemplo?: string
 }
 
 export type Veredicto = 'bien' | 'incumple' | 'dudosa' | 'error'
@@ -167,6 +174,8 @@ export type Experiencia = {
   naturalidad_detalle?: string | null
   causa_derivacion?: Causa | null
   sistema?: SenalesSistema | null
+  /** La persona no escribió ni dijo nada: solo le llegó un mensaje (recordatorio, plantilla…) */
+  sin_respuesta?: boolean
   /** ¿Se resolvió lo que pedía? */
   resuelta: Resuelta | null
   friccion: Friccion[]
@@ -198,6 +207,12 @@ export type ExperienciaMetrics = {
   motivos: Partial<Record<MotivoDerivacion, number>>
   /** Lo siguiente falta en las revisiones antiguas */
   comparables?: number
+  /** Cuántas contestaron (las preguntas sobre la persona se cuentan sobre estas) y cuántas no */
+  participan?: number
+  sin_respuesta?: number
+  /** Reparto de la nota de naturalidad: 4-5, 3 y 1-2 */
+  naturales?: number
+  correctas?: number
   satisfaccion?: { medidas: number; inicio: number | null; final: number | null; diferencia: number | null }
   peticiones?: Partial<Record<Peticion, { total: number; resueltas: number }>>
   senales_log?: Record<string, number>

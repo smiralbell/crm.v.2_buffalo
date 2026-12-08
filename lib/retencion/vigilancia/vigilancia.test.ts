@@ -45,6 +45,16 @@ const met = (o: Partial<DayMetrics> = {}): DayMetrics => ({
   ...o,
 })
 
+describe('parte: lo que no es conversación y lo que no se pudo leer', () => {
+  it('lo dice en la línea del cliente', () => {
+    const c = { verificable: true, motivo: null, total: 23, revisadas: 22, sin_leer: 1, truncado: false, por_fuente: {}, sin_conversacion: 3, error_ejemplo: 'No se pudo leer: tardó demasiado' }
+    const m = { incumplen: 0, dudosas: 0, normas_comprobadas: 68, incidencias_abiertas: 0 } as unknown as Parameters<typeof digestLine>[3]
+    const l = digestLine('Ejemplo', 'naranja', c, m, ['1 sin poder leer'])
+    expect(l).toContain('3 teléfonos sin conversación (aviso vacío)')
+    expect(l).toContain('sin revisar porque: No se pudo leer: tardó demasiado')
+  })
+})
+
 describe('recuento: leer lo que devuelve el MCP', () => {
   it('saca el JSON aunque venga con texto alrededor', () => {
     expect(parseLoose('Resultado:\n[{"id":1}]\nfin')).toEqual([{ id: 1 }])

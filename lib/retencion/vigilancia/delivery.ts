@@ -18,9 +18,9 @@ import {
   listWeekly,
   openTickets,
 } from './store'
-import { closeOrphans, runVigilancia, yesterdayMadrid } from './runner'
+import { closeOrphans, dayBounds, runVigilancia, yesterdayMadrid } from './runner'
 import { experienciaSemana, lastWeekStart, runWeekly } from './weekly'
-import type { VigRun } from './types'
+import type { VigRun, ExperienciaMetrics } from './types'
 
 const TZ = 'Europe/Madrid'
 
@@ -107,13 +107,16 @@ function lineFor(name: string, run: VigRun | null): string {
   return digestLine(name, run.estado, run.coverage, run.metrics, run.razones)
 }
 
+const cabecera = (m: ExperienciaMetrics) =>
+  m.sin_respuesta != null ? `Cómo lo vivieron (${m.analizadas} conversaciones: ${m.participan} contestaron y ${m.sin_respuesta} no):` : 'Cómo lo vivieron:'
+
 /** El parte de un cliente: lo de las normas y, debajo, las cinco respuestas sobre la experiencia. */
 async function parteDe(proyectoId: string, name: string, run: VigRun | null): Promise<string> {
   const normas = lineFor(name, run)
   if (!run || run.status !== 'ok' || !run.coverage?.total) return normas
   const semana = await experienciaSemana(proyectoId, run.day).catch(() => null)
   const cinco = parteExperiencia(run.metrics?.experiencia, semana?.preguntas)
-  return [normas, ...(cinco.length ? ['Cómo lo vivieron:', ...cinco] : ['Cómo lo vivieron: sin datos en esta revisión.'])].join('\n')
+  return [normas, ...(cinco.length ? [cabecera(run.metrics!.experiencia!), ...cinco] : ['Cómo lo vivieron: sin datos en esta revisión.'])].join('\n')
 }
 
 /* ───────────── programación ───────────── */
@@ -149,8 +152,10 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
       pendingDay = true
       continue
     }
-    // Ya hecho (o ya intentado por la noche: si falló, no se reintenta en bucle)
-    if (run && (run.trigger === 'cron' || run.status === 'ok')) continue
+    // Ya hecho con el día entero (o ya intentado por la noche: si falló, no se reintenta en bucle).
+    // Una revisión lanzada a media jornada no vale: faltaría la tarde.
+    const entero = run?.status === 'ok' && Date.parse(run.coverage?.hasta || '') >= dayBounds(yesterday, now).hasta.getTime()
+    if (run && (run.trigger === 'cron' || entero)) continue
     pendingDay = true
     if (!running.rows.length) await runVigilancia(p.proyecto_id, yesterday, 'cron')
     break

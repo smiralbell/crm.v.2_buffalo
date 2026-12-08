@@ -45,6 +45,8 @@ export function digestLine(name: string, estado: Estado, c: Coverage | null, m: 
     `${m.normas_comprobadas} norma${m.normas_comprobadas === 1 ? '' : 's'}`,
   ]
   if (m.incidencias_abiertas) parts.push(`${m.incidencias_abiertas} incidencia${m.incidencias_abiertas === 1 ? '' : 's'} abierta${m.incidencias_abiertas === 1 ? '' : 's'}`)
+  if (c.sin_conversacion) parts.push(`${c.sin_conversacion} teléfono${c.sin_conversacion === 1 ? '' : 's'} sin conversación (aviso vacío)`)
+  if (c.sin_leer && c.error_ejemplo) parts.push(`sin revisar porque: ${c.error_ejemplo.slice(0, 120)}`)
   // Las cifras ya van delante: detrás solo lo que no dicen
   const extra = razones.filter((r) => !/^\d+ (incumplimientos?|dudosas?)$/.test(r))
   const why = estado === 'verde' || !extra.length ? '' : ` → ${extra.join(', ')}`

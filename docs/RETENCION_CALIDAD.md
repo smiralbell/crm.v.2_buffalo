@@ -81,6 +81,8 @@ Se contestan en la misma lectura que las normas, pero no cambian el semáforo. L
 | ¿Suena a persona? | Nota de 1 a 5 con el motivo (frases de robot, respuestas largas, repeticiones, tono frío) | Media por debajo de 3,5 |
 | ¿Cuántas acaban en el equipo y por qué? | Derivaciones, mensajes del equipo (la IA se apaga) y llamadas transferidas; separa «lo pedía el proceso», «la IA no supo» y «el equipo entró por su cuenta» | Sube la parte de «la IA no supo» |
 
+- **Todo categorizado:** en cada pregunta los grupos suman las conversaciones analizadas. Quien no escribió ni habló (solo recibió un recordatorio o una plantilla) va en «no contestó» y no cuenta en los porcentajes sobre la persona; si la IA deja algo sin clasificar se le vuelve a pedir, y si aun así falta sale como «sin clasificar».
+- **Ninguna sin revisar:** lo que falla se reintenta en dos rondas. Los teléfonos que el MCP dice que no existen (avisos vacíos de WhatsApp) no son conversaciones: se cuentan aparte. El día se revisa siempre entero, y una revisión lanzada a media jornada se repite a las 05:30 del día siguiente.
 - Los avisos que comparan usan los últimos 7 días revisados frente a los 7 anteriores. Salen en la pantalla, en el informe semanal, en su PDF y en el parte de WhatsApp de cada mañana.
 - **Parte de WhatsApp (08:30):** por cada cliente, la línea de las normas y debajo las cinco respuestas del día revisado (`parteExperiencia`); la que esté en aviso con los últimos 7 días va marcada con ⚠️ y el motivo. Si un socio tiene ese aviso en formato corto, en resumen o en horas de silencio, le llega recortado.
 - Lo que se sabe sin IA (equipo, transferencias y registro) no depende del modelo. Las señales del registro solo existen si el MCP del cliente tiene `buscar_eventos`.

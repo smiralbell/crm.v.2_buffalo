@@ -426,8 +426,15 @@ export async function readContact(conns: Conn[], ficha: Ficha | undefined, item:
   return r && r.ok && !r.esError ? { ...base, ...contactFrom(r.resultado) } : base
 }
 
+/** El MCP dice que ese teléfono no es nadie: no hay conversación que leer */
+const NO_EXISTE = /no existe ning[uú]n|no se (ha )?encontr|no encontrad[oa]|lead not found|no such (lead|contact)|does not exist/i
+
 /** El contenido entero de una conversación o llamada (o lo que traía la lista si no hay detalle). */
-export async function readConversation(conns: Conn[], mapping: VigMapping, item: CensusItem): Promise<{ ok: boolean; text: string; actividad?: Actividad }> {
+export async function readConversation(
+  conns: Conn[],
+  mapping: VigMapping,
+  item: CensusItem
+): Promise<{ ok: boolean; text: string; actividad?: Actividad; /** No es una conversación de este periodo */ descartado?: 'inexistente' | 'fuera' }> {
   const src = mapping.sources.find((s) => s.fuente === item.fuente)
   if (!src?.detail_tool || !src.detail_id_arg) return { ok: true, text: JSON.stringify(item.raw) }
   const c = conns.find((x) => x.nombre === src.servidor) || conns[0]
@@ -447,7 +454,7 @@ export async function readConversation(conns: Conn[], mapping: VigMapping, item:
   }
 
   const first = await fetchPage(1)
-  if (!first.ok) return { ok: false, text: first.error }
+  if (!first.ok) return { ok: false, text: first.error, descartado: NO_EXISTE.test(first.error) ? 'inexistente' : undefined }
   const pages: { p: number; text: string }[] = [{ p: 1, text: first.text }]
   if (src.detail_page_arg) {
     const pag = paginationOf(first.text)
@@ -501,7 +508,9 @@ export async function readConversation(conns: Conn[], mapping: VigMapping, item:
     ),
     ...equipoOf(parts),
   }
-  return { ok: true, text: parts.join('\n'), actividad }
+  // Salía en el registro del día, pero en el periodo no hubo ni un mensaje ni una llamada
+  const fuera = Boolean(since) && /"(mensajes|messages)"\s*:/.test(first.text) && !actividad.mensajes && !actividad.llamadas
+  return { ok: true, text: parts.join('\n'), actividad, descartado: fuera ? 'fuera' : undefined }
 }
 
 /** Como mucho se abren enteras estas llamadas (u otros elementos resumidos) por conversación. */

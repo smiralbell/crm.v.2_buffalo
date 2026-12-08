@@ -115,8 +115,10 @@ export function parseExperiencia(raw: unknown): Experiencia | null {
   const si = sat(o.satisfaccion_inicio)
   const sf = sat(o.satisfaccion_final)
   const motivo = derivada ? pick(o.motivo_derivacion, MOTIVOS) || 'otro' : null
+  const callado = o.sin_respuesta === true || norm(o.sin_respuesta) === 'true'
   const causa = motivo === 'el_agente_no_supo' ? 'ia_no_supo' : pick(o.causa_derivacion, ['proceso', 'ia_no_supo'] as const)
   return {
+    sin_respuesta: callado,
     inicio: si != null ? tonoDe(si) : pick(o.inicio, TONOS),
     final: sf != null ? tonoDe(sf) : pick(o.final, TONOS),
     satisfaccion_inicio: si,
@@ -132,6 +134,27 @@ export function parseExperiencia(raw: unknown): Experiencia | null {
     motivo_derivacion: motivo,
     detalle_derivacion: derivada ? frase(o.detalle_derivacion) : null,
     causa_derivacion: causa,
+  }
+}
+
+/** La persona escribió o habló, pero la IA dejó algo sin clasificar. */
+export function faltaClasificar(e: Experiencia): boolean {
+  return !e.sin_respuesta && (cambio(e) == null || e.resuelta == null || e.naturalidad == null)
+}
+
+/** Rellena solo lo que faltaba con la segunda respuesta. */
+export function completarExperiencia(e: Experiencia, extra: Experiencia | null): Experiencia {
+  if (!extra) return e
+  const si = e.satisfaccion_inicio ?? extra.satisfaccion_inicio ?? null
+  const sf = e.satisfaccion_final ?? extra.satisfaccion_final ?? null
+  return {
+    ...e,
+    satisfaccion_inicio: si,
+    satisfaccion_final: sf,
+    inicio: si != null ? tonoDe(si) : e.inicio,
+    final: sf != null ? tonoDe(sf) : e.final,
+    resuelta: e.resuelta ?? extra.resuelta,
+    naturalidad: e.naturalidad ?? extra.naturalidad,
   }
 }
 
@@ -174,6 +197,10 @@ export function summarizeExperiencia(convs: ConvReview[]): ExperienciaMetrics | 
   if (!list.length) return null
   const m = {
     analizadas: list.length,
+    participan: 0,
+    sin_respuesta: 0,
+    naturales: 0,
+    correctas: 0,
     inicio: { positivo: 0, neutro: 0, negativo: 0 },
     final: { positivo: 0, neutro: 0, negativo: 0 },
     mejoran: 0,
@@ -201,6 +228,24 @@ export function summarizeExperiencia(convs: ConvReview[]): ExperienciaMetrics | 
   const satI: number[] = []
   const satF: number[] = []
   for (const e of list) {
+    if (e.derivada) {
+      m.derivadas++
+      const k = e.motivo_derivacion || 'otro'
+      m.motivos[k] = (m.motivos[k] || 0) + 1
+    }
+    if (e.sistema?.despacho) m.despacho++
+    if (e.sistema?.transferida) m.transferidas++
+    const causa = causaDe(e)
+    if (causa) {
+      m.al_equipo++
+      m.causas[causa]++
+    }
+    // Lo demás habla de la persona: quien no contestó va en su propio grupo
+    if (e.sin_respuesta) {
+      m.sin_respuesta++
+      continue
+    }
+    m.participan++
     if (e.inicio) m.inicio[e.inicio]++
     if (e.final) m.final[e.final]++
     const c = cambio(e)
@@ -223,20 +268,10 @@ export function summarizeExperiencia(convs: ConvReview[]): ExperienciaMetrics | 
     if (e.naturalidad != null) {
       nats.push(e.naturalidad)
       if (e.naturalidad <= 2) m.roboticas++
+      else if (e.naturalidad === 3) m.correctas++
+      else m.naturales++
     }
     for (const n of e.naturalidad_motivos || []) m.naturalidad_motivos[n] = (m.naturalidad_motivos[n] || 0) + 1
-    if (e.derivada) {
-      m.derivadas++
-      const k = e.motivo_derivacion || 'otro'
-      m.motivos[k] = (m.motivos[k] || 0) + 1
-    }
-    if (e.sistema?.despacho) m.despacho++
-    if (e.sistema?.transferida) m.transferidas++
-    const causa = causaDe(e)
-    if (causa) {
-      m.al_equipo++
-      m.causas[causa]++
-    }
   }
   const conPeticion = m.resueltas.si + m.resueltas.parcial + m.resueltas.no
   m.pct_resueltas = conPeticion ? Math.round((m.resueltas.si / conPeticion) * 100) : null
@@ -280,6 +315,20 @@ export const PREGUNTAS: Record<PreguntaId, { titulo: string; pregunta: string; r
 
 type M = ExperienciaMetrics
 
+/** Sobre cuántas se cuenta lo que habla de la persona (las que contestaron). */
+const participan = (m: M) => m.participan ?? m.analizadas
+
+/**
+ * El reparto completo de las analizadas: cada una cae en un grupo y la suma da el total.
+ * Lo que no encaja en ninguno sale como «sin clasificar», nunca se esconde.
+ */
+function reparto(m: M, grupos: [number, string][]): string {
+  const callados = m.sin_respuesta ?? 0
+  const resto = m.analizadas - callados - grupos.reduce((a, [n]) => a + n, 0)
+  const todos: [number, string][] = [...grupos, [callados, callados === 1 ? 'no contestó' : 'no contestaron'], [resto, 'sin clasificar']]
+  return juntar(todos.filter(([n]) => n > 0).map(([n, t]) => `${n} ${t}`))
+}
+
 function satisfaccion(m: M, prev: M | null) {
   const comparables = m.comparables ?? m.mejoran + m.empeoran
   const dif = m.satisfaccion?.diferencia ?? null
@@ -291,8 +340,12 @@ function satisfaccion(m: M, prev: M | null) {
   return {
     valor: dif != null ? num(dif, true) : comparables ? `${m.mejoran} mejor, ${m.empeoran} peor` : null,
     detalle: [
+      reparto(m, [
+        [m.mejoran, 'mejor'],
+        [comparables - m.mejoran - m.empeoran, 'igual'],
+        [m.empeoran, 'peor'],
+      ]),
       dif != null ? `Entran en ${num(m.satisfaccion!.inicio!, true)} y salen en ${num(m.satisfaccion!.final!, true)} (de −1 a 1)` : '',
-      comparables ? `${m.mejoran} salen mejor · ${m.empeoran} peor (${peor} %)` : '',
     ],
     antes: antes != null ? num(antes, true) : null,
     alerta: avisos.join('. ') || null,
@@ -300,28 +353,42 @@ function satisfaccion(m: M, prev: M | null) {
 }
 
 function resolucion(m: M, prev: M | null) {
-  const con = m.resueltas.si + m.resueltas.parcial + m.resueltas.no
   const porPeticion = (Object.entries(m.peticiones || {}) as [Peticion, { total: number; resueltas: number }][])
     .sort((a, b) => b[1].total - a[1].total)
     .map(([k, v]) => `${PETICION_LABEL[k]} ${v.resueltas} de ${v.total}`)
     .join(' · ')
   return {
     valor: m.pct_resueltas != null ? `${m.pct_resueltas} %` : null,
-    detalle: [con ? `${m.resueltas.si} sí · ${m.resueltas.parcial} a medias · ${m.resueltas.no} no` : '', porPeticion ? `Resuelto por motivo: ${porPeticion}` : ''],
+    detalle: [
+      reparto(m, [
+        [m.resueltas.si, 'sí'],
+        [m.resueltas.parcial, 'a medias'],
+        [m.resueltas.no, 'no'],
+        [m.resueltas.sin_peticion, 'sin petición'],
+      ]),
+      porPeticion ? `Resuelto por motivo: ${porPeticion}` : '',
+    ],
     antes: prev?.pct_resueltas != null ? `${prev.pct_resueltas} %` : null,
     alerta: m.pct_resueltas != null && m.pct_resueltas < LIMITES.pctResuelto ? `Solo el ${m.pct_resueltas} % resuelto` : null,
   }
 }
 
 function friccion(m: M, prev: M | null) {
-  const ahora = pct(m.con_friccion, m.analizadas)
-  const antes = prev ? pct(prev.con_friccion, prev.analizadas) : null
+  const n = participan(m)
+  const nPrev = prev ? participan(prev) : 0
+  const ahora = pct(m.con_friccion, n)
+  const antes = nPrev ? pct(prev!.con_friccion, nPrev) : null
   const sube =
-    antes != null && m.con_friccion > 0 && (antes > 0 ? (m.con_friccion / m.analizadas) > (prev!.con_friccion / prev!.analizadas) * (1 + LIMITES.subidaFriccion / 100) : m.con_friccion >= 3)
+    antes != null && m.con_friccion > 0 && (antes > 0 ? m.con_friccion / n > (prev!.con_friccion / nPrev) * (1 + LIMITES.subidaFriccion / 100) : m.con_friccion >= 3)
   const senales = contar(m.senales_log, senalLabel)
   return {
     valor: `${ahora} %`,
-    detalle: [`${m.con_friccion} de ${m.analizadas} conversaciones`, contar(m.friccion, (k: Friccion) => FRICCION_LABEL[k]), senales ? `Registro del sistema: ${senales}` : ''],
+    detalle: [
+      reparto(m, [
+        [m.con_friccion, 'con problemas'],
+        [n - m.con_friccion, 'sin problemas'],
+      ]),
+      contar(m.friccion, (k: Friccion) => FRICCION_LABEL[k]), senales ? `Registro del sistema: ${senales}` : ''],
     antes: antes != null ? `${antes} %` : null,
     alerta: sube ? `Sube del ${antes} % al ${ahora} %` : null,
   }
@@ -331,7 +398,16 @@ function naturalidad(m: M, prev: M | null) {
   const n = m.naturalidad_media
   return {
     valor: n != null ? `${num(n)} de 5` : null,
-    detalle: [contar(m.naturalidad_motivos, (k: NaturalidadMotivo) => NATURALIDAD_LABEL[k]), m.roboticas ? `${m.roboticas} ${m.roboticas === 1 ? 'suena' : 'suenan'} a robot (1 o 2)` : ''],
+    detalle: [
+      m.naturales != null
+        ? reparto(m, [
+            [m.naturales, 'suenan a persona'],
+            [m.correctas ?? 0, 'correctas'],
+            [m.roboticas, 'a robot'],
+          ])
+        : '',
+      contar(m.naturalidad_motivos, (k: NaturalidadMotivo) => NATURALIDAD_LABEL[k]),
+    ],
     antes: prev?.naturalidad_media != null ? `${num(prev.naturalidad_media)} de 5` : null,
     alerta: n != null && n < LIMITES.naturalidad ? `Media de ${num(n)}, por debajo de ${num(LIMITES.naturalidad)}` : null,
   }
@@ -345,7 +421,7 @@ function persona(m: M, prev: M | null) {
   return {
     valor: `${total} de ${m.analizadas}`,
     detalle: [
-      m.causas && total ? juntar((['proceso', 'ia_no_supo', 'despacho'] as const).map((k) => `${CAUSA_LABEL[k]} ${m.causas![k]}`)) : '',
+      m.causas ? juntar([...(['proceso', 'ia_no_supo', 'despacho'] as const).map((k) => `${CAUSA_LABEL[k]} ${m.causas![k]}`), `siguen con la IA ${m.analizadas - total}`]) : '',
       total ? juntar([`Derivaciones ${m.derivadas}`, `IA apagada por el equipo ${m.despacho ?? 0}`, `Transferencias ${m.transferidas ?? 0}`]) : '',
       contar(m.motivos, (k: MotivoDerivacion) => MOTIVO_LABEL[k]),
     ],
@@ -399,23 +475,20 @@ export function parteExperiencia(m: ExperienciaMetrics | null | undefined, seman
     ((Object.entries(o || {}) as [K, number][]).sort((a, b) => b[1] - a[1])[0] || []).slice(0, 1).map((k) => label(k as K))[0]
   const par = (t: string | false | null | undefined) => (t ? ` (${t})` : '')
   const valor = Object.fromEntries(dia.map((p) => [p.id, p.valor])) as Record<PreguntaId, string>
-  const comparables = m.comparables ?? m.mejoran + m.empeoran
   const friccion = mayor(m.friccion, (k: Friccion) => FRICCION_LABEL[k]) || mayor(m.senales_log, senalLabel)
   const robot = mayor(m.naturalidad_motivos, (k: NaturalidadMotivo) => NATURALIDAD_LABEL[k])
-  const equipo = m.al_equipo ?? m.derivadas
   const texto: Record<PreguntaId, string> = {
-    satisfaccion: `Salen más contentos: ${valor.satisfaccion}${par(m.satisfaccion?.diferencia != null && comparables ? `${m.mejoran} mejor, ${m.empeoran} peor` : null)}`,
-    resolucion: `Consiguen lo que buscan: ${valor.resolucion}${par(m.pct_resueltas != null && `${m.resueltas.si} sí, ${m.resueltas.parcial} a medias, ${m.resueltas.no} no`)}`,
-    friccion: `Les costó: ${valor.friccion}${par(`${m.con_friccion} de ${m.analizadas}${friccion ? `, sobre todo: ${friccion}` : ''}`)}`,
+    satisfaccion: `Salen más contentos: ${valor.satisfaccion}`,
+    resolucion: `Consiguen lo que buscan: ${valor.resolucion}`,
+    friccion: `Les costó: ${valor.friccion}${par(friccion && `sobre todo: ${friccion}`)}`,
     naturalidad: `Suena a persona: ${valor.naturalidad}${par(robot && `lo que más falla: ${robot}`)}`,
-    persona: `Acaban en el equipo: ${valor.persona}${par(
-      equipo > 0 && m.causas && `proceso ${m.causas.proceso}, la IA no supo ${m.causas.ia_no_supo}, el equipo entró solo ${m.causas.despacho}`
-    )}`,
+    persona: `Acaban en el equipo: ${valor.persona}`,
   }
   return dia.flatMap((p) => {
     const w = semana?.find((x) => x.id === p.id)
     const aviso = w ? w.alerta : p.alerta
-    return [`${aviso ? '⚠️' : '▫️'} ${texto[p.id]}`, ...(aviso ? [`      ${w ? '7 días: ' : ''}${aviso}`] : [])]
+    // La primera línea del detalle es siempre el reparto completo
+    return [`${aviso ? '⚠️' : '▫️'} ${texto[p.id]}`, `      ${p.detalle[0]}`, ...(aviso ? [`      ${w ? '7 días: ' : ''}${aviso}`] : [])]
   })
 }
 
@@ -423,7 +496,7 @@ export function parteExperiencia(m: ExperienciaMetrics | null | undefined, seman
 export function casosDe(id: PreguntaId, convs: ConvReview[]): ConvReview[] {
   return convs.filter((c) => {
     const e = c.experiencia
-    if (!e) return false
+    if (!e || (e.sin_respuesta && id !== 'persona')) return false
     if (id === 'satisfaccion') return cambio(e) === -1
     if (id === 'resolucion') return e.resuelta === 'no' || e.resuelta === 'parcial'
     if (id === 'friccion') return conFriccion(e)
@@ -455,7 +528,7 @@ export function porQue(id: PreguntaId, e: Experiencia): string {
 /** Una línea con lo más importante de una conversación (para listas y el anexo del PDF). */
 export function experienciaLine(e: Experiencia | null | undefined): string {
   if (!e) return ''
-  const parts: string[] = []
+  const parts: string[] = e.sin_respuesta ? ['no contestó'] : []
   if (e.satisfaccion_inicio != null && e.satisfaccion_final != null) parts.push(`entra ${num(e.satisfaccion_inicio, true)} → sale ${num(e.satisfaccion_final, true)}`)
   else if (e.inicio || e.final) parts.push(`entra ${e.inicio ? TONO_LABEL[e.inicio] : '?'} → sale ${e.final ? TONO_LABEL[e.final] : '?'}`)
   if (e.resuelta) parts.push(`resuelta: ${RESUELTA_LABEL[e.resuelta]}${e.peticion ? ` (${PETICION_LABEL[e.peticion]})` : ''}`)
@@ -472,5 +545,6 @@ export function experienciaLine(e: Experiencia | null | undefined): string {
 
 /** ¿Merece destacarse en el anexo? (fricción, paso al equipo, petición sin resolver, sale peor o suena a robot) */
 export function esNotable(e: Experiencia | null | undefined): boolean {
+  if (e?.sin_respuesta) return vaAlEquipo(e)
   return Boolean(e && (conFriccion(e) || vaAlEquipo(e) || e.resuelta === 'no' || cambio(e) === -1 || (e.naturalidad != null && e.naturalidad <= 2)))
 }
