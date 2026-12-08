@@ -62,6 +62,13 @@ Mapa: **A mano** y **Desde tareas** → **Filtro** → **Normas** y **Referencia
 
 Tablas: `retencion_norma_fuentes`, `retencion_norma_unif`, `retencion_norma_refs`. API: `/api/retencion/proyectos/[id]/normas-fuentes`.
 
+## Vigilancia: contactos, informe y preguntas por WhatsApp
+
+- **Contactos y cifras:** «contactos» son personas con actividad en el periodo; «revisados» son las que se pudieron leer y comprobar. Además se cuentan conversaciones, mensajes y llamadas. Los tickets que se muestran son los que están sin resolver en ese momento, con el mismo criterio que la pestaña Tickets.
+- **Datos personales:** de cada contacto se guardan nombre, teléfono, DNI y correo (de la ficha del MCP del cliente) y cada norma incumplida o en duda con su porqué y su cita. Es información interna: la API solo los devuelve a administradores (`lib/retencion/vigilancia/privacidad.ts` los quita para el resto), el PDF del día solo lo abren ellos y el parte de WhatsApp nunca los lleva. El informe semanal va sin nombres.
+- **Informe PDF:** `components/retencion/VigilanciaPDF.tsx`, con el diseño del kit de documentos Buffalo (portada, secciones numeradas, una ficha por caso y tabla de todos los contactos). Para verlo con datos inventados: `PDF_OUT=carpeta npx vitest run lib/retencion/vigilancia/pdf.test.ts`.
+- **Preguntas de los socios (WhatsApp o Telegram):** el agente lleva en su memoria la última revisión de cada cliente y tiene `vigilancia_estado` (semáforo e historial), `vigilancia_casos` (quién incumple o deja dudas y por qué; o la historia de una persona) y `vigilancia_pdf`. Para leer una conversación entera delega en el subagente de vigilancia, que usa el MCP del cliente. El agente del equipo no tiene estas herramientas.
+
 ## Vigilancia: progreso, recuento y WhatsApp
 
 - **Progreso en directo:** una revisión (o una prueba) pasa por cuatro pasos y los nodos se encienden en orden: conectar con el MCP → contar conversaciones (con lo encontrado y la página por la que va) → leer una a una (con porcentaje) → calcular el estado. Arriba sale el porcentaje total y lo que hace en ese momento. En las pruebas, «Semana» y «WhatsApp» se quedan apagados: no se envía nada.

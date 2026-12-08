@@ -105,6 +105,11 @@ export function startFakePreico(): Promise<{ server: Server; url: string; stats:
       if (limited) return limited
       return text({ id: a.llamada, transcripcion: `AGENTE: Hola. CLIENTE: precio de ${a.llamada}` })
     })
+    mcp.registerTool('ver_lead', { description: 'Datos de un contacto', inputSchema: { telefono: z.string() }, annotations: ro }, async (a) => {
+      const limited = guard('ver_lead', a)
+      if (limited) return limited
+      return text({ telefono: a.telefono, departamento: { nombre: 'Civil' }, datos: { name: 'Persona de Prueba', dni: '00000000T', email: 'prueba@example.com' } })
+    })
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
     res.on('close', () => void transport.close())
     await mcp.connect(transport)

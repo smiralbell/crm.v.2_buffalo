@@ -232,7 +232,9 @@ export function subagentTools(mod: AgentModule): ToolSchema[] {
   const extra = mod.key === 'sistema' ? AGENT_TOOLS : AGENT_TOOLS.filter((t) => t.function.name === 'enviar_documento')
   // Tareas del equipo: el subagente de proyectos (y el de sistema, que lleva los usuarios)
   const tasks = mod.key === 'proyectos' || mod.key === 'sistema' ? TASK_TOOLS : []
-  return [...DB_TOOLS, PERSON_CONTEXT_TOOL, ...extra, ...MCP_TOOLS, ...tasks, ...SECRETARIA_TOOLS.filter((t) => allowed.has(t.function.name))]
+  // Consultar las revisiones (sin mandar PDF: eso lo hace el orquestador)
+  const vigilancia = mod.key === 'vigilancia' ? VIGILANCIA_TOOLS.filter((t) => VIGILANCIA_READ_ONLY.has(t.function.name)) : []
+  return [...DB_TOOLS, PERSON_CONTEXT_TOOL, ...extra, ...MCP_TOOLS, ...tasks, ...vigilancia, ...SECRETARIA_TOOLS.filter((t) => allowed.has(t.function.name))]
 }
 
 // ——— Ejecución ———

@@ -12,21 +12,36 @@ export function qaModel(): string {
 
 export type ChatUsage = { tokens_in: number; tokens_out: number; cost_usd: number | null }
 
+/** Un trozo de mensaje. Con `cache`, lo anterior (incluido él) se reutiliza barato en las llamadas siguientes (Anthropic). */
+export type ChatPart = { text: string; cache?: boolean }
+
 export async function qaChat(
-  messages: { role: 'system' | 'user'; content: string }[],
-  opts: { model?: string; maxTokens?: number; json?: boolean; temperature?: number } = {}
-): Promise<{ text: string; usage: ChatUsage }> {
+  messages: { role: 'system' | 'user'; content: string | ChatPart[] }[],
+  opts: { model?: string; maxTokens?: number; json?: boolean; temperature?: number; /** Cuánto «piensa» antes de responder (esos tokens salen de maxTokens) */ effort?: 'low' | 'medium' | 'high' } = {}
+): Promise<{ text: string; usage: ChatUsage; /** «length» = la respuesta se cortó por maxTokens */ finish?: string | null }> {
   const apiKey = process.env.OPENROUTER_API_KEY
   if (!apiKey) throw new Error('OPENROUTER_API_KEY no está configurada')
   const siteUrl = process.env.OPENROUTER_HTTP_REFERER || process.env.NEXT_PUBLIC_BASE_URL || ''
-  const body = JSON.stringify({
-    model: opts.model || qaModel(),
-    messages,
-    temperature: opts.temperature ?? 0.1,
-    max_tokens: opts.maxTokens ?? 8000,
-    usage: { include: true },
-    ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
-  })
+  const model = opts.model || qaModel()
+  const cacheable = /^~?anthropic\//.test(model)
+  const wire = messages.map((m) =>
+    typeof m.content === 'string'
+      ? m
+      : cacheable
+        ? { role: m.role, content: m.content.map((p) => ({ type: 'text', text: p.text, ...(p.cache ? { cache_control: { type: 'ephemeral' } } : {}) })) }
+        : { role: m.role, content: m.content.map((p) => p.text).join('\n\n') }
+  )
+  let effort = opts.effort
+  const body = () =>
+    JSON.stringify({
+      model,
+      messages: wire,
+      temperature: opts.temperature ?? 0.1,
+      max_tokens: opts.maxTokens ?? 8000,
+      usage: { include: true },
+      ...(effort ? { reasoning: { effort } } : {}),
+      ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+    })
   let lastErr = ''
   for (let attempt = 0; attempt < 3; attempt++) {
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -37,22 +52,31 @@ export async function qaChat(
         ...(siteUrl ? { 'HTTP-Referer': siteUrl } : {}),
         'X-OpenRouter-Title': 'Buffalo CRM - calidad',
       },
-      body,
+      body: body(),
     })
     if (res.status === 429 || res.status >= 500) {
       lastErr = `OpenRouter ${res.status}`
       await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)))
       continue
     }
-    if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 300)}`)
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 300)
+      // Un modelo que no admite «razonar»: se repite sin pedírselo
+      if (res.status === 400 && effort && /reason|thinking/i.test(detail)) {
+        effort = undefined
+        continue
+      }
+      throw new Error(`OpenRouter ${res.status}: ${detail}`)
+    }
     const data = (await res.json()) as {
-      choices?: { message?: { content?: string } }[]
+      choices?: { message?: { content?: string }; finish_reason?: string | null }[]
       usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number }
       error?: { message?: string }
     }
     if (data.error) throw new Error(`OpenRouter: ${data.error.message || 'error'}`)
     return {
       text: data.choices?.[0]?.message?.content || '',
+      finish: data.choices?.[0]?.finish_reason ?? null,
       usage: {
         tokens_in: data.usage?.prompt_tokens || 0,
         tokens_out: data.usage?.completion_tokens || 0,

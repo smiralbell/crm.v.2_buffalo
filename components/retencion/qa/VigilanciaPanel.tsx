@@ -6,7 +6,7 @@ import { readJson } from './http'
 import { FanWire, FlowNode, LineWire, ProgressRing, timeAgo } from './FlowBits'
 import { usd } from './BrainPanel'
 import ModelPicker, { shortModel } from './ModelPicker'
-import { ESTADO_LABEL, type ConvReview, type Estado, type ExperienciaMetrics, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
+import { ESTADO_LABEL, type ConvReview, type Estado, type ExperienciaMetrics, type TicketAbierto, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
 import { experienciaLine, FRICCION_LABEL, MOTIVO_LABEL } from '@/lib/retencion/vigilancia/experiencia'
 
 type Data = {
@@ -17,6 +17,8 @@ type Data = {
   mcp_connected: string[]
   normas_activas: number
   normas_fuentes?: number
+  /** Tickets sin resolver ahora mismo (no los de cuando se revisó) */
+  tickets_ahora?: TicketAbierto[]
 }
 type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'whatsapp' | 'pruebas' | 'historial' | null
 type Filtro = 'todas' | 'incumple' | 'dudosa' | 'error' | 'bien'
@@ -250,8 +252,8 @@ function Historial({ runs, weekly, onRun, onWeek }: { runs: VigRun[]; weekly: Vi
                 <span className={s.liSub}>
                   {fechaHora(r.started_at)}
                   {r.finished_at ? ` · ${duracion(r.started_at, r.finished_at)}` : ''}
-                  {r.status === 'running' && r.progress ? ` · ${r.progress.done}/${r.progress.total || '?'} leídas` : ''}
-                  {c ? ` · ${c.revisadas}/${c.total} leídas${c.aproximado ? ' (aprox.)' : ''}` : ''}
+                  {r.status === 'running' && r.progress ? ` · ${r.progress.done} de ${r.progress.total || '?'} contactos` : ''}
+                  {c ? ` · ${c.revisadas} de ${c.total} contactos revisados${c.aproximado ? ' (aprox.)' : ''}` : ''}
                   {r.metrics ? ` · ${r.metrics.incumplen} incumplen · ${r.metrics.dudosas} dudosas` : ''}
                   {r.usage?.cost_usd != null ? ` · ${usd(r.usage.cost_usd)}` : ''}
                   {r.usage?.model ? ` · ${shortModel(r.usage.model)}` : ''}
@@ -345,13 +347,43 @@ function ExperienciaCard({ m }: { m: ExperienciaMetrics | null | undefined }) {
   )
 }
 
+/** Teléfono, DNI, correo y cuánto hubo, en una línea. */
+function contactoLine(c: ConvReview): string {
+  const a = c.actividad
+  const n = (v: number, uno: string, varios: string) => (v ? `${v} ${v === 1 ? uno : varios}` : '')
+  return [
+    c.contacto?.nombre ? c.contacto.telefono || c.conv_id : c.fuente,
+    c.contacto?.dni ? `DNI ${c.contacto.dni}` : '',
+    c.contacto?.email || '',
+    a ? n(a.mensajes, 'mensaje', 'mensajes') : '',
+    a ? n(a.llamadas, 'llamada', 'llamadas') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** Las cifras del día: primero lo que hubo y después cómo salió la revisión. */
+function Cifras({ items }: { items: { n: string | number; t: string; cls?: string }[] }) {
+  return (
+    // En el móvil, de dos en dos (en fila se salían del panel)
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {items.map((x) => (
+        <div key={x.t} className={s.stat}>
+          <strong className={x.cls}>{x.n}</strong>
+          <span>{x.t}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** Cada conversación revisada, con su veredicto, la cita que lo prueba y la mejora; con filtro por veredicto. */
 function ConvList({ convs, filtro, onFiltro, empty }: { convs: ConvReview[] | null; filtro: Filtro; onFiltro: (f: Filtro) => void; empty: string }) {
   const visibles = (convs || []).filter((c) => filtro === 'todas' || c.veredicto === filtro)
   return (
     <>
       <div className="flex items-center justify-between gap-2">
-        <p className={s.secTitle}>Cada conversación revisada</p>
+        <p className={s.secTitle}>Contacto por contacto</p>
         <div className="flex flex-wrap gap-1">
           {(['todas', 'incumple', 'dudosa', 'error', 'bien'] as Filtro[]).map((f) => (
             <button key={f} type="button" onClick={() => onFiltro(f)} className={`${s.tag} ${filtro === f ? 'bg-gray-900 text-white' : ''}`}>
@@ -368,23 +400,30 @@ function ConvList({ convs, filtro, onFiltro, empty }: { convs: ConvReview[] | nu
         <div className={s.list}>
           {visibles.map((c) => (
             <div key={`${c.fuente}-${c.conv_id}`} className={s.li}>
-              <span className="flex items-start justify-between gap-2">
-                <span className="font-medium">
-                  {c.fuente} {c.conv_id}
+              <span className="flex flex-wrap items-start justify-between gap-2">
+                <span className="min-w-0 font-medium">
+                  {c.contacto?.nombre || c.conv_id}
                   <span className="ml-1.5 text-[12px] font-normal text-gray-400">{hora(c.at)}</span>
                 </span>
                 <span className="flex shrink-0 gap-1">
-                  {c.normas.map((n) => (
-                    <span key={n} className={s.tag}>
-                      {n}
-                    </span>
-                  ))}
                   <span className={`${s.tag} ${VEREDICTO[c.veredicto].cls}`}>{VEREDICTO[c.veredicto].t}</span>
                   {c.nota && <span className={s.tag}>{c.nota}/5</span>}
                 </span>
               </span>
+              <span className={s.liSub}>{contactoLine(c)}</span>
               <span className="text-[13px] leading-relaxed text-gray-700">{c.motivo}</span>
-              {c.evidencia && (c.veredicto === 'incumple' || c.veredicto === 'dudosa') && <span className={s.liSub}>Cita: «{c.evidencia}»</span>}
+              {c.hallazgos?.length
+                ? c.hallazgos.map((h) => (
+                    <span key={h.codigo} className="mt-1 block rounded-xl bg-gray-50 px-3 py-2 text-[12.5px] leading-relaxed text-gray-700">
+                      <b className={h.resultado === 'incumple' ? 'text-red-700' : 'text-amber-700'}>
+                        {h.resultado === 'incumple' ? 'Incumple' : 'Duda'} · {h.codigo}
+                      </b>
+                      {h.regla ? <span className="block text-gray-500">{h.regla}</span> : null}
+                      {h.porque ? <span className="block">{h.porque}</span> : null}
+                      {h.cita ? <span className="block italic text-gray-500">«{h.cita}»</span> : null}
+                    </span>
+                  ))
+                : c.evidencia && (c.veredicto === 'incumple' || c.veredicto === 'dudosa') && <span className={s.liSub}>Cita: «{c.evidencia}»</span>}
               {c.verificacion && <span className={s.liSub}>{c.verificacion}</span>}
               {c.experiencia && experienciaLine(c.experiencia) && <span className={s.liSub}>Experiencia: {experienciaLine(c.experiencia)}</span>}
               {c.mejora && <span className={s.liSub}>Mejora: {c.mejora}</span>}
@@ -551,7 +590,7 @@ export default function VigilanciaPanel({
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {isTest ? 'Prueba' : 'Revisión'} · <span className="tabular-nums">{totalPct}%</span>
               <span className="max-w-[260px] truncate text-gray-500">
-                · {fase === 'revision' ? `${progress?.done ?? 0}/${progress?.total ?? '?'} leídas` : progress?.detalle || FASES.find((f) => f.id === fase)?.t}
+                · {fase === 'revision' ? `${progress?.done ?? 0} de ${progress?.total ?? '?'} contactos` : progress?.detalle || FASES.find((f) => f.id === fase)?.t}
               </span>
               {progress?.cost_usd != null && <span className="tabular-nums text-gray-500">· {usd(progress.cost_usd)}</span>}
             </>
@@ -561,7 +600,7 @@ export default function VigilanciaPanel({
               {dia(lastOk.day)}: {ESTADO_LABEL[lastOk.estado]}
               {lastOk.coverage && (
                 <span className="text-gray-400">
-                  · {lastOk.coverage.revisadas}/{lastOk.coverage.total} leídas
+                  · {lastOk.coverage.revisadas} de {lastOk.coverage.total} contactos revisados
                 </span>
               )}
             </>
@@ -665,8 +704,8 @@ export default function VigilanciaPanel({
                 ? step < 2
                   ? 'Esperando el recuento'
                   : step === 2
-                    ? `${progress?.done ?? 0}/${progress?.total ?? '?'} leídas`
-                    : `${progress?.total ?? 0} leídas`
+                    ? `${progress?.done ?? 0} de ${progress?.total ?? '?'} contactos`
+                    : `${progress?.total ?? 0} contactos`
                 : `${data?.normas_activas ?? 0} normas`
             }
             state={current ? (step < 2 ? 'idle' : step === 2 ? 'running' : 'done') : lastOk ? 'done' : brainReady ? 'idle' : 'dim'}
@@ -920,7 +959,7 @@ export default function VigilanciaPanel({
                     Última: <b className="text-gray-800">{usd(lastOk.usage.cost_usd)}</b> · {lastOk.usage.calls} llamadas · {lastOk.usage.model}
                   </p>
                 )}
-                <p className="text-[13px] text-gray-500">Nunca guarda nombres, teléfonos, correos ni DNI: cada conversación se cita por su id y su hora.</p>
+                <p className="text-[13px] text-gray-500">Guarda el nombre, teléfono y DNI de quien aparece en cada revisión: solo los ven administradores y socios.</p>
               </>
             )}
 
@@ -956,47 +995,50 @@ export default function VigilanciaPanel({
                         </p>
                         <p className="text-[13px] text-gray-600">{shown.razones.join(' · ')}</p>
                       </div>
-                      <a href={`${api}?pdf=dia:${shown.id}`} target="_blank" rel="noreferrer" className={ws.hudBtn}>
-                        <Download className="h-3.5 w-3.5" /> PDF
-                      </a>
+                      {/* El del día lleva nombres y DNI: solo administradores */}
+                      {isAdmin && (
+                        <a href={`${api}?pdf=dia:${shown.id}`} target="_blank" rel="noreferrer" className={ws.hudBtn}>
+                          <Download className="h-3.5 w-3.5" /> PDF
+                        </a>
+                      )}
                     </div>
                     {shown.coverage && (
-                      <div className={s.stats}>
-                        <div className={s.stat}>
-                          <strong>
-                            {shown.coverage.revisadas}/{shown.coverage.total}
-                          </strong>
-                          <span>leídas enteras</span>
-                        </div>
-                        <div className={s.stat}>
-                          <strong>{shown.metrics?.incumplen ?? 0}</strong>
-                          <span>incumplen</span>
-                        </div>
-                        <div className={s.stat}>
-                          <strong>{shown.metrics?.dudosas ?? 0}</strong>
-                          <span>dudosas</span>
-                        </div>
-                        <div className={s.stat}>
-                          <strong>{shown.metrics?.nota_media ?? '—'}</strong>
-                          <span>nota media</span>
-                        </div>
-                        <div className={s.stat}>
-                          <strong>{shown.metrics?.normas_comprobadas ?? 0}</strong>
-                          <span>normas</span>
-                        </div>
-                        <div className={s.stat}>
-                          <strong>{shown.metrics?.incidencias_abiertas ?? 0}</strong>
-                          <span>incidencias abiertas</span>
-                        </div>
-                        <div className={s.stat}>
-                          <strong>{shown.metrics?.tickets_abiertos ?? 0}</strong>
-                          <span>tickets abiertos</span>
-                        </div>
-                        <div className={s.stat}>
-                          <strong>{shown.usage ? usd(shown.usage.cost_usd) : '—'}</strong>
-                          <span>coste</span>
-                        </div>
-                      </div>
+                      <>
+                        <p className={s.secTitle}>Lo que hubo</p>
+                        <Cifras
+                          items={[
+                            { n: shown.coverage.total, t: 'contactos con actividad' },
+                            { n: shown.metrics?.actividad?.conversaciones ?? '—', t: 'conversaciones' },
+                            { n: shown.metrics?.actividad?.mensajes ?? '—', t: 'mensajes' },
+                            { n: shown.metrics?.actividad?.llamadas ?? '—', t: 'llamadas' },
+                          ]}
+                        />
+                        <p className={s.secTitle}>Cómo salió la revisión</p>
+                        <Cifras
+                          items={[
+                            { n: `${shown.coverage.revisadas} de ${shown.coverage.total}`, t: 'contactos revisados' },
+                            { n: shown.metrics?.bien ?? 0, t: 'bien' },
+                            { n: shown.metrics?.incumplen ?? 0, t: 'incumplen', cls: shown.metrics?.incumplen ? 'text-red-700' : '' },
+                            { n: shown.metrics?.dudosas ?? 0, t: 'dudosas', cls: shown.metrics?.dudosas ? 'text-amber-700' : '' },
+                            { n: shown.coverage.sin_leer, t: 'sin revisar', cls: shown.coverage.sin_leer ? 'text-amber-700' : '' },
+                            { n: shown.metrics?.nota_media ?? '—', t: 'nota media (1-5)' },
+                          ]}
+                        />
+                        <p className="text-[13px] text-gray-500">
+                          {shown.metrics?.normas_comprobadas ?? 0} normas comprobadas · {shown.metrics?.incidencias_abiertas ?? 0} incidencias abiertas
+                          {shown.usage
+                            ? ` · coste ${usd(shown.usage.cost_usd)}${shown.usage.cost_usd != null && shown.coverage.revisadas ? ` (${usd(shown.usage.cost_usd / shown.coverage.revisadas)} por contacto)` : ''}`
+                            : ''}
+                        </p>
+                        <p className="text-[13px] text-gray-500">
+                          Tickets sin resolver ahora: <b className="text-gray-800">{data?.tickets_ahora?.length ?? 0}</b>
+                          {(data?.tickets_ahora || []).slice(0, 5).map((t) => (
+                            <a key={t.id} href={`/tickets/${t.id}`} className="ml-2 underline decoration-gray-300 underline-offset-2 hover:text-gray-900">
+                              {t.titulo} ({t.estado === 'in_progress' ? 'en curso' : 'abierto'})
+                            </a>
+                          ))}
+                        </p>
+                      </>
                     )}
                     <ExperienciaCard m={shown.metrics?.experiencia} />
                     {shown.coverage?.desde && shown.coverage.hasta && (
@@ -1126,10 +1168,10 @@ export default function VigilanciaPanel({
                   Cada mañana a las 8:30 los socios (si está activado) reciben un solo mensaje con el semáforo de todos los clientes con vigilancia. Los números de arriba reciben solo la línea de este cliente. Así queda:
                 </p>
                 <pre className="whitespace-pre-wrap rounded-2xl bg-gray-50 p-3 text-[12px] leading-relaxed text-gray-700">
-                  {`Vigilancia · lunes 30 nov\n\n🟢 Vicente: 47/47 leídas enteras · 6 normas · 0 incumplimientos · 0 errores · 91% resueltas · 4 a una persona\n🟠 Clínica: 31/31 leídas enteras · 6 normas · 2 incumplimientos · 0 errores · 74% resueltas · 9 a una persona → 2 incumplimientos\n\nEscribe «informe Vicente» y te mando el PDF con todo lo revisado.`}
+                  {`Vigilancia · lunes 30 nov\n\n🟢 Vicente: 47 de 47 contactos revisados · 0 incumplen · 0 dudosas · 6 normas · 91% resueltas · 4 a una persona\n🟠 Clínica: 31 de 31 contactos revisados · 2 incumplen · 1 dudosa · 6 normas · 74% resueltas · 9 a una persona\n\nPregúntame lo que quieras: «dudosas Vicente», «qué ha incumplido Clínica» o «qué pasó con» un nombre.\nCon «informe Vicente» te mando el PDF con todo lo revisado.`}
                 </pre>
                 <p className="text-[13px] text-gray-500">
-                  El PDF solo se manda si se pide por WhatsApp: «informe {'<cliente>'}» manda el del día (con el anexo de todas las conversaciones) y «mejoras {'<cliente>'}» el de la semana. Pedir el PDF solo funciona desde el móvil de un socio o del equipo; los números añadidos aquí reciben el parte, pero no pueden pedir informes. El mensaje de los socios se ajusta en Avisos («Vigilancia de los clientes»).
+                  El PDF solo se manda si se pide por WhatsApp: «informe {'<cliente>'}» manda el del día (con una ficha por caso y todos los contactos) y «mejoras {'<cliente>'}» el de la semana. Los socios pueden además preguntar por cualquier caso (quién, qué pasó, qué norma y la frase). Preguntar y pedir el PDF solo funciona desde el móvil de un socio, porque llevan nombres y DNI; los números añadidos aquí solo reciben el parte, sin datos personales. El mensaje de los socios se ajusta en Avisos («Vigilancia de los clientes»).
                 </p>
               </>
             )}
@@ -1274,7 +1316,7 @@ export default function VigilanciaPanel({
                             ) : hasData(r) ? (
                               <span className="flex flex-wrap gap-1">
                                 {r.status === 'stopped' && <span className={`${s.tag} ${s.tagAmber}`}>parada a medias</span>}
-                                <span className={s.tag}>{r.metrics?.revisadas ?? 0}/{r.metrics?.conversaciones ?? 0} leídas</span>
+                                <span className={s.tag}>{r.metrics?.revisadas ?? 0} de {r.metrics?.conversaciones ?? 0} contactos</span>
                                 <span className={`${s.tag} ${r.metrics?.incumplen ? s.tagRed : ''}`}>{r.metrics?.incumplen ?? 0} incumplen</span>
                                 <span className={`${s.tag} ${r.metrics?.dudosas ? s.tagAmber : ''}`}>{r.metrics?.dudosas ?? 0} dudosas</span>
                                 <span className={s.tag}>nota {r.metrics?.nota_media ?? '—'}</span>

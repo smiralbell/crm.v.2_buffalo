@@ -110,3 +110,7 @@ Después el bot manda un mensaje con botones:
 
 Cada cambio queda en `telegram_agent_audit` (quién, qué herramienta, argumentos
 y resultado). Se le puede preguntar al agente «¿qué has cambiado hoy?».
+
+## Preguntas sobre la vigilancia
+
+El prompt del orquestador lleva una **memoria de vigilancia** (la última revisión de cada cliente), así que «¿y las dudosas cuáles son?» justo después del parte de la mañana se entiende sin repetir el cliente. Herramientas directas: `vigilancia_estado`, `vigilancia_casos` y `vigilancia_pdf`. El subagente `vigilancia` tiene las dos de consulta y el MCP del cliente para leer una conversación entera. Detalle en `docs/RETENCION_CALIDAD.md`.

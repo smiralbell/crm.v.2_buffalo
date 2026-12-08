@@ -105,9 +105,13 @@ describe('semáforo con reglas fijas', () => {
     expect(semaforo({ coverage: cov({ verificable: false }), metrics: met({ incidencias_nuevas: 1 }), incumpleAlta: 0 }).estado).toBe('rojo')
   })
 
-  it('la línea del parte dice cuántas se han leído de cuántas', () => {
+  it('la línea del parte dice cuántos contactos se han revisado de cuántos', () => {
     expect(digestLine('Vicente', 'verde', cov({ total: 47, revisadas: 47 }), met(), [])).toBe(
-      '🟢 Vicente: 47/47 leídas enteras · 6 normas · 0 incumplimientos · 0 errores'
+      '🟢 Vicente: 47 de 47 contactos revisados · 0 incumplen · 0 dudosas · 6 normas'
+    )
+    // Detrás de las cifras no se repiten: solo lo que no dicen
+    expect(digestLine('Vicente', 'naranja', cov({ total: 47, revisadas: 40 }), met({ incumplen: 1, dudosas: 2 }), ['1 incumplimiento', '2 dudosas', '7 sin poder leer'])).toBe(
+      '🟠 Vicente: 40 de 47 contactos revisados · 1 incumple · 2 dudosas · 6 normas → 7 sin poder leer'
     )
   })
 })

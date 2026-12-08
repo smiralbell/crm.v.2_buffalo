@@ -86,6 +86,24 @@ export type CensusItem = {
   at: string | null
   /** Lo que trae la lista (por si no hay herramienta de detalle) */
   raw: unknown
+  /** Día a día: si el contacto tuvo actividad en varios días del periodo, el más antiguo (se lee desde ahí) */
+  desde?: string | null
+}
+
+/** Quién es la persona de la conversación (solo lo ve la dirección: socios y administradores). */
+export type Contacto = { nombre: string | null; telefono: string | null; dni: string | null; email: string | null }
+
+/** Lo que hubo en el periodo para un contacto, contado por el sistema (sin IA). */
+export type Actividad = { conversaciones: number; mensajes: number; llamadas: number; primera: string | null; ultima: string | null }
+
+/** Lo que se vio de una norma concreta en una conversación. */
+export type Hallazgo = {
+  codigo: string
+  /** El texto de la norma tal como estaba al revisar */
+  regla: string | null
+  resultado: 'incumple' | 'duda'
+  porque: string | null
+  cita: string | null
 }
 
 export type VigFase = 'mapa' | 'recuento' | 'revision' | 'cierre'
@@ -170,7 +188,13 @@ export type ConvReview = {
   verificacion?: string | null
   /** Satisfacción, petición resuelta, fricción, naturalidad y paso a una persona */
   experiencia?: Experiencia | null
+  /** Norma por norma, lo que falló o quedó en duda y por qué */
+  hallazgos?: Hallazgo[] | null
+  contacto?: Contacto | null
+  actividad?: Actividad | null
 }
+
+export type TicketAbierto = { id: string; titulo: string; estado: string; prioridad: string; creado: string }
 
 export type DayMetrics = {
   conversaciones: number
@@ -185,6 +209,10 @@ export type DayMetrics = {
   incidencias_nuevas: number
   tickets_abiertos: number
   tickets_urgentes: number
+  /** Cuáles eran, para poder ir a ellos */
+  tickets_lista?: TicketAbierto[]
+  /** Lo que sumó la actividad de los contactos revisados */
+  actividad?: { contactos: number; conversaciones: number; mensajes: number; llamadas: number } | null
   por_resultado: Record<string, number>
   /** La experiencia de las personas (no entra en el semáforo) */
   experiencia?: ExperienciaMetrics | null

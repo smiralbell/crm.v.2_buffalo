@@ -191,6 +191,7 @@ Módulos principales y sus submódulos:
 · Cold calling: Campañas, Pipeline, Reuniones, Fireflies, Llamar más tarde, Objeciones, Duplicados, Preparar demos.
 · Proyectos: Proyectos abiertos, Formularios de cliente.
 · Retención: Proyectos con mensualidad, Incidencias, Vigilancia, Flujos de Sistema, QA de cambios, Tickets, MCP de cada cliente.
+  Vigilancia = revisión diaria de las conversaciones de cada cliente contra sus normas (retencion_vig_runs = una por día; retencion_vig_convs = un contacto revisado, con veredicto bien/incumple/dudosa/error, hallazgos y contacto; retencion_vig_weekly = informe semanal).
 · Finanzas: Resumen y banco, Facturas, Recurrentes, Facturas de developers.
 · Tareas (y Horas), Calendario, Demos (voz y chat), Usuarios.
 Conexiones (si una falla, el estado se ve en /ayuda):

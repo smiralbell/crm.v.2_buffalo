@@ -5,3 +5,8 @@
 
 ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_socios BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_numeros JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+-- Detalle de cada conversación revisada: norma por norma, quién es la persona y cuánta actividad hubo.
+ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS hallazgos JSONB;
+ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS contacto JSONB;
+ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS actividad JSONB;

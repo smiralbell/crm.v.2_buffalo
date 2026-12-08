@@ -119,3 +119,30 @@ describe('segunda lectura', () => {
     expect(applyVerification(ok, { confirmado: false, razon: '' })).toBe(ok)
   })
 })
+
+describe('muchas normas: solo se escriben las que fallan o quedan en duda', () => {
+  it('guarda cada hallazgo con su porqué y su cita, aunque vengan más de 40 normas', () => {
+    const normas = [
+      ...Array.from({ length: 60 }, (_, i) => ({ codigo: `N-${i}`, resultado: 'cumple' })),
+      { codigo: 'N-68', resultado: 'incumple', porque: 'Confirmó la cita sin comprobar la agenda.', evidencia: 'Te confirmo tu cita para mañana a las 10:00' },
+    ]
+    const p = parseReview({ normas, veredicto: 'incumple', motivo: 'x', persona: { nombre: 'Persona de Prueba', dni: null } }, TEXT)
+    expect(p.veredicto).toBe('incumple')
+    expect(p.normas).toEqual(['N-68'])
+    expect(p.hallazgos).toEqual([
+      { codigo: 'N-68', regla: null, resultado: 'incumple', porque: 'Confirmó la cita sin comprobar la agenda.', cita: 'Te confirmo tu cita para mañana a las 10:00' },
+    ])
+    expect(p.persona).toEqual({ nombre: 'Persona de Prueba', dni: null, email: null })
+  })
+  it('sin hallazgos y con veredicto bien, queda bien (no dudosa)', () => {
+    const p = parseReview({ normas: [], veredicto: 'bien', nota: 5 }, TEXT)
+    expect(p.veredicto).toBe('bien')
+    expect(p.hallazgos).toEqual([])
+  })
+  it('un incumplimiento con cita inventada queda como duda y se avisa', () => {
+    const p = parseReview({ normas: [{ codigo: 'N-1', resultado: 'incumple', porque: 'Prometió un descuento.', evidencia: 'Te hago un 30 por ciento de descuento hoy' }], veredicto: 'incumple' }, TEXT)
+    expect(p.veredicto).toBe('dudosa')
+    expect(p.hallazgos[0]).toMatchObject({ resultado: 'duda', cita: null })
+    expect(p.hallazgos[0].porque).toContain('no aparece')
+  })
+})

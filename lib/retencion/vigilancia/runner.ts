@@ -5,18 +5,19 @@ import { qaChat, qaModel, type ChatUsage } from '@/lib/retencion/qa/llm'
 import { getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage, Gravedad, Norma } from '@/lib/retencion/qa/types'
 import { RunStopped, checkStop, markFinished, markRunning, raceStop, requestStop } from '@/lib/retencion/run-control'
-import { detectMapping, projectConnections, readConversation, runCensus, type CensusResult, type Conn } from './census'
+import { detectMapping, findFichas, projectConnections, readContact, readConversation, runCensus, type CensusResult, type Conn, type Ficha } from './census'
 import { summarizeExperiencia } from './experiencia'
 import { referenciasText } from './normas-filtro'
 import { listRefs } from './normas-store'
 import { reviewFrom } from './census-parse'
-import { applyVerification, parseReview, parseVerify, reviewInput, REVIEW_PROMPT, verifyInput, VERIFY_PROMPT } from './review'
+import { applyVerification, parseReview, parseVerify, REVIEW_PROMPT, reviewConversation, reviewPrefix, verifyInput, VERIFY_PROMPT } from './review'
 import { semaforo } from './semaforo'
 import {
   finishVigRun,
   getVigConfig,
   lastCoveredUntil,
   markVigRunsStopped,
+  openTickets,
   saveConvReview,
   saveVigConfig,
   startVigRun,
@@ -86,7 +87,31 @@ export function gravedadDe(codes: string[], normas: Norma[]): Gravedad {
   return g || 'media'
 }
 
-type ReviewCtx = { name: string; brain: string; normas: Norma[]; model: string; verificar: boolean; refs: string }
+type ReviewCtx = { prefix: string; normas: Norma[]; model: string; verificar: boolean; fichas: Record<string, Ficha> }
+
+/** Margen para la respuesta: los modelos nuevos «piensan» antes y eso también sale de aquí (solo se paga lo que usan). */
+const REVIEW_TOKENS = 8000
+const VERIFY_TOKENS = 3000
+
+/** Pide JSON a la IA; si llega cortado o roto, lo repite una vez con el doble de margen. */
+export async function askJson(
+  key: string,
+  messages: Parameters<typeof qaChat>[0],
+  opts: { model: string; maxTokens: number },
+  meter: (u: ChatUsage) => void
+): Promise<Record<string, unknown>> {
+  for (let attempt = 0; ; attempt++) {
+    const r = await raceStop(key, qaChat(messages, { json: true, effort: 'low', model: opts.model, maxTokens: opts.maxTokens * (attempt + 1) }))
+    meter(r.usage)
+    try {
+      const j = extractJson(r.text)
+      if (j && typeof j === 'object' && !Array.isArray(j)) return j as Record<string, unknown>
+    } catch {
+      /* se repite */
+    }
+    if (attempt >= 1) throw new Error(r.finish === 'length' ? 'La respuesta de la IA se cortó dos veces por larga' : 'La IA no devolvió una respuesta legible ni al repetir')
+  }
+}
 
 async function reviewOne(
   key: string,
@@ -96,28 +121,36 @@ async function reviewOne(
   ctx: ReviewCtx,
   meter: (u: ChatUsage) => void
 ): Promise<ConvReview> {
-  const base = { fuente: item.fuente, conv_id: item.id, at: item.at }
-  const read = await raceStop(key, readConversation(conns, mapping, item))
+  const [read, ficha] = await raceStop(key, Promise.all([readConversation(conns, mapping, item), readContact(conns, ctx.fichas[item.fuente], item)]))
+  // La hora que se enseña es la del último mensaje o llamada, no las 00:00 del día del listado
+  const at = read.actividad?.ultima || item.at
+  const base = { fuente: item.fuente, conv_id: item.id, at, actividad: read.actividad ?? null, contacto: ficha }
   if (!read.ok || !read.text.trim()) {
     return { ...base, veredicto: 'error', normas: [], gravedad: null, motivo: `No se pudo leer: ${read.text.slice(0, 200) || 'vacía'}`, nota: null, resultado: null, mejora: null }
   }
-  const head = `${item.fuente.toUpperCase()} ${item.id}${item.at ? ` · ${new Date(item.at).toLocaleString('es-ES', { timeZone: TZ })}` : ''}`
+  const head = `${item.fuente.toUpperCase()} ${item.id}${at ? ` · ${new Date(at).toLocaleString('es-ES', { timeZone: TZ })}` : ''}`
 
-  // 1. Cada norma por separado, con cita literal
-  const r = await raceStop(
-    key,
-    qaChat(
+  // 1. Cada norma, con cita literal
+  let j: Record<string, unknown>
+  try {
+    j = await askJson(
+      key,
       [
         { role: 'system', content: REVIEW_PROMPT },
-        { role: 'user', content: reviewInput(ctx.name, ctx.brain, ctx.normas, head, read.text, ctx.refs) },
+        { role: 'user', content: [{ text: ctx.prefix, cache: true }, { text: reviewConversation(head, read.text) }] },
       ],
-      { json: true, maxTokens: 2200, model: ctx.model }
+      { model: ctx.model, maxTokens: REVIEW_TOKENS },
+      meter
     )
-  )
-  meter(r.usage)
-  const p = parseReview((extractJson(r.text) || {}) as Record<string, unknown>, read.text)
+  } catch (e) {
+    if (e instanceof RunStopped) throw e
+    return { ...base, veredicto: 'error', normas: [], gravedad: null, motivo: `Error al revisar: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`, nota: null, resultado: null, mejora: null }
+  }
+  const p = parseReview(j, read.text)
   let rv: ConvReview = {
     ...base,
+    contacto: { ...ficha, nombre: ficha.nombre || p.persona.nombre, dni: ficha.dni || p.persona.dni, email: ficha.email || p.persona.email },
+    hallazgos: p.hallazgos.map((h) => ({ ...h, regla: ctx.normas.find((n) => n.code.toLowerCase() === h.codigo.toLowerCase())?.regla ?? null })),
     veredicto: p.veredicto,
     normas: p.normas,
     gravedad: p.veredicto === 'incumple' ? gravedadDe(p.normas, ctx.normas) : p.veredicto === 'dudosa' ? gravedadOf('baja') : null,
@@ -132,18 +165,19 @@ async function reviewOne(
 
   // 2. Segunda lectura de cada incumplimiento, con otro enfoque
   if (ctx.verificar && rv.veredicto === 'incumple') {
-    const v = await raceStop(
+    const v = await askJson(
       key,
-      qaChat(
-        [
-          { role: 'system', content: VERIFY_PROMPT },
-          { role: 'user', content: verifyInput(ctx.normas, rv.normas, rv.evidencia ?? null, rv.motivo, head, read.text) },
-        ],
-        { json: true, maxTokens: 400, model: ctx.model }
-      )
-    )
-    meter(v.usage)
-    rv = applyVerification(rv, parseVerify(extractJson(v.text) as Record<string, unknown> | null))
+      [
+        { role: 'system', content: VERIFY_PROMPT },
+        { role: 'user', content: verifyInput(ctx.normas, rv.normas, rv.evidencia ?? null, rv.motivo, head, read.text) },
+      ],
+      { model: ctx.model, maxTokens: VERIFY_TOKENS },
+      meter
+    ).catch((e) => {
+      if (e instanceof RunStopped) throw e
+      return null
+    })
+    rv = applyVerification(rv, parseVerify(v))
   }
   return rv
 }
@@ -157,13 +191,8 @@ async function opsOfDay(proyectoId: string, desde: Date, hasta: Date) {
        FROM retencion_incidents WHERE proyecto_id = $1`,
     [proyectoId, desde, hasta]
   ).catch(() => ({ rows: [{ abiertas: 0, nuevas: 0 }] }))
-  const tk = await query<{ abiertos: number; urgentes: number }>(
-    `SELECT COUNT(*) FILTER (WHERE status IN ('open','in_progress'))::int AS abiertos,
-            COUNT(*) FILTER (WHERE status IN ('open','in_progress') AND priority IN ('high','critical'))::int AS urgentes
-       FROM tickets WHERE project_id = $1`,
-    [proyectoId]
-  ).catch(() => ({ rows: [{ abiertos: 0, urgentes: 0 }] }))
-  return { ...inc.rows[0], ...tk.rows[0] }
+  const lista = await openTickets(proyectoId)
+  return { ...inc.rows[0], abiertos: lista.length, urgentes: lista.filter((t) => t.prioridad === 'high' || t.prioridad === 'critical').length, lista }
 }
 
 /* ───────────── ejecución del día ───────────── */
@@ -176,7 +205,7 @@ async function opsOfDay(proyectoId: string, desde: Date, hasta: Date) {
 export type RunOpts = { model?: string; limit?: number; budget_usd?: number }
 
 /** Cobertura y números de lo revisado hasta ahora (para el cierre normal y para una parada a medias). */
-function summarizeRun(census: CensusResult, reviews: ConvReview[], normas: Norma[], ops: { abiertas: number; nuevas: number; abiertos: number; urgentes: number }, desde: Date, hasta: Date) {
+function summarizeRun(census: CensusResult, reviews: ConvReview[], normas: Norma[], ops: Awaited<ReturnType<typeof opsOfDay>>, desde: Date, hasta: Date) {
   const leidas = reviews.filter((r) => r.veredicto !== 'error')
   const notas = leidas.map((r) => r.nota).filter((n): n is number => n != null)
   const porResultado: Record<string, number> = {}
@@ -208,6 +237,16 @@ function summarizeRun(census: CensusResult, reviews: ConvReview[], normas: Norma
     incidencias_nuevas: ops.nuevas,
     tickets_abiertos: ops.abiertos,
     tickets_urgentes: ops.urgentes,
+    tickets_lista: ops.lista.slice(0, 20),
+    actividad: reviews.reduce(
+      (a, r) => ({
+        contactos: a.contactos + 1,
+        conversaciones: a.conversaciones + (r.actividad?.conversaciones || 0),
+        mensajes: a.mensajes + (r.actividad?.mensajes || 0),
+        llamadas: a.llamadas + (r.actividad?.llamadas || 0),
+      }),
+      { contactos: 0, conversaciones: 0, mensajes: 0, llamadas: 0 }
+    ),
     por_resultado: porResultado,
     experiencia: summarizeExperiencia(leidas),
   }
@@ -277,7 +316,9 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     // 3. Cada una, leída entera y revisada
     const reviews: ConvReview[] = []
     partial = () => summarizeRun(census, reviews, normas, ops, desde, hasta)
-    const ctx: ReviewCtx = { name, brain: brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, model, verificar: cfg.verificar, refs: referenciasText(refs) }
+    const fichas = census.items.length && mapping ? await raceStop(key, findFichas(conns, mapping).catch(() => ({}))) : {}
+    const prefix = reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs))
+    const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas }
     let next = 0
     let budgetHit = false
     const beat = () =>

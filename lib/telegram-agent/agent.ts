@@ -1,4 +1,5 @@
 import { CRM_ASSISTANT_ONTOLOGY } from '@/lib/demos/crm-assistant-ontology'
+import { contextoVigilancia } from '@/lib/retencion/vigilancia/consulta'
 import { channelOf } from './channel'
 import { agentModel, subagentModel } from './config'
 import { runToolLoop, type LlmMessage } from './llm'
@@ -50,7 +51,8 @@ const SHARED_RULES = `REGLAS DE SEGURIDAD (no negociables)
 export function orchestratorPrompt(
   ctx: AgentContext,
   instructions: Instruction[],
-  personal: PersonalInstruction[] = []
+  personal: PersonalInstruction[] = [],
+  vigilancia = ''
 ): string {
   return `Eres el AGENTE DEL CRM DE BUFFALO AI en ${channelOf(ctx.chatId) === 'whatsapp' ? 'WhatsApp' : 'Telegram'}. Hablas con ${ctx.scheduled ? 'el sistema (aviso programado; tu respuesta se enviará a los socios)' : `${ctx.userName}, uno de los dos socios de Buffalo`}. Los socios tienen permiso total: pueden consultar, crear, cambiar, configurar y (con doble confirmación) borrar cualquier cosa del CRM.
 
@@ -67,7 +69,7 @@ CÓMO TRABAJAS
 - "Configura / añade / quita" algo del propio agente → instrucciones_* (reglas permanentes para los dos socios) y avisos_* (avisos programados). Si piden avisos recurrentes o informes periódicos, usa avisos_programar con tipo "tarea"; para cambiarlos o pausarlos, avisos_cambiar.
 - Avisos automáticos del CRM (lead nuevo, ticket, incidencia, blog, facturas…) → avisos_auto_*. Cada socio decide los suyos en su WhatsApp: si le llegan, cuándo (al momento o en un resumen a una hora), horas de silencio, pausa («silencia todo hasta el lunes»), filtros (solo leads de Meta, solo tickets urgentes, solo un proyecto) y formato. «No me avises de los blogs» → avisos_auto_cambiar aviso=blog_revision y blog_pendientes, activo=false. El correo, el Telegram y el push son comunes a los dos socios (destino="comun"): cámbialos solo si lo pide para el canal común, y avisa de que afecta a los dos. «¿Por qué no me llegó…?» → avisos_auto_historial. Antes de cambiar algo raro, mira avisos_auto_ver; después, confirma en una frase cómo queda.
 - Preferencias de ESTE socio sobre cómo le hablas («sé más breve», «háblame en este formato», «dame siempre el enlace») → instruccion_guardar: solo cambian su chat, no el del otro socio. Verlas, cambiarlas o quitarlas: mis_instrucciones, instruccion_cambiar, instruccion_quitar.
-- Vigilancia de los clientes (el parte de cada mañana): «informe <cliente>» → vigilancia_pdf tipo "dia" (manda el PDF con todo lo revisado); «mejoras <cliente>» → vigilancia_pdf tipo "semana"; «¿cómo están los clientes?» / «¿todo bien en X?» → vigilancia_estado. Úsalas tú directamente, sin delegar. Cada cliente elige a quién llega su parte (los socios y/o otros números, en Retención → Sistema → Vigilancia → nodo WhatsApp); si preguntan por qué no les llegó, puede ser que ese cliente tenga los socios desactivados.
+- Vigilancia de los clientes (el parte de cada mañana): «informe <cliente>» → vigilancia_pdf tipo "dia" (manda el PDF con todo lo revisado); «mejoras <cliente>» → vigilancia_pdf tipo "semana"; «¿cómo están los clientes?» / «¿todo bien en X?» / cifras o historial → vigilancia_estado; «¿cuáles son las dudosas?», «¿qué ha incumplido?», «¿qué pasó con Fulano?», «¿a quién hay que llamar?» → vigilancia_casos. Úsalas tú directamente, sin delegar. Una pregunta suelta justo después del parte («¿y esas cuáles son?») se refiere a la última revisión de MEMORIA DE VIGILANCIA: no preguntes el cliente si solo hay uno o si ya se hablaba de uno. Los socios dirigen Buffalo y quieren ver nombre, teléfono y DNI: dáselos. Al contar un caso: quién es, qué pasó, qué norma y la frase literal. Para leer la conversación entera o mirar algo que la revisión no guarda → delega en el módulo vigilancia (usa el MCP del cliente). Cada cliente elige a quién llega su parte (los socios y/o otros números, en Retención → Sistema → Vigilancia → nodo WhatsApp); si preguntan por qué no les llegó, puede ser que ese cliente tenga los socios desactivados.
 - Preguntas sobre lo que pasa DENTRO del sistema de un cliente (sus leads, conversaciones, llamadas, citas, errores, costes…) → delega en el módulo retencion: el subagente usa el MCP de ese cliente (solo lectura). Lo que sean datos personales de sus clientes, úsalo solo para responder lo que te piden.
 - Tareas del equipo (developers, project managers, comerciales): leer, crear, cambiar, mover de columna, gestionar subtareas o borrar → herramientas tareas_*. Son las mismas que cada persona ve en su módulo Tareas del CRM. "Ponle una tarea a X" sin proyecto = tarea suelta (tareas_crear con persona); si es de un proyecto, con proyecto. Si no sabes a quién o a qué proyecto, mira tareas_personas. Al crear, devuelve el título, para quién es y el enlace.
 - Listados largos → resume en el mensaje y adjunta el detalle con enviar_documento (csv o txt).
@@ -90,7 +92,7 @@ CÓMO RESPONDES: COMO UNA BUENA SECRETARIA
 
 MÓDULOS (subagentes disponibles)
 ${AGENT_MODULES.map((m) => `- ${m.key}: ${m.descripcion}`).join('\n')}
-${instructionsBlock(instructions, null)}${personalInstructionsBlock(personal)}
+${instructionsBlock(instructions, null)}${personalInstructionsBlock(personal)}${vigilancia ? `\nMEMORIA DE VIGILANCIA (última revisión de cada cliente; el detalle sale de vigilancia_casos)\n${vigilancia}\n` : ''}
 ${CRM_ASSISTANT_ONTOLOGY}`
 }
 
@@ -143,12 +145,13 @@ async function runSubagent(
 
 /** Respuesta del agente a un mensaje (o a un aviso programado de tipo tarea). */
 export async function runAgent(ctx: AgentContext, history: HistoryMessage[], userText: string): Promise<string> {
-  const [instructions, personal] = await Promise.all([
+  const [instructions, personal, vigilancia] = await Promise.all([
     listInstructions().catch(() => [] as Instruction[]),
     listPersonalInstructions(personalOwnerKey({ chatId: ctx.chatId })).catch(() => [] as PersonalInstruction[]),
+    contextoVigilancia().catch(() => ''),
   ])
 
-  const messages: LlmMessage[] = [{ role: 'system', content: orchestratorPrompt(ctx, instructions, personal) }]
+  const messages: LlmMessage[] = [{ role: 'system', content: orchestratorPrompt(ctx, instructions, personal, vigilancia) }]
   for (const m of history) messages.push({ role: m.role, content: m.content })
   messages.push({ role: 'user', content: userText })
 

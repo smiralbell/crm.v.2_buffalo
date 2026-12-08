@@ -57,7 +57,7 @@ las ideas de mejora que salieron al leer cada conversación, las incidencias y l
 
 Escribe un informe claro para el CEO de Buffalo. Reglas:
 - No inventes: apóyate en lo que te paso y cita las conversaciones por su id.
-- No pongas nombres, teléfonos, correos ni DNI.
+- No pongas nombres, teléfonos, correos ni DNI: quién es cada conversación se consulta aparte.
 - Español de España, frases cortas y concretas.
 - Mira también la experiencia de las personas: cuántas se van peor de lo que entraron, qué peticiones quedan sin resolver, dónde hay fricción (repiten, no les entienden, piden una persona, cuelgan), cuánto suena a robot y cuántas pasan a una persona y por qué. Separa las derivaciones evitables (el agente no supo, pidió persona por frustración) de las normales (cierre comercial) y propón mejoras para reducir las evitables.
 
@@ -159,7 +159,7 @@ async function execWeekly(id: string, proyectoId: string, weekStart: string): Pr
         { role: 'system', content: PROMPT },
         { role: 'user', content: input },
       ],
-      { json: true, maxTokens: 8000, model }
+      { json: true, maxTokens: 20_000, effort: 'low', model }
     )
     usage.tokens_in += r.usage.tokens_in
     usage.tokens_out += r.usage.tokens_out

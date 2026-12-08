@@ -1,4 +1,4 @@
-import type { CensusItem, SourceMap } from './types'
+import type { Actividad, CensusItem, Contacto, SourceMap } from './types'
 
 /**
  * Piezas puras del recuento (sin IA ni red): leer lo que devuelve una herramienta del MCP,
@@ -268,4 +268,109 @@ export function keepNewest(items: CensusItem[], max: number): { items: CensusIte
   const t = (it: CensusItem) => (it.at ? new Date(it.at).getTime() : Number.NEGATIVE_INFINITY)
   const sorted = [...items].sort((a, b) => t(b) - t(a))
   return { items: sorted.slice(0, Math.max(0, max)), encontradas: items.length, recortado: items.length > max }
+}
+
+const MENSAJES = /^(mensajes|messages|turnos|turns)$/i
+const LLAMADAS = /^(llamadas|calls)$/i
+const CONVERSACIONES = /^(conversaciones|conversations|chats|hilos|threads)$/i
+
+/**
+ * Cuenta lo que trae el detalle de un contacto (ya recortado al periodo): mensajes, llamadas y en cuántas
+ * conversaciones hubo mensajes. Lo repetido entre páginas se cuenta una sola vez.
+ */
+export function activityOf(texts: string[], since?: Date | null): Actividad {
+  const mensajes = new Set<string>()
+  const llamadas = new Set<string>()
+  const convs = new Set<string>()
+  const listadas = new Set<string>()
+  let primera: Date | null = null
+  let ultima: Date | null = null
+  const see = (o: Record<string, unknown>) => {
+    const d = dateOfElement(o)
+    if (!d || (since && d.getTime() < since.getTime())) return
+    if (!primera || d < primera) primera = d
+    if (!ultima || d > ultima) ultima = d
+  }
+  const keyOf = (o: Record<string, unknown>) => (o.id != null ? String(o.id) : JSON.stringify(o))
+  const walk = (v: unknown, depth: number) => {
+    if (!v || typeof v !== 'object' || depth > 5) return
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1))
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      const items = Array.isArray(x) ? x.filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object') : []
+      if (items.length && MENSAJES.test(k)) {
+        for (const m of items) {
+          mensajes.add(keyOf(m))
+          see(m)
+          const c = m.conversacion ?? m.conversation_id ?? m.conversacion_id ?? m.chat_id ?? m.thread_id
+          if (c != null && typeof c !== 'object') convs.add(String(c))
+        }
+      } else if (items.length && LLAMADAS.test(k)) {
+        for (const l of items) {
+          llamadas.add(keyOf(l))
+          see(l)
+        }
+      } else if (items.length && CONVERSACIONES.test(k)) {
+        for (const c of items) listadas.add(keyOf(c))
+      } else walk(x, depth + 1)
+    }
+  }
+  for (const t of texts) walk(parseLoose(t), 0)
+  const iso = (d: Date | null) => (d ? (d as Date).toISOString() : null)
+  return {
+    // Si los mensajes no dicen de qué conversación son, se cuentan las que se listan
+    conversaciones: convs.size || listadas.size || (mensajes.size ? 1 : 0),
+    mensajes: mensajes.size,
+    llamadas: llamadas.size,
+    primera: iso(primera),
+    ultima: iso(ultima),
+  }
+}
+
+/** Bloques de la ficha que hablan de otro (quien atiende, un departamento, la otra parte): no se miran. */
+const OTRA_PERSONA = /departamento|agente|abogad|asesor|comercial|empresa|despacho|asignad|responsable|contrari|tercero|formulario|herramienta/i
+
+/**
+ * Nombre, DNI y correo de la ficha de un contacto (lo que diga el MCP, sin IA). Se queda con la
+ * coincidencia menos anidada, para no coger el nombre de un tercero o de un departamento.
+ */
+export function contactFrom(text: string): Pick<Contacto, 'nombre' | 'dni' | 'email'> {
+  const out: Pick<Contacto, 'nombre' | 'dni' | 'email'> = { nombre: null, dni: null, email: null }
+  const campos: [keyof typeof out, RegExp][] = [
+    ['nombre', /^(nombre|name|nombre_completo|full_?name)$/i],
+    ['dni', /^(dni|nif|nie|dni_nie|documento_identidad)$/i],
+    ['email', /^(email|e_?mail|correo|correo_electronico)$/i],
+  ]
+  let level: unknown[] = [parseLoose(text)]
+  for (let depth = 0; depth < 5 && level.length; depth++) {
+    const next: unknown[] = []
+    for (const v of level) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue
+      for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+        if (typeof x === 'string' && x.trim()) {
+          for (const [campo, re] of campos) if (!out[campo] && re.test(k)) out[campo] = x.trim().slice(0, 120)
+        } else if (x && typeof x === 'object' && !OTRA_PERSONA.test(k)) next.push(x)
+      }
+    }
+    level = next
+  }
+  return out
+}
+
+/** La herramienta del MCP que da la ficha de un contacto a partir del mismo id que el detalle (p. ej. ver_lead). */
+export function fichaToolOf(tools: { name: string; inputSchema?: unknown }[], idArg: string): string | null {
+  const re = /^(ver|get|obtener|consultar|detalle|leer)_?(lead|contacto|cliente|contact|customer|persona)$/i
+  for (const t of tools) {
+    if (!re.test(t.name)) continue
+    const schema = (t.inputSchema || {}) as { properties?: Record<string, unknown>; required?: string[] }
+    if (!schema.properties?.[idArg]) continue
+    if ((schema.required || []).some((r) => r !== idArg)) continue
+    return t.name
+  }
+  return null
+}
+
+/** El id es un teléfono (8 a 15 cifras). */
+export function phoneOf(id: string): string | null {
+  const d = id.replace(/[\s+]/g, '')
+  return /^[0-9]{8,15}$/.test(d) ? d : null
 }

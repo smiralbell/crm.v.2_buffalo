@@ -4,8 +4,27 @@ import { listMcpServers } from '@/lib/retencion/mcp/store'
 import { extractJson } from '@/lib/retencion/qa/brain-format'
 import { qaChat, type ChatUsage } from '@/lib/retencion/qa/llm'
 import type { Brain } from '@/lib/retencion/qa/types'
-import { dateOfElement, daysToList, fillArgs, findItems, getPath, hasNextPage, idRegex, inPeriod, itemsFromPage, keepNewest, paginationOf, parseLoose, pruneBefore, unverifiableReason } from './census-parse'
-import { MAP_VERSION, type CensusItem, type SourceMap, type VigMapping } from './types'
+import {
+  activityOf,
+  contactFrom,
+  dateOfElement,
+  daysToList,
+  fichaToolOf,
+  fillArgs,
+  findItems,
+  getPath,
+  hasNextPage,
+  idRegex,
+  inPeriod,
+  itemsFromPage,
+  keepNewest,
+  paginationOf,
+  parseLoose,
+  phoneOf,
+  pruneBefore,
+  unverifiableReason,
+} from './census-parse'
+import { MAP_VERSION, type Actividad, type CensusItem, type Contacto, type SourceMap, type VigMapping } from './types'
 
 /**
  * El recuento: saber CUÁNTAS conversaciones y llamadas tuvo el cliente en un día, sin
@@ -160,7 +179,8 @@ export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) =>
         { role: 'system', content: MAP_PROMPT },
         { role: 'user', content: `${toolCatalog(catalog)}${brain ? `\n\nLo que sabe el cerebro del sistema:\n${brain}` : ''}${extra}` },
       ],
-      { json: true, maxTokens: 4000 }
+      // Margen amplio: lo que el modelo «piensa» sale de aquí y con 4.000 la propuesta podía llegar cortada
+      { json: true, maxTokens: 12_000, effort: 'low' }
     )
     meter(r.usage)
     const j = extractJson(r.text) as { sources?: unknown[]; problema?: unknown } | null
@@ -333,7 +353,14 @@ export async function runCensus(
       let fresh = 0
       let older = 0
       for (const it of items) {
-        if (seen.has(it.id)) continue
+        if (seen.has(it.id)) {
+          // El mismo contacto en un día anterior del periodo: se leerá desde ese día
+          if (src.por_dia && it.at && inPeriod(it, desde, hasta, true)) {
+            const prev = out.items.find((x) => x.fuente === it.fuente && x.id === it.id)
+            if (prev?.at && it.at < (prev.desde || prev.at)) prev.desde = it.at
+          }
+          continue
+        }
         seen.add(it.id)
         fresh++
         if (it.at && new Date(it.at).getTime() < desde.getTime()) older++
@@ -372,8 +399,34 @@ export async function runCensus(
   return out
 }
 
+export type Ficha = { servidor: string; tool: string; arg: string }
+
+/** Por cada fuente, si su MCP tiene una herramienta con la ficha del contacto (nombre, DNI…). */
+export async function findFichas(conns: Conn[], mapping: VigMapping): Promise<Record<string, Ficha>> {
+  const out: Record<string, Ficha> = {}
+  const tools = new Map<string, { name: string; inputSchema?: unknown }[]>()
+  for (const src of mapping.sources) {
+    if (!src.detail_id_arg) continue
+    const c = conns.find((x) => x.nombre === src.servidor) || conns[0]
+    if (!c) continue
+    if (!tools.has(c.nombre)) tools.set(c.nombre, (await inspectMcp(c.conn).catch(() => null))?.tools || [])
+    const tool = fichaToolOf(tools.get(c.nombre)!, src.detail_id_arg)
+    if (tool) out[src.fuente] = { servidor: c.nombre, tool, arg: src.detail_id_arg }
+  }
+  return out
+}
+
+/** Quién es: el teléfono sale del id y el nombre, DNI y correo de la ficha del MCP, si la hay. Nunca falla. */
+export async function readContact(conns: Conn[], ficha: Ficha | undefined, item: CensusItem): Promise<Contacto> {
+  const base: Contacto = { nombre: null, telefono: phoneOf(item.id), dni: null, email: null }
+  const c = ficha && conns.find((x) => x.nombre === ficha.servidor)
+  if (!ficha || !c) return base
+  const r = await callMcpTool(c.conn, ficha.tool, { [ficha.arg]: item.id }, { reuse: true }).catch(() => null)
+  return r && r.ok && !r.esError ? { ...base, ...contactFrom(r.resultado) } : base
+}
+
 /** El contenido entero de una conversación o llamada (o lo que traía la lista si no hay detalle). */
-export async function readConversation(conns: Conn[], mapping: VigMapping, item: CensusItem): Promise<{ ok: boolean; text: string }> {
+export async function readConversation(conns: Conn[], mapping: VigMapping, item: CensusItem): Promise<{ ok: boolean; text: string; actividad?: Actividad }> {
   const src = mapping.sources.find((s) => s.fuente === item.fuente)
   if (!src?.detail_tool || !src.detail_id_arg) return { ok: true, text: JSON.stringify(item.raw) }
   const c = conns.find((x) => x.nombre === src.servidor) || conns[0]
@@ -381,7 +434,8 @@ export async function readConversation(conns: Conn[], mapping: VigMapping, item:
   const idNum = Number(item.id)
   const idArg = !src.id_pattern && item.id.length < 8 && Number.isFinite(idNum) && String(idNum) === item.id ? idNum : item.id
   // En un listado por actividad (día a día) el detalle trae TODO el historial del contacto: solo se lee lo del día
-  const since = src.por_dia && item.at ? new Date(item.at) : null
+  const desdeDia = item.desde || item.at
+  const since = src.por_dia && desdeDia ? new Date(desdeDia) : null
 
   const fetchPage = async (page: number): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
     const args = { ...(src.detail_args || {}), [src.detail_id_arg!]: idArg, ...(src.detail_page_arg && page > 1 ? { [src.detail_page_arg]: page } : {}) }
@@ -424,7 +478,7 @@ export async function readConversation(conns: Conn[], mapping: VigMapping, item:
   const fw = src.detail_follow
   if (fw?.tool && fw.arg) {
     const list = findItems(parseLoose(first.text), fw.items_path ?? null) || []
-    const desde = item.at ? new Date(item.at).getTime() : 0
+    const desde = desdeDia ? new Date(desdeDia).getTime() : 0
     const ids = list
       .filter((x) => {
         if (!x || typeof x !== 'object') return false
@@ -439,7 +493,11 @@ export async function readConversation(conns: Conn[], mapping: VigMapping, item:
       if (r && r.ok && !r.esError) parts.push(`[${fw.tool} ${id}]\n${r.resultado}`)
     }
   }
-  return { ok: true, text: parts.join('\n') }
+  const actividad = activityOf(
+    pages.map((x) => (since ? pruneBefore(x.text, since).text : x.text)),
+    since
+  )
+  return { ok: true, text: parts.join('\n'), actividad }
 }
 
 /** Como mucho se abren enteras estas llamadas (u otros elementos resumidos) por conversación. */

@@ -39,17 +39,19 @@ export function digestLine(name: string, estado: Estado, c: Coverage | null, m: 
   const emoji = { verde: '🟢', naranja: '🟠', rojo: '🔴', gris: '⚪' }[estado]
   if (estado === 'gris' || !c || !m) return `${emoji} ${name}: ${razones[0] || 'sin verificar'}`
   const parts = [
-    `${c.revisadas}/${c.total} leídas enteras`,
+    `${c.revisadas} de ${c.total} contactos revisados`,
+    `${m.incumplen} incumple${m.incumplen === 1 ? '' : 'n'}`,
+    `${m.dudosas} dudosa${m.dudosas === 1 ? '' : 's'}`,
     `${m.normas_comprobadas} norma${m.normas_comprobadas === 1 ? '' : 's'}`,
-    `${m.incumplen} incumplimiento${m.incumplen === 1 ? '' : 's'}`,
   ]
   if (m.incidencias_abiertas) parts.push(`${m.incidencias_abiertas} incidencia${m.incidencias_abiertas === 1 ? '' : 's'} abierta${m.incidencias_abiertas === 1 ? '' : 's'}`)
-  else parts.push('0 errores')
   const ex = m.experiencia
   if (ex && ex.analizadas > 0) {
     if (ex.pct_resueltas != null) parts.push(`${ex.pct_resueltas}% resueltas`)
     parts.push(`${ex.derivadas} a una persona`)
   }
-  const why = estado === 'verde' ? '' : ` → ${razones.join(', ')}`
+  // Las cifras ya van delante: detrás solo lo que no dicen
+  const extra = razones.filter((r) => !/^\d+ (incumplimientos?|dudosas?)$/.test(r))
+  const why = estado === 'verde' || !extra.length ? '' : ` → ${extra.join(', ')}`
   return `${emoji} ${name}: ${parts.join(' · ')}${why}`
 }

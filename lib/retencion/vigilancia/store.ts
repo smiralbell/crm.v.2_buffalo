@@ -6,6 +6,7 @@ import {
   type ConvReview,
   type Coverage,
   type DayMetrics,
+  type TicketAbierto,
   type Estado,
   type VigConfig,
   type VigMapping,
@@ -87,6 +88,10 @@ export function ensureVigTables(): Promise<void> {
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS evidencia TEXT`)
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS verificacion TEXT`)
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS experiencia JSONB`)
+      // Detalle por norma, quién es la persona y cuánto hubo (para el informe y para preguntar por WhatsApp)
+      await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS hallazgos JSONB`)
+      await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS contacto JSONB`)
+      await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS actividad JSONB`)
       // A quién va el parte de WhatsApp: los socios (por defecto) y/o otros números
       await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_socios BOOLEAN NOT NULL DEFAULT TRUE`)
       await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_numeros JSONB NOT NULL DEFAULT '[]'::jsonb`)
@@ -276,12 +281,13 @@ export async function latestRunForDay(proyectoId: string, dayIso: string): Promi
 
 export async function saveConvReview(runId: string, proyectoId: string, c: ConvReview): Promise<void> {
   await query(
-    `INSERT INTO retencion_vig_convs (run_id, proyecto_id, fuente, conv_id, at, veredicto, normas, gravedad, motivo, nota, resultado, mejora, evidencia, verificacion, experiencia)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15::jsonb)
+    `INSERT INTO retencion_vig_convs (run_id, proyecto_id, fuente, conv_id, at, veredicto, normas, gravedad, motivo, nota, resultado, mejora, evidencia, verificacion, experiencia, hallazgos, contacto, actividad)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb)
      ON CONFLICT (run_id, fuente, conv_id) DO UPDATE
        SET veredicto = EXCLUDED.veredicto, normas = EXCLUDED.normas, gravedad = EXCLUDED.gravedad,
            motivo = EXCLUDED.motivo, nota = EXCLUDED.nota, resultado = EXCLUDED.resultado, mejora = EXCLUDED.mejora,
-           evidencia = EXCLUDED.evidencia, verificacion = EXCLUDED.verificacion, experiencia = EXCLUDED.experiencia`,
+           evidencia = EXCLUDED.evidencia, verificacion = EXCLUDED.verificacion, experiencia = EXCLUDED.experiencia,
+           at = EXCLUDED.at, hallazgos = EXCLUDED.hallazgos, contacto = EXCLUDED.contacto, actividad = EXCLUDED.actividad`,
     [
       runId,
       proyectoId,
@@ -298,6 +304,9 @@ export async function saveConvReview(runId: string, proyectoId: string, c: ConvR
       c.evidencia ? c.evidencia.slice(0, 600) : null,
       c.verificacion ? c.verificacion.slice(0, 600) : null,
       c.experiencia ? JSON.stringify(c.experiencia) : null,
+      c.hallazgos?.length ? JSON.stringify(c.hallazgos) : null,
+      c.contacto ? JSON.stringify(c.contacto) : null,
+      c.actividad ? JSON.stringify(c.actividad) : null,
     ]
   )
 }
@@ -317,7 +326,20 @@ function toConv(r: RunRow): ConvReview {
     evidencia: (r.evidencia as string | null) ?? null,
     verificacion: (r.verificacion as string | null) ?? null,
     experiencia: (r.experiencia as ConvReview['experiencia']) ?? null,
+    hallazgos: (r.hallazgos as ConvReview['hallazgos']) ?? null,
+    contacto: (r.contacto as ConvReview['contacto']) ?? null,
+    actividad: (r.actividad as ConvReview['actividad']) ?? null,
   }
+}
+
+/** Los tickets sin resolver del proyecto ahora mismo (el mismo criterio que la pestaña Tickets). */
+export async function openTickets(proyectoId: string): Promise<TicketAbierto[]> {
+  const { rows } = await query<{ id: string; title: string; status: string; priority: string; created_at: Date }>(
+    `SELECT id::text, title, status, priority, created_at FROM tickets
+      WHERE project_id = $1 AND status IN ('open','in_progress') ORDER BY created_at DESC LIMIT 100`,
+    [proyectoId]
+  ).catch(() => ({ rows: [] as { id: string; title: string; status: string; priority: string; created_at: Date }[] }))
+  return rows.map((r) => ({ id: r.id, titulo: r.title, estado: r.status, prioridad: r.priority, creado: iso(r.created_at) || '' }))
 }
 
 export async function listConvReviews(runId: string): Promise<ConvReview[]> {

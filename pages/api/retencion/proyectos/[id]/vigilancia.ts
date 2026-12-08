@@ -9,8 +9,9 @@ import { listNormas } from '@/lib/retencion/qa/store'
 import { countFuentes } from '@/lib/retencion/vigilancia/normas-store'
 import { isRunning } from '@/lib/retencion/run-control'
 import { dailyPdf, sendTestDigest, weeklyPdf } from '@/lib/retencion/vigilancia/delivery'
+import { sinDatosPersonales } from '@/lib/retencion/vigilancia/privacidad'
 import { remapProject, runVigilancia, stopVigilancia, todayMadrid, vigKey, yesterdayMadrid } from '@/lib/retencion/vigilancia/runner'
-import { getVigConfig, getVigRun, getWeekly, listConvReviews, listVigRuns, listWeekly, saveVigConfig } from '@/lib/retencion/vigilancia/store'
+import { getVigConfig, getVigRun, getWeekly, listConvReviews, listVigRuns, listWeekly, openTickets, saveVigConfig } from '@/lib/retencion/vigilancia/store'
 import { lastWeekStart, runWeekly } from '@/lib/retencion/vigilancia/weekly'
 
 /** Un id de OpenRouter: «proveedor/modelo» (con «:» y «~» opcionales). */
@@ -71,6 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         mcp_connected: servers.filter((s) => s.estado === 'conectado').map((s) => s.nombre),
         normas_activas: normas.filter((n) => n.estado === 'activa').length,
         normas_fuentes: await countFuentes(proyectoId).catch(() => 0),
+        tickets_ahora: await openTickets(proyectoId),
         ...extra,
       })
     }
@@ -79,6 +81,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const pdf = typeof req.query.pdf === 'string' ? req.query.pdf : ''
       if (pdf) {
         const [tipo, id] = pdf.split(':')
+        // El del día lleva nombres, teléfonos y DNI (el semanal no)
+        if (tipo !== 'semana' && user.role !== 'admin') return res.status(403).json({ error: 'El informe del día lleva datos personales: solo lo abren los administradores.' })
         const owner = tipo === 'semana' ? await getWeekly(id) : await getVigRun(id)
         if (!owner || owner.proyecto_id !== proyectoId) return res.status(404).json({ error: 'Informe no encontrado' })
         const file = tipo === 'semana' ? await weeklyPdf(id) : await dailyPdf(id)
@@ -95,7 +99,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (runId) {
         const run = await getVigRun(runId)
         if (!run || run.proyecto_id !== proyectoId) return res.status(404).json({ error: 'Revisión no encontrada' })
-        return res.status(200).json({ run, convs: await listConvReviews(runId) })
+        const convs = await listConvReviews(runId)
+        return res.status(200).json({ run, convs: user.role === 'admin' ? convs : convs.map(sinDatosPersonales) })
       }
       return respond()
     }

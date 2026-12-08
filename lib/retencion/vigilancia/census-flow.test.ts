@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { startFakePreico } from './test-preico-server'
 
 /**
@@ -19,7 +19,7 @@ vi.mock('@/lib/retencion/qa/llm', () => ({
 }))
 
 import { MCP_PACE } from '@/lib/retencion/mcp/client'
-import { detectMapping, projectConnections, readConversation, runCensus } from './census'
+import { detectMapping, findFichas, projectConnections, readContact, readConversation, runCensus } from './census'
 import { MAP_VERSION, type SourceMap, type VigMapping } from './types'
 
 const SOURCE = {
@@ -58,7 +58,10 @@ describe('recuento de punta a punta contra un MCP tipo PREICO', () => {
     MCP_PACE.maxGap = 5
   })
   afterAll(() => fake.stop())
+  // La detección prueba con «ayer»: el MCP de prueba tiene actividad hasta el 4 de diciembre
+  afterEach(() => vi.useRealTimers())
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-04T09:00:00Z'), shouldAdvanceTime: true })
     state.answers = []
     state.asked = []
     fake.stats.limitHttp = 0
@@ -141,6 +144,30 @@ describe('recuento de punta a punta contra un MCP tipo PREICO', () => {
     expect(r.text).not.toContain('call_viejo')
     // No se leyó todo el historial: como mucho unas pocas páginas
     expect(fake.stats.calls.filter((x) => x.tool === 'ver_conversaciones').length).toBeLessThanOrEqual(3)
+  })
+
+  it('cuenta los mensajes, llamadas y conversaciones del periodo y saca la hora del último', async () => {
+    const conns = await projectConnections('p1')
+    const mapping: VigMapping = { sources: [SOURCE as SourceMap], problema: null, checked_at: null, version: MAP_VERSION }
+    const r = await readConversation(conns, mapping, { fuente: 'conversaciones y llamadas', id: '34600000002', at: '2026-12-03T00:00:00.000Z', raw: {} })
+    expect(r.actividad).toMatchObject({ conversaciones: 1, mensajes: 50, llamadas: 1 })
+    expect(r.actividad?.ultima).toBe('2026-12-03T13:59:00.000Z')
+  })
+
+  it('encuentra la ficha del contacto en el MCP y saca nombre, DNI y correo', async () => {
+    const conns = await projectConnections('p1')
+    const mapping: VigMapping = { sources: [SOURCE as SourceMap], problema: null, checked_at: null, version: MAP_VERSION }
+    const fichas = await findFichas(conns, mapping)
+    expect(fichas['conversaciones y llamadas']).toMatchObject({ tool: 'ver_lead', arg: 'telefono' })
+    const c = await readContact(conns, fichas['conversaciones y llamadas'], { fuente: 'conversaciones y llamadas', id: '34600000002', at: null, raw: {} })
+    expect(c).toEqual({ nombre: 'Persona de Prueba', telefono: '34600000002', dni: '00000000T', email: 'prueba@example.com' })
+  })
+
+  it('un contacto con actividad en dos días del periodo se lee desde el más antiguo', async () => {
+    const conns = await projectConnections('p1')
+    const mapping: VigMapping = { sources: [SOURCE as SourceMap], problema: null, checked_at: null, version: MAP_VERSION }
+    const c = await runCensus(conns, mapping, new Date('2026-12-02T00:00:00Z'), new Date('2026-12-04T23:00:00Z'), 200, noop)
+    expect(c.items.find((i) => i.id === '34600000001')).toMatchObject({ at: '2026-12-04T00:00:00.000Z', desde: '2026-12-03T00:00:00.000Z' })
   })
 
   it('leer muchas conversaciones seguidas reutiliza la conexión en vez de abrir una por llamada', async () => {
