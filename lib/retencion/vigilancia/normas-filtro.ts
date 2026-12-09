@@ -394,8 +394,10 @@ export function enrichBatches(items: UnifItem[], size = ENRICH_BATCH): UnifItem[
 }
 
 /** Lo que ve la IA de cada punto: su id, para devolverlo igual. */
-export function puntoParaIA(i: UnifItem): Record<string, unknown> {
+export function puntoParaIA(i: UnifItem, extra?: { datos?: string | null; aviso?: string | null }): Record<string, unknown> {
   return {
+    ...(extra?.datos ? { datos_reales: extra.datos } : {}),
+    ...(extra?.aviso ? { aviso_cambio: extra.aviso } : {}),
     n: i.id,
     tipo: i.tipo,
     regla: i.regla,

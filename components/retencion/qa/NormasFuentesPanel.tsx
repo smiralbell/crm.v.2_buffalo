@@ -4,6 +4,7 @@ import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
 import { usd } from './BrainPanel'
+import ProbarNorma, { SaludLinea, type useNormasSalud } from './NormaSalud'
 import { UNIF_PASOS, type Fuente, type Referencia, type UnifDecision, type UnifItem, type UnifPaso, type UnifRun, type UnifTipo } from '@/lib/retencion/vigilancia/normas-filtro'
 
 export type NormasFuentesData = {
@@ -118,12 +119,17 @@ const miles = (n: number) => (n >= 1000 ? `${Math.round(n / 100) / 10} mil` : St
  */
 export default function NormasFuentesPanel({
   nf,
+  proyectoId,
+  salud,
   modo,
   isAdmin,
   onGoNormas,
   onModo,
 }: {
   nf: NormasFuentes
+  proyectoId: string
+  /** Números reales de cada norma activa */
+  salud: ReturnType<typeof useNormasSalud>
   modo: NormasModo
   isAdmin: boolean
   onGoNormas: () => void
@@ -587,6 +593,14 @@ export default function NormasFuentesPanel({
                     </span>
                   )}
                   {it.motivo && <span className={s.liSub}>{it.motivo}</span>}
+                  {it.norma && salud.data && it.accion !== 'nueva' && <SaludLinea salud={salud.data.normas[it.norma]} revisadas={salud.data.revisadas} dias={salud.data.dias} />}
+                  {it.decision === 'pendiente' && it.tipo === 'norma' && (it.accion === 'nueva' || it.accion === 'modificar') && (
+                    <ProbarNorma
+                      proyectoId={proyectoId}
+                      isAdmin={isAdmin}
+                      norma={{ regla: edits[it.id] ?? it.regla, contexto: it.contexto, como_comprobar: it.como_comprobar, gravedad: it.gravedad, code: it.norma }}
+                    />
+                  )}
                   {it.fuentes.length > 0 && <span className={s.src}>{it.fuentes.map((f) => byId.get(f)?.titulo || f).join(' · ')}</span>}
                   {it.decision !== 'pendiente' ? (
                     <span className={`${s.tag} self-start`}>{DECISION[it.decision]}</span>

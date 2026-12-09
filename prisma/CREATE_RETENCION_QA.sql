@@ -135,3 +135,18 @@ CREATE TABLE IF NOT EXISTS retencion_qa_report_runs (
   finished_at  TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS retencion_qa_report_runs_proyecto ON retencion_qa_report_runs (proyecto_id, kind, started_at DESC);
+
+-- Normas que un cambio del sistema (detectado al rastrear el cerebro) puede dejar desactualizadas.
+CREATE TABLE IF NOT EXISTS retencion_qa_norma_avisos (
+  id            BIGSERIAL PRIMARY KEY,
+  proyecto_id   UUID NOT NULL,
+  code          TEXT NOT NULL,
+  regla         TEXT NOT NULL,
+  cambio        TEXT NOT NULL,
+  motivo        TEXT NOT NULL,
+  sugerencia    TEXT NOT NULL DEFAULT 'revisar',
+  brain_version INT,
+  estado        TEXT NOT NULL DEFAULT 'abierto',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS retencion_qa_norma_avisos_proyecto ON retencion_qa_norma_avisos (proyecto_id, estado, created_at DESC);

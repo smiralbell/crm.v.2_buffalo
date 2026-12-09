@@ -8,6 +8,7 @@ import {
   normasActivasComoPuntos,
   parseItemsLoose,
   prefilter,
+  puntoParaIA,
   puntosParaEnriquecer,
   referenciasText,
   type Fuente,
@@ -249,5 +250,17 @@ describe('las normas llegan al auditor con su contexto', () => {
     expect(txt).toContain('Contexto: Obligación legal.')
     expect(txt).toContain('Cómo comprobarla: Mira el primer mensaje del agente.')
     expect(txt.split('\n').filter((l) => l.startsWith('- ')).length).toBe(2)
+  })
+})
+
+describe('puntoParaIA con datos reales', () => {
+  it('añade los datos y el aviso de cambio solo si los hay', () => {
+    const base = puntoParaIA(punto({ norma: 'N-1', accion: 'ya_existe' }))
+    expect(base).not.toHaveProperty('datos_reales')
+    expect(base).not.toHaveProperty('aviso_cambio')
+    const con = puntoParaIA(punto({ norma: 'N-1', accion: 'ya_existe' }), { datos: '12 avisos en 200 conversaciones', aviso: 'Ahora hay otra herramienta' })
+    expect(con.datos_reales).toBe('12 avisos en 200 conversaciones')
+    expect(con.aviso_cambio).toBe('Ahora hay otra herramienta')
+    expect(con.n).toBe('i1')
   })
 })

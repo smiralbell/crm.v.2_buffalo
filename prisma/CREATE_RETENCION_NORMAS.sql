@@ -41,3 +41,19 @@ CREATE TABLE IF NOT EXISTS retencion_norma_refs (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS retencion_norma_refs_proyecto ON retencion_norma_refs (proyecto_id, created_at);
+
+-- Pruebas de una norma con conversaciones reales antes de aprobarla.
+CREATE TABLE IF NOT EXISTS retencion_norma_pruebas (
+  id           BIGSERIAL PRIMARY KEY,
+  proyecto_id  UUID NOT NULL,
+  regla        TEXT NOT NULL,
+  code         TEXT,
+  status       TEXT NOT NULL DEFAULT 'running',
+  progress     JSONB,
+  result       JSONB,
+  usage        JSONB,
+  error        TEXT,
+  started_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  finished_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS retencion_norma_pruebas_proyecto ON retencion_norma_pruebas (proyecto_id, started_at DESC);

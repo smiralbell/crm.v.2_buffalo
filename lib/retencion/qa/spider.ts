@@ -18,6 +18,7 @@ import {
   type SourceBlock,
 } from './brain-format'
 import { cerrarHuecos } from './huecos'
+import { avisarNormasDesactualizadas } from './norma-avisos'
 import { extraerTrozo } from './extract'
 import { changedBlocks, emptyState, factsOrNull, parseState, pruneFacts, repoRef } from './incremental'
 import { charsToTokens, estimateCost, modelPricing, qaChat, qaModel, type ChatUsage } from './llm'
@@ -848,6 +849,9 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     return 'Parado'
   }
   log.ok('general', `Cerebro guardado · versión ${row.version + 1} · coste ${meter.u.cost_usd == null ? 'sin dato' : `${meter.u.cost_usd.toFixed(4)} $`}`)
+  // Si el sistema cambió, las normas que ese cambio deja viejas quedan marcadas «posiblemente desactualizadas»
+  const aviso = await avisarNormasDesactualizadas(proyectoId, row.brain, brain, row.version + 1)
+  if (aviso.avisos) log.aviso('general', `${aviso.avisos} ${aviso.avisos === 1 ? 'norma queda' : 'normas quedan'} posiblemente desactualizada${aviso.avisos === 1 ? '' : 's'} por ${aviso.cambios} ${aviso.cambios === 1 ? 'cambio' : 'cambios'} en el sistema. Míralas en Normas.`)
   return `Cerebro actualizado a la versión ${row.version + 1}${normasNuevas ? ` · ${normasNuevas} normas nuevas` : ''}`
 }
 

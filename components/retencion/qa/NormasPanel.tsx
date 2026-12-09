@@ -5,6 +5,7 @@ import s from './qa.module.css'
 import { readJson } from './http'
 import { FanWire, FlowNode, ProgressRing } from './FlowBits'
 import NormasSheet from './NormasSheet'
+import { useNormasSalud } from './NormaSalud'
 import NormasFuentesPanel, { useNormasFuentes, type NormasModo } from './NormasFuentesPanel'
 import { filtroHecho, salidasListas } from '@/lib/retencion/qa/normas-cadena'
 
@@ -28,7 +29,10 @@ const PASOS_TUTORIAL: { t: string; d: string }[] = [
   { t: '2 · Filtro: sin IA y con IA', d: 'Primero quita lo vacío y lo repetido. Luego la IA lo parte en puntos de una sola idea, une los que dicen lo mismo y, con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara y le añade «por qué existe» y «cómo se comprueba». Lo que no se puede comprobar leyendo (cambios técnicos…) pasa a referencia.' },
   { t: '3 · Tú decides cada punto', d: 'Pestañas: Normas (se crean al aprobarlas), Referencias, Sobran, Retirar y Sin cambios. Nada cambia hasta que lo decides. Puedes editar el texto antes de aprobar.' },
   { t: '4 · Revisar las normas activas', d: 'El botón «Revisar las normas activas» vuelve a leer las normas que ya tienes: quita las repetidas o que no tienen sentido como norma, y mejora el resto con el contexto del proyecto. Las retiradas no se borran: se pueden reactivar.' },
-  { t: '5 · Salidas: «Normas» y «Referencias»', d: 'Las normas activas llegan a Vigilancia con su contexto. Las referencias no se valoran: solo ayudan al auditor a entender el sistema (por ejemplo, a dónde llega un error). «Apuntar un cambio» en el nodo Normas sirve para cambios sueltos.' },
+  { t: '5 · Probar una norma antes de aprobarla', d: 'En cada norma nueva o mejorada, «Probar con conversaciones reales» lee una muestra de conversaciones que Vigilancia ya revisó y te dice qué habría pasado: «con esta norma, 3 de 20 habrían fallado», con ejemplos y su cita. Si salta demasiado, está mal escrita o el agente falla de verdad; si no se puede comprobar, es una referencia. No cambia nada: solo lee.' },
+  { t: '6 · Cómo van las normas', d: 'En el nodo Normas, cada norma activa muestra cuántas veces ha avisado en los últimos 30 días, cuántos fueron falsa alarma y si nunca salta. «Revisar las activas» usa esos datos: reescribe las que dan falsas alarmas y no retira una norma solo porque nunca falle.' },
+  { t: '7 · Avisos de «posiblemente desactualizada»', d: 'El cerebro se rastrea cada día. Si cambia algo del sistema (una herramienta nueva o quitada, otro flujo, otro horario) y eso afecta a una norma, se marca en ámbar con qué cambió y por qué. No se toca nada sola: la reescribes, la retiras o ignoras el aviso. Si cambias la norma, el aviso desaparece.' },
+  { t: '8 · Salidas: «Normas» y «Referencias»', d: 'Las normas activas llegan a Vigilancia con su contexto. Las referencias no se valoran: solo ayudan al auditor a entender el sistema (por ejemplo, a dónde llega un error). «Apuntar un cambio» en el nodo Normas sirve para cambios sueltos.' },
 ]
 
 function Tutorial({ onClose }: { onClose: () => void }) {
@@ -74,6 +78,8 @@ export default function NormasPanel({
   const unifPct = unif?.progress ? Math.round((unif.progress.done / Math.max(1, unif.progress.total)) * 100) : 0
   const [pendientes, setPendientes] = useState<number | null>(null)
   const [tutorial, setTutorial] = useState(false)
+  const salud = useNormasSalud(proyectoId)
+  const desactualizadas = salud.data?.avisos.length ?? 0
 
   // Las normas y las referencias son el FINAL del flujo: solo se encienden cuando el filtro ha terminado y no
   // queda nada por decidir. Si no hay nada que filtrar (todo entró por otras vías), valen por lo que ya hay.
@@ -218,9 +224,15 @@ export default function NormasPanel({
               <FlowNode
                 icon={ListChecks}
                 title="Normas"
-                sub={nf.running ? (nr.normas ? `${nr.normas} activas · esperando al filtro` : 'Esperando al filtro') : pendientes ? `${nr.normas} activas · ${pendientes} por revisar` : `${nr.normas} activas`}
-                badge={pendientes || null}
-                state={salidaLista && nr.normas && !pendientes ? 'done' : 'idle'}
+                sub={
+                  nf.running
+                    ? nr.normas
+                      ? `${nr.normas} activas · esperando al filtro`
+                      : 'Esperando al filtro'
+                    : [`${nr.normas} activas`, pendientes ? `${pendientes} por revisar` : '', desactualizadas ? `${desactualizadas} posiblemente desactualizada${desactualizadas === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')
+                }
+                badge={(pendientes || 0) + desactualizadas || null}
+                state={salidaLista && nr.normas && !pendientes && !desactualizadas ? 'done' : 'idle'}
                 selected={sheet === 'normas'}
                 onClick={() => onSheet(sheet === 'normas' ? null : 'normas')}
                 tour="normas"
@@ -255,10 +267,10 @@ export default function NormasPanel({
                 <p className="text-sm text-gray-600">
                   Las normas activas son las que la vigilancia comprueba en cada conversación. Llegan del filtro (lo que añades a mano o desde tareas) y también las propone el cerebro al leer el sistema: nada cuenta hasta que lo apruebas.
                 </p>
-                <NormasSheet proyectoId={proyectoId} isAdmin={isAdmin} onCount={setPendientes} />
+                <NormasSheet proyectoId={proyectoId} isAdmin={isAdmin} onCount={setPendientes} salud={salud} />
               </>
             )}
-            {isNormasModo(sheet) && <NormasFuentesPanel nf={nf} modo={sheet} isAdmin={isAdmin} onGoNormas={() => onSheet('normas')} onModo={onSheet} />}
+            {isNormasModo(sheet) && <NormasFuentesPanel nf={nf} proyectoId={proyectoId} salud={salud} modo={sheet} isAdmin={isAdmin} onGoNormas={() => onSheet('normas')} onModo={onSheet} />}
           </div>
         </aside>
       )}

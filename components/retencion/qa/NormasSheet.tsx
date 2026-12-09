@@ -4,6 +4,7 @@ import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
 import { timeAgo } from './FlowBits'
+import ProbarNorma, { AvisoCambio, SaludLinea, type useNormasSalud } from './NormaSalud'
 import type { Flow1Public, InboxItem } from '@/lib/retencion/qa/types'
 
 const ORIGEN: Record<InboxItem['origen'], string> = {
@@ -26,7 +27,18 @@ const ACCION: Record<InboxItem['propuesta']['accion'], { t: string; c: string }>
  * Las normas del cliente (contra lo que Vigilancia compara cada conversación) y la bandeja
  * de propuestas: las del cerebro, las de la semana de Vigilancia y las que se apuntan a mano.
  */
-export default function NormasSheet({ proyectoId, isAdmin, onCount }: { proyectoId: string; isAdmin: boolean; onCount?: (pendientes: number) => void }) {
+export default function NormasSheet({
+  proyectoId,
+  isAdmin,
+  onCount,
+  salud,
+}: {
+  proyectoId: string
+  isAdmin: boolean
+  onCount?: (pendientes: number) => void
+  /** Números reales y avisos de cambio de cada norma */
+  salud: ReturnType<typeof useNormasSalud>
+}) {
   const [flow, setFlow] = useState<Flow1Public | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState('')
@@ -123,6 +135,7 @@ export default function NormasSheet({ proyectoId, isAdmin, onCount }: { proyecto
               </p>
             )}
             {p.motivo && <p className="text-[12px] text-gray-500">{p.motivo}</p>}
+            {editable && <ProbarNorma proyectoId={proyectoId} isAdmin={isAdmin} norma={{ regla: edits[it.id] ?? p.regla, gravedad: p.gravedad, code: p.norma || null }} />}
             {isAdmin && (
               <div className="flex gap-2">
                 <button
@@ -216,6 +229,11 @@ export default function NormasSheet({ proyectoId, isAdmin, onCount }: { proyecto
                 </span>
               )}
               <span className={s.liSub}>{[n.area, n.canal, ORIGEN[n.origen_tipo]].filter(Boolean).join(' · ')}</span>
+              {n.estado === 'activa' && salud.data && <SaludLinea salud={salud.data.normas[n.code]} revisadas={salud.data.revisadas} dias={salud.data.dias} />}
+              {n.estado === 'activa' &&
+                salud.data?.avisos
+                  .filter((a) => a.code === n.code)
+                  .map((a) => <AvisoCambio key={a.id} aviso={a} isAdmin={isAdmin} busy={salud.busy} onIgnorar={(id) => void salud.ignorar(id)} />)}
               {isAdmin && n.estado !== 'sustituida' && (
                 <button
                   type="button"
