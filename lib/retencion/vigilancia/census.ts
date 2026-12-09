@@ -63,6 +63,7 @@ BUSCA BIEN UN LISTADO POR ACTIVIDAD antes de rendirte. No hace falta que se llam
 - registros (logs) por contacto y día: archivos como «<teléfono>_DD-MM-AAAA.log». Eso es un listado exacto por actividad: el id es el teléfono, que se saca del nombre con id_pattern (p. ej. "^([0-9]{8,15})_", sin barras invertidas; lo que no encaja, como el log general o el de correos, se descarta solo) y se lee con la herramienta de detalle que acepta el teléfono.
 - eventos o mensajes por fecha que traen el teléfono o el id de la conversación.
 Si la herramienta recibe UN SOLO día (no un rango), pon "por_dia": true y usa {fecha} (AAAA-MM-DD) o {fecha_dma} (DD-MM-AAAA): el sistema la llamará una vez por cada día del periodo. Con por_dia, date_filter es true.
+Una persona puede tener a la vez conversaciones, mensajes sueltos y llamadas: devuelve UNA fuente por cada cosa que el MCP pueda listar (no te quedes solo con la más fácil).
 Esto NO es aproximado ("aproximado": false). Una misma fuente puede cubrir conversaciones y llamadas si el detalle trae las dos: llámala "conversaciones y llamadas".
 Usa también lo que se sabe del sistema (el cerebro, abajo) para entender qué guarda cada herramienta.
 
@@ -261,10 +262,35 @@ export async function detectMapping(proyectoId: string, meter: (u: ChatUsage) =>
   // Una detección que no encuentra nada nunca pisa un mapa que ya funcionaba: se conserva y se vuelve a intentar en la siguiente
   if (!checked.length && previous?.sources.length) return { ...previous, problema: null }
   // Si hay un listado exacto por actividad, sobran las aproximaciones (y sus avisos)
-  const exact = checked.filter((s) => !s.aproximado)
-  const sources = exact.length ? exact : checked
-  const problema = exact.length ? null : problems.length ? problems.join(' ') : null
-  return { sources, problema, checked_at: new Date().toISOString(), version: MAP_VERSION }
+  const sources = elegirFuentes(checked)
+  const problema = sources.some((s) => s.aproximado) || !sources.length ? (problems.length ? problems.join(' ') : null) : null
+  const sin_contar = herramientasSinContar(catalog, sources)
+  return { sources, problema, checked_at: new Date().toISOString(), version: MAP_VERSION, ...(sin_contar.length ? { sin_contar } : {}) }
+}
+
+/** De qué tipo es una fuente: las llamadas se cuentan aparte de las conversaciones y los mensajes. */
+export function tipoDeFuente(s: Pick<SourceMap, 'fuente'>): 'llamadas' | 'conversaciones' {
+  return /llamad|call|voz|voice/i.test(s.fuente) && !/conversaci|mensaj|chat/i.test(s.fuente) ? 'llamadas' : 'conversaciones'
+}
+
+/**
+ * Qué fuentes se cuentan. Un listado aproximado solo sobra si ya hay uno exacto DEL MISMO TIPO
+ * (leads por alta frente a conversaciones por actividad); una persona puede tener conversaciones y
+ * llamadas, y una aproximación de llamadas no debe tirarse porque las conversaciones sean exactas.
+ */
+export function elegirFuentes(checked: SourceMap[]): SourceMap[] {
+  const exactos = new Set(checked.filter((s) => !s.aproximado).map(tipoDeFuente))
+  return checked.filter((s) => !s.aproximado || !exactos.has(tipoDeFuente(s)))
+}
+
+/** Herramientas del MCP que parecen listar conversaciones, mensajes o llamadas y que no se están usando en el recuento. */
+export function herramientasSinContar(catalog: { tools: { name: string }[] }[], sources: SourceMap[]): string[] {
+  const usadas = new Set(sources.flatMap((s) => [s.list_tool, s.detail_tool, s.detail_follow?.tool].filter(Boolean) as string[]))
+  const lista = /list|buscar|search|histor|log|reciente|eventos?/i
+  const tema = /llamad|call|mensaj|message|conversa|chat|whatsapp|sms/i
+  const out: string[] = []
+  for (const c of catalog) for (const t of c.tools) if (!usadas.has(t.name) && lista.test(t.name) && tema.test(t.name) && !out.includes(t.name)) out.push(t.name)
+  return out.slice(0, 8)
 }
 
 export type CensusResult = {

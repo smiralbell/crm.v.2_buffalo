@@ -11,6 +11,7 @@ import {
   type Estado,
   type VigConfig,
   type VigMapping,
+  type VigNodos,
   type VigRun,
   type VigWeekly,
   type WeeklyOutput,
@@ -98,6 +99,9 @@ export function ensureVigTables(): Promise<void> {
       // A quién va el parte de WhatsApp: los socios (por defecto) y/o otros números
       await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_socios BOOLEAN NOT NULL DEFAULT TRUE`)
       await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_numeros JSONB NOT NULL DEFAULT '[]'::jsonb`)
+      await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_manual BOOLEAN NOT NULL DEFAULT TRUE`)
+      // Lo que sacó cada nodo en cada ejecución (para el Historial)
+      await query(`ALTER TABLE retencion_vig_runs ADD COLUMN IF NOT EXISTS nodos JSONB`)
     })().catch((e) => {
       ensured = null
       throw e
@@ -121,8 +125,9 @@ export async function getVigConfig(proyectoId: string): Promise<VigConfig> {
     verificar: boolean
     wa_socios: boolean
     wa_numeros: unknown
+    wa_manual: boolean
   }>(
-    `SELECT enabled, mapping, max_conversaciones, model, verificar, wa_socios, wa_numeros FROM retencion_vig_config WHERE proyecto_id = $1`,
+    `SELECT enabled, mapping, max_conversaciones, model, verificar, wa_socios, wa_numeros, wa_manual FROM retencion_vig_config WHERE proyecto_id = $1`,
     [proyectoId]
   )
   return rows[0]
@@ -134,6 +139,7 @@ export async function getVigConfig(proyectoId: string): Promise<VigConfig> {
         verificar: rows[0].verificar !== false,
         wa_socios: rows[0].wa_socios !== false,
         wa_numeros: cleanPhones(rows[0].wa_numeros),
+        wa_manual: rows[0].wa_manual !== false,
       }
     : { ...DEFAULT_VIG_CONFIG }
 }
@@ -142,12 +148,12 @@ export async function saveVigConfig(proyectoId: string, patch: Partial<VigConfig
   const cur = await getVigConfig(proyectoId)
   const next = { ...cur, ...patch }
   await query(
-    `INSERT INTO retencion_vig_config (proyecto_id, enabled, mapping, max_conversaciones, model, verificar, wa_socios, wa_numeros, updated_at)
-     VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8::jsonb, NOW())
+    `INSERT INTO retencion_vig_config (proyecto_id, enabled, mapping, max_conversaciones, model, verificar, wa_socios, wa_numeros, wa_manual, updated_at)
+     VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8::jsonb, $9, NOW())
      ON CONFLICT (proyecto_id) DO UPDATE
        SET enabled = EXCLUDED.enabled, mapping = EXCLUDED.mapping,
            max_conversaciones = EXCLUDED.max_conversaciones, model = EXCLUDED.model,
-           verificar = EXCLUDED.verificar, wa_socios = EXCLUDED.wa_socios, wa_numeros = EXCLUDED.wa_numeros, updated_at = NOW()`,
+           verificar = EXCLUDED.verificar, wa_socios = EXCLUDED.wa_socios, wa_numeros = EXCLUDED.wa_numeros, wa_manual = EXCLUDED.wa_manual, updated_at = NOW()`,
     [
       proyectoId,
       next.enabled,
@@ -157,6 +163,7 @@ export async function saveVigConfig(proyectoId: string, patch: Partial<VigConfig
       next.verificar,
       next.wa_socios,
       JSON.stringify(cleanPhones(next.wa_numeros)),
+      next.wa_manual !== false,
     ]
   )
   return next
@@ -192,7 +199,14 @@ function toRun(r: RunRow): VigRun {
     error: (r.error as string | null) ?? null,
     started_at: iso(r.started_at) as string,
     finished_at: iso(r.finished_at),
+    nodos: (r.nodos as VigNodos | null) ?? null,
   }
+}
+
+/** Lo que sacó un nodo en esta ejecución (se va sumando a lo que ya había). */
+export async function setRunNodos(runId: string, patch: VigNodos): Promise<void> {
+  await ensureVigTables()
+  await query(`UPDATE retencion_vig_runs SET nodos = COALESCE(nodos, '{}'::jsonb) || $2::jsonb WHERE id = $1`, [runId, JSON.stringify(patch)])
 }
 
 /**

@@ -8,6 +8,8 @@ import { FECHAS, startFakePreico } from './test-preico-server'
 
 const state = vi.hoisted(() => ({
   url: '',
+  nodos: [] as Record<string, unknown>[],
+  enviados: [] as string[],
   finished: [] as { id: string; status: string; error: string | null; coverage: { total: number; revisadas: number } | null }[],
   stoppedInDb: [] as string[],
   orphans: 0,
@@ -27,12 +29,14 @@ vi.mock('@/lib/retencion/qa/llm', () => ({
     return { text: '{"veredicto":"bien","motivo":"Correcto","nota":4,"normas":[]}', usage: { tokens_in: 1, tokens_out: 1, cost_usd: 0.001 } }
   },
 }))
+vi.mock('./delivery', () => ({ enviarResultadoDeEjecucion: async (id: string) => void state.enviados.push(id) }))
 vi.mock('./store', () => ({
   startVigRun: async () => `r${++state.runs}`,
   finishVigRun: async (id: string, r: Record<string, unknown>) => void state.finished.push({ id, ...(r as Omit<(typeof state.finished)[number], 'id'>) }),
   getVigConfig: async () => ({ enabled: true, max_conversaciones: 200, model: null, verificar: false, mapping: MAPPING }),
   saveVigConfig: async () => undefined,
   saveConvReview: async () => undefined,
+  setRunNodos: async (id: string, n: Record<string, unknown>) => void state.nodos.push({ id, ...n }),
   vigHeartbeat: async () => undefined,
   vigAlive: async () => undefined,
   lastCoveredUntil: async () => null,
@@ -95,6 +99,8 @@ describe('una revisión entera', () => {
   })
   beforeEach(() => {
     state.finished = []
+    state.nodos = []
+    state.enviados = []
     state.onReview = null
   })
 
@@ -106,6 +112,12 @@ describe('una revisión entera', () => {
     expect(r.status).toBe('ok')
     expect(r.coverage!.total).toBeGreaterThan(0)
     expect(r.coverage!.revisadas).toBe(r.coverage!.total)
+    // El recuento y la revisión dejan lo que sacaron para el Historial, y el último nodo (WhatsApp) también se ejecuta
+    const n = state.nodos[0] as { recuento?: { fuentes: { fuente: string; encontradas: number }[] }; revision?: { modelo: string } }
+    expect(n.recuento?.fuentes.length).toBeGreaterThan(0)
+    expect(n.recuento!.fuentes.reduce((a, x) => a + x.encontradas, 0)).toBe(r.coverage!.total)
+    expect(n.revision?.modelo).toBeTruthy()
+    expect(state.enviados).toHaveLength(1)
   }, 30_000)
 
   it('un teléfono sin conversación no cuenta, y lo que falla se reintenta hasta leerlo', async () => {

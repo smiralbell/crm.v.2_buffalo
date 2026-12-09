@@ -43,6 +43,8 @@ const patchSchema = z.object({
   wa_socios: z.boolean().optional(),
   /** Números de WhatsApp que reciben el parte de este cliente (además o en vez de los socios) */
   wa_numeros: z.array(z.string().max(40)).max(20).optional(),
+  /** Al terminar una revisión a mano o una prueba, también se manda su resultado por WhatsApp */
+  wa_manual: z.boolean().optional(),
 })
 
 /** Cuándo se manda el parte (la misma programación para todos los clientes) */

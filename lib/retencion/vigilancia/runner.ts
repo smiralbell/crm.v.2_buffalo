@@ -23,6 +23,7 @@ import {
   openTickets,
   saveConvReview,
   saveVigConfig,
+  setRunNodos,
   startVigRun,
   vigHeartbeat,
 } from './store'
@@ -375,6 +376,20 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
         )
       : { items: [], verificable: false, motivo: 'El proyecto no tiene ningún MCP conectado.', truncado: false, por_fuente: {}, encontradas: 0, recortado: false }
 
+    // Lo que sacó el recuento: cuántas de cada fuente (conversaciones, mensajes, llamadas…) y qué herramientas del MCP no se cuentan
+    await setRunNodos(runId, {
+      recuento: {
+        fuentes: (mapping?.sources || []).map((src) => ({
+          fuente: src.fuente,
+          herramienta: src.list_tool,
+          encontradas: census.por_fuente[src.fuente] || 0,
+          modo: src.aproximado ? 'aproximado' : src.por_dia ? 'día a día' : src.date_filter ? 'filtra por día' : 'con fecha',
+        })),
+        ...(mapping?.sin_contar?.length ? { sin_contar: mapping.sin_contar } : {}),
+      },
+      revision: { normas: normas.map((n) => ({ code: n.code, regla: n.regla, gravedad: n.gravedad })), modelo: model, verificar: cfg.verificar },
+    }).catch(() => undefined)
+
     // 3. Cada una, leída entera y revisada
     const reviews: ConvReview[] = []
     const descartados: Descartado['descartado'][] = []
@@ -478,6 +493,15 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     const { coverage, metrics, incumpleAlta } = summarizeRun(census, descartados, reviews, normas, ops, desde, hasta)
     const { estado, razones } = semaforo({ coverage, metrics, incumpleAlta })
     await finishVigRun(runId, { status: 'ok', estado, razones, coverage, metrics, usage, error: null })
+    // El último nodo también se ejecuta al terminar una revisión a mano o una prueba (la de cada mañana la manda el parte)
+    if (trigger !== 'cron') {
+      try {
+        const { enviarResultadoDeEjecucion } = await import('./delivery')
+        await enviarResultadoDeEjecucion(runId)
+      } catch (e) {
+        console.warn('[vigilancia] no se pudo mandar el resultado por WhatsApp', e instanceof Error ? e.message : e)
+      }
+    }
   } catch (e) {
     if (e instanceof RunStopped) {
       // Se guarda lo leído hasta ahora para poder verlo (sin semáforo)

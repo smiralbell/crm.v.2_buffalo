@@ -5,6 +5,7 @@ import { crmPublicBaseUrl } from '@/lib/ops-alerts'
 import { elegirRevision } from './consulta'
 import { renderDailyPdf, renderWeeklyPdf, type PdfFile } from './pdf'
 import { digestLine } from './semaforo'
+import { opcionesDeMejora } from './acciones'
 import { parteExperiencia } from './experiencia'
 import {
   claimDigest,
@@ -20,6 +21,7 @@ import {
   listVigRuns,
   listWeekly,
   openTickets,
+  setRunNodos,
 } from './store'
 import { closeOrphans, dayBounds, runVigilancia, todayMadrid, yesterdayMadrid } from './runner'
 import { describePrograma, diasEntre, horaAMinutos, parteToca } from './programa'
@@ -124,10 +126,16 @@ const cabecera = (m: ExperienciaMetrics) =>
 /** El parte de un cliente: lo de las normas y, debajo, las cinco respuestas sobre la experiencia. */
 async function parteDe(proyectoId: string, name: string, run: VigRun | null): Promise<string> {
   const normas = lineFor(name, run)
-  if (!run || run.status !== 'ok' || !run.coverage?.total) return normas
+  // Si algo va mal, opciones de mejora (sacadas de lo ya revisado, sin gastar IA)
+  const que =
+    run && (run.status === 'error' || (run.status === 'ok' && run.estado !== 'verde'))
+      ? opcionesDeMejora(run, run.status === 'ok' ? await listConvReviews(run.id).catch(() => []) : [], 3)
+      : []
+  const final = (l: string[]) => [...l, ...(que.length ? ['Qué hacer:', ...que.map((x) => `• ${x}`)] : [])].join('\n')
+  if (!run || run.status !== 'ok' || !run.coverage?.total) return final([normas])
   const semana = await experienciaSemana(proyectoId, run.day).catch(() => null)
   const cinco = parteExperiencia(run.metrics?.experiencia, semana?.preguntas)
-  return [normas, ...(cinco.length ? [cabecera(run.metrics!.experiencia!), ...cinco] : ['Cómo lo vivieron: sin datos en esta revisión.'])].join('\n')
+  return final([normas, ...(cinco.length ? [cabecera(run.metrics!.experiencia!), ...cinco] : ['Cómo lo vivieron: sin datos en esta revisión.'])])
 }
 
 /* ───────────── programación ───────────── */
@@ -221,6 +229,18 @@ async function enviarParte(o: { projects: { proyecto_id: string; name: string }[
     const hueco = await diasSinParte(p.proyecto_id, o.previo, yesterday).catch(() => null)
     const line = [hueco, await parteDe(p.proyecto_id, p.name, await latestRunForDay(p.proyecto_id, yesterday))].filter(Boolean).join('\n')
     const cfg = await getVigConfig(p.proyecto_id)
+    const delDia = await latestRunForDay(p.proyecto_id, yesterday)
+    if (delDia && (cfg.wa_socios || cfg.wa_numeros.length)) {
+      // Se apunta en la ejecución lo que salió por el nodo WhatsApp (para verlo desde el Historial)
+      await setRunNodos(delDia.id, {
+        whatsapp: {
+          cuando: new Date().toISOString(),
+          origen: 'parte',
+          destinos: [...(cfg.wa_socios ? ['Socios'] : []), ...cfg.wa_numeros.map((x) => `+${x}`)],
+          texto: [`Vigilancia · ${p.name} · ${fecha}`, '', line].join('\n'),
+        },
+      }).catch(() => undefined)
+    }
     if (cfg.wa_socios) {
       lines.push(line)
       paraSocios.push(p.name)
@@ -290,6 +310,42 @@ async function sendToNumbers(numeros: string[], text: string, pista?: string): P
     }
   }
   return { enviados, fallos }
+}
+
+/**
+ * El último nodo del flujo también se ejecuta al terminar una revisión a mano o una prueba: manda su resultado
+ * (marcado como tal) a los socios y a los números del nodo WhatsApp, y apunta en la ejecución qué salió.
+ * Si el nodo WhatsApp tiene desactivado «Mandar también al terminar una revisión a mano o una prueba», solo lo apunta.
+ */
+export async function enviarResultadoDeEjecucion(runId: string): Promise<void> {
+  const run = await getVigRun(runId)
+  if (!run || run.trigger === 'cron' || run.status !== 'ok') return
+  const origen = run.trigger === 'prueba' ? 'prueba' : 'manual'
+  const cuando = new Date().toISOString()
+  const cfg = await getVigConfig(run.proyecto_id)
+  const nota = (w: NonNullable<NonNullable<VigRun['nodos']>['whatsapp']>) => setRunNodos(runId, { whatsapp: w }).catch(() => undefined)
+  if (!cfg.wa_manual) {
+    await nota({ cuando, origen, destinos: [], texto: '', omitido: 'Desactivado en el nodo WhatsApp («Mandar también al terminar una revisión a mano o una prueba»).' })
+    return
+  }
+
+  const name = await proyectoName(run.proyecto_id)
+  const fecha = new Date(`${run.day}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' })
+  const marca = origen === 'prueba' ? `prueba con ${run.coverage?.total ?? '?'} conversaciones` : 'revisión a mano'
+  const texto = [`Vigilancia · ${name} · ${fecha} (${marca})`, '', await parteDe(run.proyecto_id, name, run)].join('\n')
+
+  const { allowedWhatsAppNumbers, isWhatsAppAgentEnabled } = await import('@/lib/whatsapp-agent/config')
+  const socios = cfg.wa_socios && isWhatsAppAgentEnabled() ? Array.from(allowedWhatsAppNumbers()) : []
+  const telefonos = Array.from(new Set([...socios, ...cfg.wa_numeros]))
+  const destinos = [...(cfg.wa_socios ? ['Socios'] : []), ...cfg.wa_numeros.map((x) => `+${x}`)]
+  if (!telefonos.length) {
+    await nota({ cuando, origen, destinos, texto, omitido: 'Sin destinatarios: activa «Enviar a los socios» o añade un número.' })
+    return
+  }
+
+  const r = await sendToNumbers(telefonos, texto)
+  await recordarParte(r.enviados.filter(isAllowedWhatsAppNumber), texto, false)
+  await nota({ cuando, origen, destinos, texto, ...(r.fallos.length ? { fallos: r.fallos } : {}) })
 }
 
 /** Manda ya el último parte de un cliente a sus números (botón «Probar» del nodo WhatsApp). */

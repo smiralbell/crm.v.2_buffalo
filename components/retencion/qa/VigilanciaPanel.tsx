@@ -8,6 +8,7 @@ import { usd } from './BrainPanel'
 import ModelPicker, { shortModel } from './ModelPicker'
 import { ESTADO_LABEL, type ConvReview, type Estado, type TicketAbierto, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
 import { experienciaLine } from '@/lib/retencion/vigilancia/experiencia'
+import { opcionesDeMejora } from '@/lib/retencion/vigilancia/acciones'
 import CincoPreguntas, { type Semana } from './CincoPreguntas'
 import { DIAS_LETRA, DIAS_NOMBRE, type VigPrograma } from '@/lib/retencion/vigilancia/programa'
 
@@ -485,6 +486,161 @@ function Parar({ busy, onStop, className, label }: { busy: boolean; onStop: () =
   )
 }
 
+/** «Qué hacer» cuando algo va mal: opciones concretas sacadas de lo ya revisado (sin gastar IA). */
+function QueHacer({ run, convs }: { run: VigRun; convs: ConvReview[] | null }) {
+  if (run.status === 'ok' && run.estado === 'verde') return null
+  const ops = opcionesDeMejora(run, convs || [], 5)
+  if (!ops.length) return null
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+      <p className="inline-flex items-center gap-2 text-sm font-medium text-gray-900">
+        <Lightbulb className="h-4 w-4 text-amber-500" />
+        Qué hacer
+      </p>
+      <ul className="flex flex-col gap-1.5">
+        {ops.map((o, i) => (
+          <li key={i} className="rounded-xl bg-gray-50 px-3 py-2 text-[13px] text-gray-700">
+            {o}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+const ORIGEN_WA: Record<'parte' | 'manual' | 'prueba', string> = { parte: 'El parte de la mañana', manual: 'Al terminar una revisión a mano', prueba: 'Al terminar una prueba' }
+
+/** Lo que listó el recuento en una ejecución: cuántas de cada fuente (conversaciones, llamadas…) y qué quedó sin contar. */
+function RecuentoSalida({ run }: { run: VigRun }) {
+  const c = run.coverage
+  const a = run.metrics?.actividad
+  if (!c) return <p className="rounded-2xl bg-amber-50 px-3 py-2 text-[13px] text-amber-900">Esta ejecución no llegó a contar nada{run.error ? `: ${run.error.slice(0, 200)}` : '.'}</p>
+  const fuentes = run.nodos?.recuento?.fuentes?.length
+    ? run.nodos.recuento.fuentes
+    : Object.entries(c.por_fuente || {}).map(([fuente, encontradas]) => ({ fuente, herramienta: '', encontradas, modo: '' }))
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+      <p className="text-sm font-medium text-gray-900">Lo que listó esta ejecución</p>
+      {fuentes.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          {fuentes.map((f) => (
+            <div key={f.fuente} className="flex items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2 text-[13px]">
+              <span className="min-w-0">
+                <span className="font-medium capitalize text-gray-900">{f.fuente}</span>
+                {f.herramienta && <span className="block truncate text-[11px] text-gray-400">con «{f.herramienta}»{f.modo ? ` · ${f.modo}` : ''}</span>}
+              </span>
+              <span className="shrink-0 font-semibold tabular-nums text-gray-900">{f.encontradas}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <Cifras
+        items={[
+          { n: c.total, t: 'contactos con actividad' },
+          { n: a?.conversaciones ?? '—', t: 'conversaciones' },
+          { n: a?.mensajes ?? '—', t: 'mensajes' },
+          { n: a?.llamadas ?? '—', t: 'llamadas' },
+        ]}
+      />
+      <p className="text-[12px] text-gray-500">
+        Una persona puede tener a la vez conversaciones, mensajes y llamadas: se lista cada fuente por separado y, de cada contacto, se cuenta todo lo que hizo en el periodo.
+        {c.desde && c.hasta ? ` Periodo: del ${fechaHora(c.desde)} al ${fechaHora(c.hasta)}.` : ''}
+        {c.recortado ? ` Había ${c.encontradas}: se leyeron las ${c.total} más recientes.` : ''}
+        {c.sin_conversacion ? ` ${c.sin_conversacion} teléfonos sin ninguna conversación (aviso vacío de WhatsApp) no cuentan.` : ''}
+      </p>
+      {!!run.nodos?.recuento?.sin_contar?.length && (
+        <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            El MCP tiene herramientas que parecen listar más cosas y no se están contando: <b>{run.nodos.recuento.sin_contar.join(', ')}</b>. Pulsa «Volver a detectar» abajo para que el sistema las revise.
+          </span>
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** Lo que revisó el nodo «Revisión una a una» en una ejecución: con qué normas y cómo salió. */
+function RevisionSalida({ run }: { run: VigRun }) {
+  const r = run.nodos?.revision
+  const m = run.metrics
+  const c = run.coverage
+  if (!c) return <p className="rounded-2xl bg-amber-50 px-3 py-2 text-[13px] text-amber-900">Esta ejecución no llegó a revisar nada.</p>
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+      <p className="text-sm font-medium text-gray-900">Lo que revisó esta ejecución</p>
+      <Cifras
+        items={[
+          { n: `${c.revisadas} de ${c.total}`, t: 'contactos revisados' },
+          { n: m?.bien ?? 0, t: 'bien' },
+          { n: m?.incumplen ?? 0, t: 'incumplen', cls: m?.incumplen ? 'text-red-700' : '' },
+          { n: m?.dudosas ?? 0, t: 'dudosas', cls: m?.dudosas ? 'text-amber-700' : '' },
+        ]}
+      />
+      <p className="text-[12px] text-gray-500">
+        {r ? `Modelo ${shortModel(r.modelo)} · segunda lectura de los incumplimientos ${r.verificar ? 'activada' : 'desactivada'}` : 'De esta ejecución no se guardó con qué normas se revisó.'}
+        {run.usage?.cost_usd != null ? ` · coste ${usd(run.usage.cost_usd)}` : ''}
+      </p>
+      {r && (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-[12px] font-medium text-gray-700">Normas con las que se revisó ({r.normas.length})</p>
+          {r.normas.map((n) => (
+            <div key={n.code} className="rounded-xl bg-gray-50 px-3 py-2 text-[12px] text-gray-700">
+              <span className="font-medium text-gray-900">{n.code}</span> <span className="text-gray-400">· {n.gravedad}</span>
+              <span className="block">{n.regla}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Lo que mandó el nodo WhatsApp en una ejecución (o por qué no mandó nada). */
+function WhatsAppSalida({ run }: { run: VigRun }) {
+  const w = run.nodos?.whatsapp
+  if (!w) {
+    return (
+      <p className="rounded-2xl bg-gray-50 px-3 py-2 text-[13px] text-gray-600">
+        {run.status !== 'ok' ? 'Esta ejecución no terminó bien, así que no se mandó nada.' : run.trigger === 'cron' ? 'No consta que el parte de esta ejecución se enviara (puede ser anterior a que se guardara).' : 'No consta ningún envío de esta ejecución.'}
+      </p>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+      <p className="text-sm font-medium text-gray-900">{ORIGEN_WA[w.origen]}</p>
+      <p className="text-[12px] text-gray-500">
+        {fechaHora(w.cuando)} · {w.destinos.length ? w.destinos.join(' + ') : 'sin destinatarios'}
+      </p>
+      {w.omitido && <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] text-amber-900">No se mandó: {w.omitido}</p>}
+      {!!w.fallos?.length && (
+        <p className="rounded-xl bg-red-50 px-3 py-2 text-[12px] text-red-800">
+          No llegó a {w.fallos.map((f) => `+${f.numero} (${f.error.slice(0, 80)})`).join(', ')}.
+        </p>
+      )}
+      {w.texto && <pre className="whitespace-pre-wrap rounded-2xl bg-gray-50 p-3 text-[12px] leading-relaxed text-gray-700">{w.texto}</pre>}
+    </div>
+  )
+}
+
+/** Cómo empezó y cuánto tardó una ejecución. */
+function DisparadorSalida({ run }: { run: VigRun }) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+      <p className="text-sm font-medium text-gray-900">{TRIGGER_LABEL[run.trigger]}</p>
+      <p className="text-[12px] text-gray-500">
+        Empezó el {fechaHora(run.started_at)}
+        {run.finished_at ? ` · duró ${duracion(run.started_at, run.finished_at)}` : ''}
+        {run.usage?.cost_usd != null ? ` · coste ${usd(run.usage.cost_usd)}` : ''}
+      </p>
+      <p className="text-[12px] text-gray-500">
+        {run.trigger === 'prueba' ? 'Una prueba lee las últimas conversaciones sin tocar el semáforo del día.' : `Día revisado: ${dia(run.day)}${run.coverage?.desde && run.coverage.hasta ? ` · del ${fechaHora(run.coverage.desde)} al ${fechaHora(run.coverage.hasta)}` : ''}.`}
+      </p>
+      {run.error && <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] text-amber-900">{run.error}</p>}
+    </div>
+  )
+}
+
 /** Las cifras del día: primero lo que hubo y después cómo salió la revisión. */
 function Cifras({ items }: { items: { n: string | number; t: string; cls?: string }[] }) {
   return (
@@ -592,6 +748,8 @@ export default function VigilanciaPanel({
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState('')
   const [runId, setRunId] = useState<string | null>(null)
+  /** Una ejecución antigua que se está viendo nodo a nodo (desde el Historial) */
+  const [replayId, setReplayId] = useState<string | null>(null)
   const [weekId, setWeekId] = useState<string | null>(null)
   const [convs, setConvs] = useState<ConvReview[] | null>(null)
   const [filtro, setFiltro] = useState<Filtro>('todas')
@@ -646,9 +804,11 @@ export default function VigilanciaPanel({
   // Las pruebas (últimas N conversaciones) van aparte: no cuentan para el semáforo ni el parte
   const daily = (data?.runs || []).filter((r) => r.trigger !== 'prueba')
   const tests = (data?.runs || []).filter((r) => r.trigger === 'prueba')
-  const shown = daily.find((r) => r.id === runId) || daily.find((r) => r.status !== 'running') || daily[0]
-  const lastOk = daily.find((r) => r.status === 'ok')
   const current = data?.runs.find((r) => r.status === 'running')
+  // Con una ejecución antigua elegida en el Historial, el mapa enseña lo que dio cada nodo en esa ejecución (como en n8n)
+  const rv = !current ? (data?.runs.find((r) => r.id === replayId) ?? null) : null
+  const shown = rv || daily.find((r) => r.id === runId) || daily.find((r) => r.status !== 'running') || daily[0]
+  const lastOk = daily.find((r) => r.status === 'ok')
   const hasData = (r: VigRun) => (r.status === 'ok' || r.status === 'stopped') && Boolean(r.metrics)
   const testShown = tests.find((r) => r.id === testId) || tests.find(hasData) || tests[0]
   const week = data?.weekly.find((w) => w.id === weekId) || data?.weekly[0]
@@ -693,7 +853,12 @@ export default function VigilanciaPanel({
     }
   }
 
-  const estadoNode = lastOk?.estado
+  const estadoNode = rv ? rv.estado : lastOk?.estado
+  // Lo que dio cada nodo en la ejecución que se está viendo
+  const rvW = rv?.nodos?.whatsapp
+  const rvFuentes = rv?.nodos?.recuento?.fuentes ?? []
+  const rvTipos = rv?.metrics?.actividad
+  const rvFalla = rv ? rv.status === 'error' : false
   const progress = current?.progress
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0
   // En qué paso va la revisión en curso: los nodos se encienden uno detrás de otro
@@ -711,7 +876,13 @@ export default function VigilanciaPanel({
     <div className={`${s.canvas} rounded-[28px]`}>
       <div className={s.topbar}>
         <span className={s.pill}>
-          {running ? (
+          {rv ? (
+            <>
+              <History className="h-3.5 w-3.5" />
+              Viendo la ejecución del {dia(rv.day)} · {TRIGGER_LABEL[rv.trigger]} · {fechaHora(rv.started_at)}
+              {rv.usage?.cost_usd != null && <span className="tabular-nums text-gray-500">· {usd(rv.usage.cost_usd)}</span>}
+            </>
+          ) : running ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {isTest ? 'Prueba' : 'Revisión'} · <span className="tabular-nums">{totalPct}%</span>
@@ -738,6 +909,12 @@ export default function VigilanciaPanel({
           )}
         </span>
         <div className="flex items-center gap-2">
+          {rv && (
+            <button type="button" className={`${s.btn} ${s.btnDark}`} onClick={() => setReplayId(null)}>
+              <X className="h-3.5 w-3.5" />
+              Volver a la actual
+            </button>
+          )}
           {isAdmin && running && (
             <Parar busy={busy === 'stop'} onStop={() => void call('stop', 'POST', { action: 'stop' })} className={s.btn} label="Parar" />
           )}
@@ -763,10 +940,22 @@ export default function VigilanciaPanel({
                 <FlaskConical className="h-3.5 w-3.5" />
                 Pruebas
               </button>
-              <button type="button" className={s.btn} disabled={running || busy === 'run' || !mcpOk} onClick={() => void run('ayer')}>
+              <button
+                type="button"
+                className={s.btn}
+                disabled={running || busy === 'run' || !mcpOk}
+                title="Revisa el día de ayer entero (de 0:00 a 24:00). Es lo mismo que hace solo cada mañana, y el que cuenta para el parte y el informe de la semana."
+                onClick={() => void run('ayer')}
+              >
                 Revisar ayer
               </button>
-              <button type="button" className={`${s.btn} ${s.btnDark}`} disabled={running || busy === 'run' || !mcpOk} onClick={() => void run('hoy')}>
+              <button
+                type="button"
+                className={`${s.btn} ${s.btnDark}`}
+                disabled={running || busy === 'run' || !mcpOk}
+                title="Revisa lo que lleva el día de hoy hasta ahora. Sirve para ver cómo va en directo; no sustituye a la revisión de ayer entero: el automático volverá a leer el día completo mañana."
+                onClick={() => void run('hoy')}
+              >
                 {busy === 'run' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
                 Revisar hoy
               </button>
@@ -780,16 +969,16 @@ export default function VigilanciaPanel({
           <FlowNode
             icon={ScrollText}
             title="Normas"
-            sub={`${data?.normas_activas ?? 0} activas · ${data?.normas_fuentes ?? 0} fuentes`}
-            state={data?.normas_activas ? 'done' : 'idle'}
+            sub={rv ? (rv.nodos?.revision ? `${rv.nodos.revision.normas.length} ${rv.nodos.revision.normas.length === 1 ? 'norma' : 'normas'} en esa ejecución` : 'Sin datos de las normas') : `${data?.normas_activas ?? 0} activas · ${data?.normas_fuentes ?? 0} fuentes`}
+            state={rv ? (rv.nodos?.revision ? 'done' : 'dim') : data?.normas_activas ? 'done' : 'idle'}
             onClick={() => (onGoNormas || onGoCerebro)()}
           />
           <LineWire lit={Boolean(data?.normas_activas)} />
           <FlowNode
             icon={Clock}
             title="Disparador"
-            sub={current ? (isTest ? 'Prueba en marcha' : current.trigger === 'cron' ? 'Revisión de las 5:30' : 'Revisión a mano') : cfg?.enabled ? 'Cada día · 5:30' : 'Apagado'}
-            state={current ? 'done' : cfg?.enabled ? 'done' : 'dim'}
+            sub={rv ? `${TRIGGER_LABEL[rv.trigger]} · ${hora(rv.started_at)}` : current ? (isTest ? 'Prueba en marcha' : current.trigger === 'cron' ? 'Revisión de las 5:30' : 'Revisión a mano') : cfg?.enabled ? 'Cada día · 5:30' : 'Apagado'}
+            state={rv ? 'done' : current ? 'done' : cfg?.enabled ? 'done' : 'dim'}
             selected={sheet === 'disparador'}
             onClick={() => setSheet(sheet === 'disparador' ? null : 'disparador')}
           />
@@ -798,7 +987,13 @@ export default function VigilanciaPanel({
             icon={ListChecks}
             title="Recuento"
             sub={
-              current && step <= 1
+              rv
+                ? rv.coverage
+                  ? `${rv.coverage.total} contactos${rvFuentes.length > 1 ? ` · ${rvFuentes.length} fuentes` : ''}`
+                  : rvFalla
+                    ? 'No llegó a contar'
+                    : 'Sin datos'
+                : current && step <= 1
                 ? progress?.detalle || (step === 0 ? 'Conectando con el MCP…' : 'Contando…')
                 : current
                   ? `${progress?.encontradas ?? progress?.total ?? 0} encontradas${aproximado ? ' · aprox.' : ''}`
@@ -814,7 +1009,7 @@ export default function VigilanciaPanel({
                           ? `Listo · ${mapping!.sources.some((x) => x.por_dia) ? 'día a día' : `${mapping!.sources.length} fuente${mapping!.sources.length === 1 ? '' : 's'}`}`
                         : `${mapping!.sources.length} fuente${mapping!.sources.length === 1 ? '' : 's'}${aproximado ? ' · aprox.' : ''}`
             }
-            state={current ? (step <= 1 ? 'running' : 'done') : !mcpOk ? 'error' : mapOk && !mapping?.problema ? 'done' : mapping ? 'error' : 'idle'}
+            state={rv ? (rv.coverage ? (rv.coverage.verificable ? 'done' : 'error') : rvFalla ? 'error' : 'dim') : current ? (step <= 1 ? 'running' : 'done') : !mcpOk ? 'error' : mapOk && !mapping?.problema ? 'done' : mapping ? 'error' : 'idle'}
             selected={sheet === 'recuento'}
             onClick={() => setSheet(sheet === 'recuento' ? null : 'recuento')}
           >
@@ -829,7 +1024,11 @@ export default function VigilanciaPanel({
             icon={BookOpenCheck}
             title="Revisión una a una"
             sub={
-              current
+              rv
+                ? rv.coverage
+                  ? `${rv.coverage.revisadas} de ${rv.coverage.total} contactos`
+                  : 'No llegó a revisar'
+                : current
                 ? step < 2
                   ? 'Esperando el recuento'
                   : step === 2
@@ -837,7 +1036,7 @@ export default function VigilanciaPanel({
                     : `${progress?.total ?? 0} contactos`
                 : `${data?.normas_activas ?? 0} normas`
             }
-            state={current ? (step < 2 ? 'idle' : step === 2 ? 'running' : 'done') : lastOk ? 'done' : brainReady ? 'idle' : 'dim'}
+            state={rv ? (rv.coverage ? (rv.status === 'ok' ? 'done' : 'idle') : rvFalla ? 'error' : 'dim') : current ? (step < 2 ? 'idle' : step === 2 ? 'running' : 'done') : lastOk ? 'done' : brainReady ? 'idle' : 'dim'}
             selected={sheet === 'revision'}
             onClick={() => setSheet(sheet === 'revision' ? null : 'revision')}
           >
@@ -846,9 +1045,9 @@ export default function VigilanciaPanel({
           <LineWire lit={current ? step >= 3 : Boolean(lastOk)} />
           <FlowNode
             icon={AlertTriangle}
-            title={isTest ? 'Resultado de la prueba' : 'Estado del día'}
-            sub={current ? (step === 3 ? 'Calculando…' : 'Pendiente') : estadoNode ? ESTADO_LABEL[estadoNode] : 'Pendiente'}
-            state={current ? (step === 3 ? 'running' : 'idle') : estadoNode === 'rojo' ? 'error' : estadoNode ? 'done' : 'idle'}
+            title={isTest || rv?.trigger === 'prueba' ? 'Resultado de la prueba' : 'Estado del día'}
+            sub={rv ? (estadoNode ? ESTADO_LABEL[estadoNode] : rv.status === 'error' ? 'Falló' : rv.status === 'stopped' ? 'Parada' : 'Sin estado') : current ? (step === 3 ? 'Calculando…' : 'Pendiente') : estadoNode ? ESTADO_LABEL[estadoNode] : 'Pendiente'}
+            state={rv ? (estadoNode === 'rojo' || rvFalla ? 'error' : estadoNode ? 'done' : 'idle') : current ? (step === 3 ? 'running' : 'idle') : estadoNode === 'rojo' ? 'error' : estadoNode ? 'done' : 'idle'}
             selected={sheet === 'estado'}
             onClick={() => setSheet(sheet === 'estado' ? null : 'estado')}
           >
@@ -857,29 +1056,39 @@ export default function VigilanciaPanel({
             </span>
           </FlowNode>
           {/* El día se bifurca: el parte de cada mañana arriba, el informe de los lunes abajo */}
-          <FanWire count={2} reverse lit={[!isTest && Boolean(cfg?.enabled && waDestinos), !isTest && Boolean(data?.weekly.length)]} />
+          <FanWire count={2} reverse lit={rv ? [Boolean(rvW && !rvW.omitido), false] : [Boolean(cfg?.enabled && waDestinos), Boolean(data?.weekly.length)]} />
           <div className={s.col}>
             <FlowNode
               icon={MessageCircle}
               title="WhatsApp"
               sub={
-                isTest
-                  ? 'No se envía en pruebas'
-                  : !cfg?.enabled
-                    ? 'Apagado · activa la vigilancia'
-                    : waDestinos
-                      ? `${waDestinos} · ${data?.programa?.parte_activo === false ? 'parte apagado' : data?.programa?.parte_hora || '8:30'}`
-                      : 'Sin destinatarios'
+                rv
+                  ? rvW
+                    ? rvW.omitido
+                      ? 'No se envió'
+                      : rvW.fallos?.length
+                        ? `Falló a ${rvW.fallos.length}`
+                        : `Enviado · ${rvW.destinos.join(' + ')}`
+                    : rv.status === 'ok'
+                      ? 'Sin constancia de envío'
+                      : 'No se llegó a enviar'
+                  : isTest
+                    ? 'Al acabar, manda el resultado'
+                    : !cfg?.enabled
+                      ? 'Apagado · activa la vigilancia'
+                      : waDestinos
+                        ? `${waDestinos} · ${data?.programa?.parte_activo === false ? 'parte apagado' : data?.programa?.parte_hora || '8:30'}`
+                        : 'Sin destinatarios'
               }
-              state={isTest || !cfg?.enabled ? 'dim' : waDestinos ? 'done' : 'error'}
+              state={rv ? (rvW ? (rvW.omitido ? 'dim' : rvW.fallos?.length ? 'error' : 'done') : 'dim') : !cfg?.enabled ? 'dim' : waDestinos ? 'done' : 'error'}
               selected={sheet === 'whatsapp'}
               onClick={() => setSheet(sheet === 'whatsapp' ? null : 'whatsapp')}
             />
             <FlowNode
               icon={Lightbulb}
               title="Semana y mejoras"
-              sub={isTest ? 'No cuenta en pruebas' : weeklyRunning ? 'Escribiendo…' : week?.status === 'ok' ? `${week.output?.mejoras.length ?? 0} mejoras · lunes` : 'Los lunes'}
-              state={isTest ? 'dim' : weeklyRunning ? 'running' : week?.status === 'ok' ? 'done' : 'idle'}
+              sub={rv ? 'Solo en el informe de la semana' : isTest ? 'No cuenta en pruebas' : weeklyRunning ? 'Escribiendo…' : week?.status === 'ok' ? `${week.output?.mejoras.length ?? 0} mejoras · ${DIAS_NOMBRE[(data?.programa?.semanal_dia ?? 1) - 1]}` : `Cada ${DIAS_NOMBRE[(data?.programa?.semanal_dia ?? 1) - 1]}`}
+              state={rv || isTest ? 'dim' : weeklyRunning ? 'running' : week?.status === 'ok' ? 'done' : 'idle'}
               selected={sheet === 'semana'}
               onClick={() => setSheet(sheet === 'semana' ? null : 'semana')}
             />
@@ -914,6 +1123,7 @@ export default function VigilanciaPanel({
           <div className={ws.sheetBody}>
             {sheet === 'disparador' && cfg && (
               <>
+                {rv && <DisparadorSalida run={rv} />}
                 <p className="text-sm text-gray-600">
                   Cada día a las 5:30 se revisa el día anterior entero. {data?.programa_texto ? `${data.programa_texto}` : 'A las 8:30'} llega el parte por WhatsApp (a los socios y/o a los números del nodo WhatsApp) y {data?.programa ? `los ${DIAS_NOMBRE[data.programa.semanal_dia - 1]}` : 'los lunes'}, además, el informe de la semana. El horario del parte se cambia en el nodo WhatsApp.
                 </p>
@@ -948,6 +1158,7 @@ export default function VigilanciaPanel({
 
             {sheet === 'recuento' && (
               <>
+                {(rv || lastOk) && <RecuentoSalida run={(rv || lastOk)!} />}
                 <p className="text-sm text-gray-600">
                   El sistema lista por el MCP todas las conversaciones y llamadas del día entero, y las de antes si quedó algún hueco (como mucho, las {cfg?.max_conversaciones ?? 200} más recientes), página a página y sin IA, y apunta cuántas hay. La IA solo ayuda una vez a entender qué herramienta lista y cómo; después se comprueba con una llamada real.
                 </p>
@@ -985,6 +1196,14 @@ export default function VigilanciaPanel({
                     ) : (
                       <p className="text-sm text-gray-500">{mapping ? 'No se encontró cómo listar las conversaciones.' : 'Se detecta solo en la primera revisión, o pulsa «Detectar ahora».'}</p>
                     )}
+                    {!rv && !!mapping?.sin_contar?.length && (
+                      <p className="flex items-start gap-2 rounded-2xl bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          El MCP tiene herramientas que parecen listar más cosas (llamadas, mensajes…) y no se están contando: <b>{mapping.sin_contar.join(', ')}</b>. Pulsa «Volver a detectar» para que el sistema las revise.
+                        </span>
+                      </p>
+                    )}
                     {mapping?.problema && (
                       <p className="flex items-start gap-2 rounded-2xl bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -1018,6 +1237,7 @@ export default function VigilanciaPanel({
 
             {sheet === 'revision' && (
               <>
+                {(rv || lastOk) && <RevisionSalida run={(rv || lastOk)!} />}
                 <p className="text-sm text-gray-600">
                   Cada conversación se abre y se lee entera, una por una, y se comprueba <b className="text-gray-800">norma por norma</b> ({data?.normas_activas ?? 0} activas). Cada una queda con su veredicto (bien, incumple o dudosa), el motivo y una nota del 1 al 5.
                 </p>
@@ -1100,7 +1320,10 @@ export default function VigilanciaPanel({
                       <button
                         key={r.id}
                         type="button"
-                        onClick={() => setRunId(r.id)}
+                        onClick={() => {
+                          setRunId(r.id)
+                          if (replayId) setReplayId(r.id)
+                        }}
                         className={`${s.tag} ${shown?.id === r.id ? '!bg-gray-900 !text-white' : ''} inline-flex items-center gap-1.5`}
                       >
                         <span className={`h-1.5 w-1.5 rounded-full ${r.estado ? DOT[r.estado] : r.status === 'running' ? 'bg-sky-400' : 'bg-gray-300'}`} />
@@ -1187,6 +1410,7 @@ export default function VigilanciaPanel({
                         </p>
                       </>
                     )}
+                    <QueHacer run={shown} convs={convs} />
                     <CincoPreguntas m={shown.metrics?.experiencia} convs={convs} semana={data?.experiencia_semana} />
                     {shown.coverage?.desde && shown.coverage.hasta && (
                       <p className="text-[13px] text-gray-500">
@@ -1291,6 +1515,7 @@ export default function VigilanciaPanel({
 
             {sheet === 'whatsapp' && (
               <>
+                {(rv || lastOk) && <WhatsAppSalida run={(rv || lastOk)!} />}
                 {cfg && !cfg.enabled && (
                   <div className="flex flex-col gap-2 rounded-2xl bg-amber-50 px-3 py-3 text-[13px] text-amber-900">
                     <p>
@@ -1323,6 +1548,23 @@ export default function VigilanciaPanel({
                     info={data?.wa_numeros_info}
                   />
                 )}
+                {cfg && !rv && (
+                  <label className="flex items-start gap-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-4 w-4 accent-emerald-600"
+                      checked={cfg.wa_manual !== false}
+                      disabled={!isAdmin || busy === 'config'}
+                      onChange={(e) => void call('config', 'PATCH', { wa_manual: e.target.checked })}
+                    />
+                    <span className="text-sm">
+                      <span className="font-medium text-gray-900">Mandar también al terminar una revisión a mano o una prueba</span>
+                      <span className="block text-[12px] text-gray-500">
+                        Al acabar «Revisar ayer», «Revisar hoy» o una prueba, el resultado sale por WhatsApp a estos mismos destinos, marcado como «revisión a mano» o «prueba». Si lo apagas, solo se envía el parte de cada mañana.
+                      </span>
+                    </span>
+                  </label>
+                )}
                 <p className="text-sm text-gray-600">
                   A la hora elegida arriba, los socios (si está activado) reciben un solo mensaje con el semáforo de todos los clientes con vigilancia. Los números de arriba reciben solo la línea de este cliente. Así queda:
                 </p>
@@ -1340,15 +1582,12 @@ export default function VigilanciaPanel({
                 runs={data?.runs || []}
                 weekly={data?.weekly || []}
                 onRun={(r) => {
-                  if (r.trigger === 'prueba') {
-                    setTestId(r.id)
-                    setFiltro('todas')
-                    setSheet('pruebas')
-                  } else {
-                    setRunId(r.id)
-                    setFiltro('todas')
-                    setSheet('estado')
-                  }
+                  // La ejecución se ve en el mapa, nodo a nodo; cada nodo enseña lo que dio entonces
+                  setReplayId(r.id)
+                  setRunId(r.id)
+                  if (r.trigger === 'prueba') setTestId(r.id)
+                  setFiltro('todas')
+                  setSheet(null)
                 }}
                 onWeek={(id) => {
                   setWeekId(id)
@@ -1498,6 +1737,7 @@ export default function VigilanciaPanel({
                 {testShown && hasData(testShown) && (
                   <>
                     {testShown.status === 'stopped' && testShown.error && <p className="text-[13px] text-amber-800">{testShown.error}</p>}
+                    <QueHacer run={testShown} convs={convs} />
                     <CincoPreguntas m={testShown.metrics?.experiencia} convs={convs} />
                     {testShown.coverage?.recortado && (
                       <p className="text-[13px] text-gray-500">Había {testShown.coverage.encontradas} en los últimos 90 días: se han leído las {testShown.coverage.total} más recientes.</p>

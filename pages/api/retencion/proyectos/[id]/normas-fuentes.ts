@@ -13,6 +13,7 @@ import {
   listFuentes,
   listPropuestasPendientes,
   listRefs,
+  listUnif,
   pasarPropuestasAlFiltro,
   listTareasDisponibles,
   removeFuente,
@@ -41,7 +42,7 @@ const postSchema = z.discriminatedUnion('action', [
 /**
  * Fuentes de las normas de la Vigilancia: tareas del proyecto y texto a mano, el filtro previo,
  * la unificación con IA (solo lo nuevo, o revisando también las normas activas) y la decisión de cada punto (norma, referencia, descartar o retirar).
- * GET → todo (con ?tareas=1, además las tareas del proyecto para elegir). POST {action} → cambios (solo administradores).
+ * GET → todo (con ?tareas=1, además las tareas del proyecto para elegir; con ?historial=1, las últimas ejecuciones del filtro con lo que dio cada paso). POST {action} → cambios (solo administradores).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -76,6 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === 'GET') {
+      if (req.query.historial) return res.status(200).json({ runs: await listUnif(proyectoId) })
       if (req.query.tareas) return respond(200, { tareas: await listTareasDisponibles(proyectoId) })
       return respond()
     }

@@ -45,13 +45,15 @@ export type SourceMap = {
 }
 
 /** Sube cuando cambia la forma de detectar: los mapas anteriores se vuelven a detectar solos. */
-export const MAP_VERSION = 3
+export const MAP_VERSION = 4
 
 export type VigMapping = {
   sources: SourceMap[]
   /** Si no se pueden contar las conversaciones de un día, por qué (y qué falta en el MCP) */
   problema: string | null
   checked_at: string | null
+  /** Herramientas del MCP que parecen listar conversaciones, mensajes o llamadas y no se están contando */
+  sin_contar?: string[]
   /** Con qué versión de la detección se hizo (ver MAP_VERSION) */
   version?: number
 }
@@ -68,6 +70,8 @@ export type VigConfig = {
   wa_socios: boolean
   /** Además (o en vez de a los socios), estos números de WhatsApp reciben el parte de este cliente */
   wa_numeros: string[]
+  /** Al terminar una revisión a mano o una prueba, también se manda su resultado (marcado como tal) */
+  wa_manual: boolean
 }
 
 /** Números de WhatsApp limpios (solo cifras, de 8 a 15), sin repetir. */
@@ -77,7 +81,7 @@ export function cleanPhones(v: unknown): string[] {
 }
 
 /** Cada revisión lee las conversaciones nuevas desde la anterior: como mucho, las 200 más recientes. */
-export const DEFAULT_VIG_CONFIG: VigConfig = { enabled: false, mapping: null, max_conversaciones: 200, model: null, verificar: true, wa_socios: true, wa_numeros: [] }
+export const DEFAULT_VIG_CONFIG: VigConfig = { enabled: false, mapping: null, max_conversaciones: 200, model: null, verificar: true, wa_socios: true, wa_numeros: [], wa_manual: true }
 
 /** Una conversación o llamada del día, tal como la cuenta el recuento. */
 export type CensusItem = {
@@ -287,6 +291,33 @@ export type DayMetrics = {
   experiencia?: ExperienciaMetrics | null
 }
 
+/**
+ * Lo que sacó cada nodo en una ejecución (para volver a verla nodo a nodo desde el Historial).
+ * Lo demás (disparador, estado) sale de la propia ejecución.
+ */
+export type VigNodos = {
+  recuento?: {
+    fuentes: { fuente: string; herramienta: string; encontradas: number; modo: string }[]
+    /** Herramientas del MCP que parecen listar cosas y no se cuentan */
+    sin_contar?: string[]
+  }
+  revision?: {
+    normas: { code: string; regla: string; gravedad: string }[]
+    modelo: string
+    verificar: boolean
+  }
+  whatsapp?: {
+    cuando: string
+    /** parte = el de cada mañana · manual = al terminar una revisión a mano · prueba = al terminar una prueba */
+    origen: 'parte' | 'manual' | 'prueba'
+    destinos: string[]
+    texto: string
+    fallos?: { numero: string; error: string }[]
+    /** Por qué no se mandó */
+    omitido?: string
+  }
+}
+
 export type VigRun = {
   id: string
   day: string
@@ -313,6 +344,7 @@ export type VigRun = {
   error: string | null
   started_at: string
   finished_at: string | null
+  nodos: VigNodos | null
 }
 
 export type WeeklyItem = {

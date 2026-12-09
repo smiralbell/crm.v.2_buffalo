@@ -10,7 +10,7 @@ import { upgradeBrain } from '@/lib/retencion/qa/brain-format'
 import { ejecutarPruebaSuelta } from '@/lib/retencion/qa/prueba'
 import { githubConfigured, localReposAllowed } from '@/lib/retencion/qa/repo-reader'
 import { defaultRepo, estimateSpider, startSpider } from '@/lib/retencion/qa/spider'
-import { addPregunta, deletePregunta, getBrainPublic, getBrainRow, listBrainDocs, listPreguntas, listSpiderLog, requestSpiderStop, saveAutoConfig, saveBrainSources, setTourStep } from '@/lib/retencion/qa/store'
+import { addPregunta, deletePregunta, getBrainPublic, getBrainRow, listBrainDocs, listPreguntas, listSpiderLog, listSpiderRuns, requestSpiderStop, saveAutoConfig, saveBrainSources, setTourStep } from '@/lib/retencion/qa/store'
 import { TOUR_STEPS, type TourStep } from '@/lib/retencion/qa/types'
 
 const patchSchema = z.object({
@@ -28,7 +28,7 @@ const preguntaSchema = z.object({
 
 /**
  * Cerebro del proyecto (calidad).
- * GET: estado y cerebro (?download=1 el cerebro como documento Markdown · ?estimate=1 coste estimado · ?docs=1 lo que se leyó · ?log=1&after=N registro del rastreo · ?preguntas=1 preguntas de control)
+ * GET: estado y cerebro (?download=1 el cerebro como documento Markdown · ?estimate=1 coste estimado · ?docs=1 lo que se leyó · ?log=1&after=N registro del rastreo · ?preguntas=1 preguntas de control · ?historial=1 los últimos rastreos, nodo a nodo)
  * PATCH: repositorio, paso del tutorial y rastreo diario · POST {action:'start', completo?}: lanza la araña (solo lo nuevo, o todo con completo);
  * {action:'stop'} · {action:'pregunta_add'|'pregunta_del'} · {action:'prueba'}: examen del cerebro sin volver a rastrear.
  */
@@ -72,6 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       if (req.query.estimate) return res.status(200).json({ estimate: await estimateSpider(proyectoId) })
       if (req.query.docs) return res.status(200).json({ docs: await listBrainDocs(proyectoId) })
+      if (req.query.historial) return res.status(200).json({ runs: await listSpiderRuns(proyectoId) })
       if (req.query.preguntas) return res.status(200).json({ preguntas: await listPreguntas(proyectoId) })
       if (req.query.log) {
         const row = await getBrainRow(proyectoId)

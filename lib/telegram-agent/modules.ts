@@ -174,6 +174,7 @@ export const AGENT_MODULES: AgentModule[] = [
     herramientas: [],
     guia: `- Empieza SIEMPRE por vigilancia_casos o vigilancia_estado: ya traen contactos, nombres, DNI, normas y citas. SQL solo si falta algo.
 - El parte de la mañana lo manda el CRM solo, a la hora y los días de retencion_vig_programa (cada día a las 8:30 por defecto; cámbialo con vigilancia_programa, no con SQL). El PDF lo manda vigilancia_pdf (solo el orquestador, no tú).
+- Cuando un día no sale verde, el parte ya trae un apartado «Qué hacer» con opciones concretas; si te preguntan qué hacer, parte de eso (vigilancia_casos) y no inventes. Las revisiones a mano y las pruebas también se mandan por WhatsApp a los destinos del cliente, marcadas como tales. El PDF nunca se genera solo: solo si lo piden, para no gastar tokens.
 - «Contactos» son personas con actividad en el periodo; «revisados» son las que se pudieron leer y comprobar.
 - Experiencia (retencion_vig_convs.experiencia): satisfacción de -1 a 1 al entrar y al salir, qué vino a buscar y si lo consiguió, fricción, naturalidad de 1 a 5 y si acabó en el equipo (porque lo pedía el proceso o porque la IA no supo). No cambia el semáforo.
 - Para leer una conversación entera: mcp_listar y, con las herramientas de ese cliente (p. ej. ver_conversaciones o ver_lead con el teléfono), mcp_usar. Solo lectura.

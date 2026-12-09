@@ -134,6 +134,21 @@ export function ensureQaTables(): Promise<void> {
           texto        TEXT NOT NULL
         )`)
       await query(`CREATE INDEX IF NOT EXISTS retencion_qa_spider_log_run ON retencion_qa_spider_log (proyecto_id, run_seq, id)`)
+      // Historial de rastreos: cómo acabó cada nodo en cada ejecución (la fila del cerebro solo guarda la última).
+      await query(`
+        CREATE TABLE IF NOT EXISTS retencion_qa_spider_runs (
+          proyecto_id  UUID NOT NULL,
+          run_seq      INT NOT NULL,
+          trigger      TEXT,
+          status       TEXT NOT NULL,
+          phases       JSONB NOT NULL DEFAULT '[]'::jsonb,
+          usage        JSONB,
+          error        TEXT,
+          version      INT,
+          started_at   TIMESTAMPTZ,
+          finished_at  TIMESTAMPTZ,
+          PRIMARY KEY (proyecto_id, run_seq)
+        )`)
       // Preguntas con las que se examina el cerebro tras cada rastreo.
       await query(`
         CREATE TABLE IF NOT EXISTS retencion_qa_preguntas (
@@ -325,8 +340,60 @@ export async function claimSpiderRun(proyectoId: string, trigger: 'manual' | 'au
   const seq = rows[0]?.run_seq
   if (seq == null) return null
   // Del registro solo se guardan los últimos rastreos.
-  await query(`DELETE FROM retencion_qa_spider_log WHERE proyecto_id = $1 AND run_seq < $2`, [proyectoId, seq - 4]).catch(() => undefined)
+  await query(`DELETE FROM retencion_qa_spider_log WHERE proyecto_id = $1 AND run_seq < $2`, [proyectoId, seq - 9]).catch(() => undefined)
+  await archiveSpiderRun(proyectoId, seq)
   return seq
+}
+
+/** Copia el estado de un rastreo a su historial (al empezar y al acabar, sea como sea). Nunca rompe el rastreo. */
+export async function archiveSpiderRun(proyectoId: string, runSeq: number): Promise<void> {
+  try {
+    await ensureQaTables()
+    await query(
+      `INSERT INTO retencion_qa_spider_runs (proyecto_id, run_seq, trigger, status, phases, usage, error, version, started_at, finished_at)
+       SELECT proyecto_id, run_seq, trigger, status, COALESCE(phases, '[]'::jsonb), usage, error, version, started_at, finished_at
+         FROM retencion_qa_brain WHERE proyecto_id = $1 AND run_seq = $2
+       ON CONFLICT (proyecto_id, run_seq) DO UPDATE
+         SET status = EXCLUDED.status, phases = EXCLUDED.phases, usage = EXCLUDED.usage, error = EXCLUDED.error,
+             version = EXCLUDED.version, finished_at = EXCLUDED.finished_at`,
+      [proyectoId, runSeq]
+    )
+    await query(`DELETE FROM retencion_qa_spider_runs WHERE proyecto_id = $1 AND run_seq < $2`, [proyectoId, runSeq - 29])
+  } catch (e) {
+    console.warn('[cerebro] no se pudo guardar el historial del rastreo', e instanceof Error ? e.message : e)
+  }
+}
+
+export type SpiderRunItem = {
+  run_seq: number
+  trigger: string | null
+  status: 'running' | 'done' | 'error' | 'stopped'
+  phases: BrainPhase[]
+  usage: BrainUsage | null
+  error: string | null
+  version: number | null
+  started_at: string | null
+  finished_at: string | null
+}
+
+/** Los últimos rastreos, del más nuevo al más antiguo, con cómo acabó cada nodo. */
+export async function listSpiderRuns(proyectoId: string, limit = 30): Promise<SpiderRunItem[]> {
+  await ensureQaTables()
+  const { rows } = await query<Omit<SpiderRunItem, 'started_at' | 'finished_at'> & { started_at: Date | null; finished_at: Date | null }>(
+    // Un rastreo que figura «en marcha» pero ya no lo es en la fila del cerebro (se cerró por falta de señales) se cuenta como parado
+    `SELECT r.run_seq, r.trigger, r.phases, r.usage, r.error, r.version, r.started_at, r.finished_at,
+            CASE WHEN r.status = 'running' AND NOT EXISTS (
+                   SELECT 1 FROM retencion_qa_brain b WHERE b.proyecto_id = r.proyecto_id AND b.run_seq = r.run_seq AND b.status = 'running')
+                 THEN 'stopped' ELSE r.status END AS status
+       FROM retencion_qa_spider_runs r WHERE r.proyecto_id = $1 ORDER BY r.run_seq DESC LIMIT $2`,
+    [proyectoId, limit]
+  )
+  return rows.map((r) => ({
+    ...r,
+    phases: mergePhases(r.phases),
+    started_at: r.started_at ? new Date(r.started_at).toISOString() : null,
+    finished_at: r.finished_at ? new Date(r.finished_at).toISOString() : null,
+  }))
 }
 
 /**
@@ -378,6 +445,7 @@ export async function markSpiderStopped(proyectoId: string, runSeq: number, phas
       WHERE proyecto_id = $1 AND run_seq = $2`,
     [proyectoId, runSeq, JSON.stringify(phases)]
   )
+  await archiveSpiderRun(proyectoId, runSeq)
 }
 
 /** Cierra el rastreo. Devuelve false si ya no era el vigente (no escribe nada). */
@@ -411,6 +479,7 @@ export async function finishSpider(
     )
     if (!rows[0]) return false
     await saveBrainDocs(proyectoId, rows[0].version, result.docs, result.keepDocsExcept)
+    await archiveSpiderRun(proyectoId, runSeq)
     return true
   }
   const { rowCount } = await query(
@@ -418,6 +487,7 @@ export async function finishSpider(
       WHERE proyecto_id = $1 AND run_seq = $2 AND status = 'running'`,
     [proyectoId, runSeq, JSON.stringify(result.phases), result.error.slice(0, 2000), result.usage ? JSON.stringify(result.usage) : null]
   )
+  if (rowCount > 0) await archiveSpiderRun(proyectoId, runSeq)
   return rowCount > 0
 }
 
@@ -428,6 +498,7 @@ export async function finishSpiderUnchanged(proyectoId: string, runSeq: number, 
       WHERE proyecto_id = $1 AND run_seq = $2 AND status = 'running'`,
     [proyectoId, runSeq, JSON.stringify(phases), JSON.stringify(usage), JSON.stringify(state)]
   )
+  if (rowCount > 0) await archiveSpiderRun(proyectoId, runSeq)
   return rowCount > 0
 }
 

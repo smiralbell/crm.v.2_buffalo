@@ -6,6 +6,11 @@
 ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_socios BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_numeros JSONB NOT NULL DEFAULT '[]'::jsonb;
 
+-- wa_manual: al terminar una revisión a mano o una prueba, el resultado también sale por WhatsApp a estos destinos.
+ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_manual BOOLEAN NOT NULL DEFAULT TRUE;
+-- nodos: lo que dio cada nodo del flujo en cada ejecución (recuento por fuente, normas usadas, WhatsApp enviado) para verlo en el Historial.
+ALTER TABLE retencion_vig_runs ADD COLUMN IF NOT EXISTS nodos JSONB;
+
 -- Detalle de cada conversación revisada: norma por norma, quién es la persona y cuánta actividad hubo.
 ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS hallazgos JSONB;
 ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS contacto JSONB;

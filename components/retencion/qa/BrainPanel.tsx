@@ -8,6 +8,7 @@ import {
   ChevronDown,
   FileText,
   GitBranch,
+  History,
   Loader2,
   Lock,
   Play,
@@ -26,6 +27,7 @@ import s from './qa.module.css'
 import { readJson } from './http'
 import { FanWire, FlowNode, LineWire, ProgressRing, timeAgo, type NodeState } from './FlowBits'
 import { AutoCard, CoberturaCard, HuecosSheet, NodeLog, PruebaSheet } from './BrainExtras'
+import type { SpiderRunItem } from '@/lib/retencion/qa/store'
 import type { Brain, BrainEstimate, BrainPhase, BrainPhaseId, BrainPublic, GithubRepo } from '@/lib/retencion/qa/types'
 
 export type BrainSources = {
@@ -37,7 +39,7 @@ export type BrainSources = {
 }
 
 export type BrainData = { brain: BrainPublic; sources: BrainSources }
-export type BrainSheet = 'crm' | 'repo' | 'mcp' | 'arana' | 'cerebro' | 'huecos' | 'prueba' | null
+export type BrainSheet = 'crm' | 'repo' | 'mcp' | 'arana' | 'cerebro' | 'huecos' | 'prueba' | 'historial' | null
 
 const SHEET_TITLE: Record<NonNullable<BrainSheet>, [string, string]> = {
   crm: ['Fuente', 'CRM'],
@@ -47,6 +49,7 @@ const SHEET_TITLE: Record<NonNullable<BrainSheet>, [string, string]> = {
   cerebro: ['Cerebro', 'Cerebro'],
   huecos: ['Segunda pasada', 'Huecos'],
   prueba: ['El cerebro se examina', 'Prueba'],
+  historial: ['Rastreos anteriores', 'Historial'],
 }
 
 const PHASE_LABEL: Record<BrainPhaseId, string> = { crm: 'CRM', repo: 'Repositorio', mcp: 'MCP', ia: 'Cerebro', huecos: 'Huecos', prueba: 'Prueba' }
@@ -94,10 +97,13 @@ export default function BrainPanel({
   onTutorial: () => void
 }) {
   const b = data?.brain
-  const running = b?.status === 'running'
+  // Un rastreo antiguo elegido en el Historial: el mapa enseña cómo acabó cada nodo en esa ejecución
+  const [replay, setReplay] = useState<SpiderRunItem | null>(null)
+  const running = b?.status === 'running' && !replay
   // Una fase que el último rastreo no llegó a terminar porque se paró a mano no dice nada de la
   // fuente: se pinta como si no se hubiera leído, y la fuente enseña su estado de ahora.
   const phase = (id: BrainPhaseId) => {
+    if (replay) return replay.phases.find((x) => x.id === id)
     const p = b?.phases.find((x) => x.id === id)
     if (p && !running && b?.status === 'stopped' && p.status !== 'done' && p.status !== 'skipped') return { ...p, status: 'pending' as const, detail: '' }
     return p
@@ -111,6 +117,11 @@ export default function BrainPanel({
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
   const [starting, setStarting] = useState(false)
+  // Al empezar un rastreo nuevo (o cambiar de proyecto) se vuelve a ver lo actual
+  useEffect(() => {
+    if (b?.status === 'running') setReplay(null)
+  }, [b?.status])
+  useEffect(() => setReplay(null), [proyectoId])
   const [estimate, setEstimate] = useState<BrainEstimate | null>(null)
   const [estimating, setEstimating] = useState(false)
 
@@ -171,7 +182,7 @@ export default function BrainPanel({
     const res = await fetch(`/api/retencion/proyectos/${proyectoId}/cerebro`)
     if (res.ok) onSaved((await readJson<any>(res)) as BrainData)
   }
-  const runSeq = b?.run_seq ?? 0
+  const runSeq = replay ? replay.run_seq : (b?.run_seq ?? 0)
   const auto = b?.auto
 
   const repoNow = b?.repo_source || data?.sources.repo_default
@@ -190,12 +201,13 @@ export default function BrainPanel({
     const p = phase(id)
     if (p?.status === 'running') return 'running'
     if (p?.status === 'error') return 'error'
+    if (replay) return stateOf(p) === 'idle' ? 'dim' : stateOf(p)
     if (running) return p?.status === 'done' ? 'done' : 'idle'
     return hasData ? 'done' : 'dim'
   }
   const log = (fases: BrainPhaseId[] | 'all', vacio?: string) => <NodeLog proyectoId={proyectoId} fases={fases} runSeq={runSeq} running={running} vacio={vacio} />
-  const huecosSub = phase('huecos')?.status === 'running' && phase('huecos')?.detail ? phase('huecos')!.detail : brain ? (brain.huecos.length ? `${brain.huecos.length} sin cerrar` : 'Ninguno abierto') : 'Pendiente'
-  const pruebaSub = phase('prueba')?.status === 'running' && phase('prueba')?.detail ? phase('prueba')!.detail : brain?.prueba ? `Nota ${brain.prueba.nota} / 100` : brain ? 'Sin examinar' : 'Pendiente'
+  const huecosSub = replay ? phase('huecos')?.detail || 'Sin datos' : phase('huecos')?.status === 'running' && phase('huecos')?.detail ? phase('huecos')!.detail : brain ? (brain.huecos.length ? `${brain.huecos.length} sin cerrar` : 'Ninguno abierto') : 'Pendiente'
+  const pruebaSub = replay ? phase('prueba')?.detail || 'Sin datos' : phase('prueba')?.status === 'running' && phase('prueba')?.detail ? phase('prueba')!.detail : brain?.prueba ? `Nota ${brain.prueba.nota} / 100` : brain ? 'Sin examinar' : 'Pendiente'
 
   return (
     <div className={`${s.canvas} rounded-[28px]`}>
@@ -207,7 +219,13 @@ export default function BrainPanel({
 
       <div className={s.topbar}>
         <span className={s.pill}>
-          {running ? (
+          {replay ? (
+            <>
+              <History className="h-3.5 w-3.5" />
+              Viendo el rastreo del {fechaCorta(replay.started_at)}
+              {replay.usage && <span className="text-gray-400">· {usd(replay.usage.cost_usd)}</span>}
+            </>
+          ) : running ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               Rastreando · {progress}%
@@ -237,8 +255,18 @@ export default function BrainPanel({
           )}
         </span>
         <div className="flex items-center gap-2">
+          {replay && (
+            <button type="button" className={`${s.btn} ${s.btnDark}`} onClick={() => setReplay(null)}>
+              <X className="h-3.5 w-3.5" />
+              Volver al actual
+            </button>
+          )}
           <button type="button" className={s.btn} onClick={onTutorial}>
             Tutorial
+          </button>
+          <button type="button" className={s.btn} onClick={() => onSheet(sheet === 'historial' ? null : 'historial')}>
+            <History className="h-3.5 w-3.5" />
+            Historial
           </button>
           {isAdmin && running && (
             <button type="button" className={s.btn} onClick={() => void onStop()}>
@@ -287,8 +315,8 @@ export default function BrainPanel({
           <FlowNode
             icon={Radar}
             title="Araña"
-            sub={running ? (current ? PHASE_LABEL[current.id] : 'Preparando') : b?.status === 'error' ? 'Con error' : auto?.enabled ? `Cada día a las ${String(auto.hour).padStart(2, '0')}:00` : 'Rastreador'}
-            state={aranaRunning ? 'running' : b?.status === 'error' && !running ? 'error' : brain ? 'done' : 'idle'}
+            sub={replay ? (replay.status === 'error' ? 'Con error' : replay.status === 'stopped' ? 'Parada a mano' : replay.trigger === 'auto' ? 'Rastreo automático' : 'Rastreo a mano') : running ? (current ? PHASE_LABEL[current.id] : 'Preparando') : b?.status === 'error' ? 'Con error' : auto?.enabled ? `Cada día a las ${String(auto.hour).padStart(2, '0')}:00` : 'Rastreador'}
+            state={replay ? (replay.status === 'error' ? 'error' : replay.status === 'done' ? 'done' : 'dim') : aranaRunning ? 'running' : b?.status === 'error' && !running ? 'error' : brain ? 'done' : 'idle'}
             selected={sheet === 'arana'}
             big
             onClick={() => onSheet(sheet === 'arana' ? null : 'arana')}
@@ -299,7 +327,7 @@ export default function BrainPanel({
           <FlowNode
             icon={BrainIcon}
             title="Cerebro"
-            sub={phase('ia')?.status === 'running' && phase('ia')?.detail ? phase('ia')!.detail : brain ? `${brain.entradas.length} entradas · ${brain.agentes.length} agentes` : 'Pendiente'}
+            sub={replay ? phase('ia')?.detail || 'Sin datos' : phase('ia')?.status === 'running' && phase('ia')?.detail ? phase('ia')!.detail : brain ? `${brain.entradas.length} entradas · ${brain.agentes.length} agentes` : 'Pendiente'}
             state={stepState('ia', Boolean(brain))}
             selected={sheet === 'cerebro'}
             onClick={() => onSheet(sheet === 'cerebro' ? null : 'cerebro')}
@@ -310,7 +338,7 @@ export default function BrainPanel({
             icon={Puzzle}
             title="Huecos"
             sub={huecosSub}
-            badge={!running && brain?.huecos.length ? brain.huecos.length : null}
+            badge={!running && !replay && brain?.huecos.length ? brain.huecos.length : null}
             state={stepState('huecos', Boolean(brain))}
             selected={sheet === 'huecos'}
             onClick={() => onSheet(sheet === 'huecos' ? null : 'huecos')}
@@ -352,6 +380,17 @@ export default function BrainPanel({
             </button>
           </div>
           <div className={ws.sheetBody}>
+            {sheet === 'historial' && (
+              <HistorialCerebro
+                proyectoId={proyectoId}
+                activo={replay?.run_seq ?? null}
+                onPick={(r) => {
+                  setReplay(r)
+                  onSheet(null)
+                }}
+              />
+            )}
+
             {sheet === 'crm' && (
               <>
                 <p className="text-sm text-gray-600">Proyecto, cliente, producto contratado, onboarding, tareas y tickets. Se lee solo en cada rastreo.</p>
@@ -520,6 +559,54 @@ export default function BrainPanel({
 }
 
 /* ───────────── Repositorio: desplegable de GitHub ───────────── */
+
+const fechaCorta = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—')
+const ESTADO_RASTREO: Record<SpiderRunItem['status'], string> = { running: 'En curso', done: 'Terminó', error: 'Falló', stopped: 'Parado' }
+
+/** Los últimos rastreos: se elige uno y el mapa enseña lo que dio cada nodo en esa ejecución. */
+function HistorialCerebro({ proyectoId, activo, onPick }: { proyectoId: string; activo: number | null; onPick: (r: SpiderRunItem) => void }) {
+  const [runs, setRuns] = useState<SpiderRunItem[] | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let vivo = true
+    fetch(`/api/retencion/proyectos/${proyectoId}/cerebro?historial=1`)
+      .then(async (r) => {
+        const d = await readJson<any>(r)
+        if (!r.ok) throw new Error(d.error || 'Error')
+        if (vivo) setRuns(d.runs as SpiderRunItem[])
+      })
+      .catch((e) => vivo && setErr(e instanceof Error ? e.message : 'Error'))
+    return () => {
+      vivo = false
+    }
+  }, [proyectoId])
+  if (err) return <p className="text-sm text-red-600">{err}</p>
+  if (!runs) return <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" />Cargando…</p>
+  if (!runs.length) return <p className="text-sm text-gray-500">Todavía no hay rastreos guardados. Lanza uno y aparecerá aquí.</p>
+  return (
+    <>
+      <p className="text-sm text-gray-600">Elige un rastreo y el mapa te enseña, nodo a nodo, lo que dio cada uno. Se guardan los últimos 30.</p>
+      <div className={s.list}>
+        {runs.map((r) => {
+          const hechas = r.phases.filter((p) => p.status === 'done').length
+          return (
+            <button key={r.run_seq} type="button" onClick={() => onPick(r)} className={`${s.li} text-left ${activo === r.run_seq ? 'ring-2 ring-gray-900' : ''}`}>
+              <span className="flex items-center justify-between gap-2">
+                <span className="font-medium">{fechaCorta(r.started_at)}</span>
+                <span className={s.tag}>{ESTADO_RASTREO[r.status]}</span>
+              </span>
+              <span className={s.liSub}>
+                {r.trigger === 'auto' ? 'Automático' : 'A mano'} · {hechas} de {r.phases.length} nodos{r.version ? ` · cerebro v${r.version}` : ''}
+                {r.usage ? ` · ${usd(r.usage.cost_usd)}` : ''}
+                {r.error ? ` · ${r.error.slice(0, 120)}` : ''}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </>
+  )
+}
 
 function RepoPicker({
   sources,

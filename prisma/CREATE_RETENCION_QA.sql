@@ -85,6 +85,21 @@ CREATE TABLE IF NOT EXISTS retencion_qa_spider_log (
 );
 CREATE INDEX IF NOT EXISTS retencion_qa_spider_log_run ON retencion_qa_spider_log (proyecto_id, run_seq, id);
 
+-- Historial de rastreos: cómo acabó cada nodo en cada ejecución (se guardan los últimos 30).
+CREATE TABLE IF NOT EXISTS retencion_qa_spider_runs (
+  proyecto_id  UUID NOT NULL,
+  run_seq      INT NOT NULL,
+  trigger      TEXT,
+  status       TEXT NOT NULL,
+  phases       JSONB NOT NULL DEFAULT '[]'::jsonb,
+  usage        JSONB,
+  error        TEXT,
+  version      INT,
+  started_at   TIMESTAMPTZ,
+  finished_at  TIMESTAMPTZ,
+  PRIMARY KEY (proyecto_id, run_seq)
+);
+
 -- Preguntas con las que se examina el cerebro tras cada rastreo.
 CREATE TABLE IF NOT EXISTS retencion_qa_preguntas (
   id           BIGSERIAL PRIMARY KEY,

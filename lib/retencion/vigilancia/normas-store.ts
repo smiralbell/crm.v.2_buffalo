@@ -292,6 +292,13 @@ export async function latestUnif(proyectoId: string): Promise<UnifRun | null> {
   return rows[0] ? toUnif(rows[0]) : null
 }
 
+/** Las últimas ejecuciones del filtro (la más nueva primero), para el Historial. */
+export async function listUnif(proyectoId: string, limit = 15): Promise<UnifRun[]> {
+  await ensureNormasTables()
+  const { rows } = await query<Row>(`SELECT * FROM retencion_norma_unif WHERE proyecto_id = $1 ORDER BY started_at DESC LIMIT $2`, [proyectoId, limit])
+  return rows.map(toUnif)
+}
+
 export async function getUnif(proyectoId: string, id: string): Promise<UnifRun | null> {
   await ensureNormasTables()
   const { rows } = await query<Row>(`SELECT * FROM retencion_norma_unif WHERE proyecto_id = $1 AND id = $2`, [proyectoId, id])

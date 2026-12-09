@@ -153,6 +153,13 @@ export default function GuidedTour({
               </div>
             </div>
             <div className={s.stepRow}>
+              <span className={s.stepNum}><ShieldCheck className="h-4 w-4" /></span>
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Ayer, hoy, pruebas e historial</p>
+                <p className="text-sm text-gray-500">«Revisar ayer» lee el día entero (es lo que hace solo a las 5:30 y lo que cuenta para el parte). «Revisar hoy» lee lo que lleva el día hasta ahora, para verlo en directo, y no sustituye al de ayer. Al terminar una revisión a mano o una prueba, el resultado también sale por WhatsApp (marcado como tal; se apaga en el nodo WhatsApp). En «Historial», al elegir una ejecución antigua, los nodos enseñan lo que dio cada uno entonces: qué contó el recuento de cada fuente (conversaciones, mensajes, llamadas), con qué normas se revisó y qué se mandó por WhatsApp. Si el día no sale verde, «Estado del día» propone qué hacer.</p>
+              </div>
+            </div>
+            <div className={s.stepRow}>
               <span className={s.stepNum}><Smile className="h-4 w-4" /></span>
               <div>
                 <p className="text-sm font-semibold text-gray-900">Cómo lo vivieron las personas</p>
