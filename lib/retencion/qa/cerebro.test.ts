@@ -37,6 +37,18 @@ describe('lectura de trozos con partido automático', () => {
     expect(r.facts?.entradas).toHaveLength(2)
   })
 
+  it('cuenta en el registro cuándo responde la IA y cuándo llega cortada, sin esperar al final del trozo', async () => {
+    const chat: ChatFn = async (m) => {
+      const texto = String((m[1] as { content: string }).content)
+      if (texto.length > 13_000) return { text: '{"entradas":[', usage: uso, finish: 'length' }
+      return { text: JSON.stringify({ entradas: [] }), usage: uso, finish: 'stop' }
+    }
+    const eventos: string[] = []
+    await extraerTrozo({ chunk: grande, projectName: 'P', indice: 3, total: 9, chat, onEvento: (t) => eventos.push(t) })
+    expect(eventos.some((e) => /Trozo 3: la IA respondió/.test(e) && /CORTADA/.test(e))).toBe(true)
+    expect(eventos.some((e) => /llegó cortada. Se parte en dos/.test(e))).toBe(true)
+  })
+
   it('si no hay manera de leerlo, dice qué fuentes quedaron sin leer', async () => {
     const chat: ChatFn = async () => {
       throw new Error('fallo de red')

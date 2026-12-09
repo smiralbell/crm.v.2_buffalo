@@ -62,6 +62,8 @@ export async function extraerTrozo(args: {
   signal?: AbortSignal
   chat?: ChatFn
   onUsage?: (u: ChatUsage) => void
+  /** Cuenta lo que pasa con cada llamada (cuánto tardó, si llegó cortada…) para que el registro no se quede mudo. */
+  onEvento?: (texto: string) => void
   /** Profundidad de partido (interno). */
   nivel?: number
 }): Promise<TrozoResultado> {
@@ -70,20 +72,24 @@ export async function extraerTrozo(args: {
   let motivo = ''
   for (let intento = 0; intento < 2; intento++) {
     try {
+      const t0 = Date.now()
       const out = await chat(
         [
           { role: 'system', content: EXTRACT_SYSTEM_PROMPT },
           { role: 'user', content: `Proyecto: ${args.projectName}\nTrozo ${args.indice} de ${args.total}\n\n${args.chunk}` },
         ],
-        { json: true, maxTokens: 16_000, signal: args.signal }
+        { json: true, maxTokens: 16_000, effort: 'low', signal: args.signal }
       )
       args.onUsage?.(out.usage)
+      const seg = Math.round((Date.now() - t0) / 1000)
+      args.onEvento?.(`Trozo ${args.indice}${nivel ? ` (parte, nivel ${nivel})` : ''}: la IA respondió en ${seg < 90 ? `${seg} s` : `${Math.floor(seg / 60)} min ${seg % 60} s`} (${out.usage.tokens_out} tokens de salida${out.finish === 'length' ? ', CORTADA por el tope' : ''})`)
       // La respuesta se cortó por el tope de tokens: repetirla igual daría lo mismo; hay que partir el trozo.
       if (out.finish === 'length') throw new Cortado('La respuesta de la IA se cortó')
       return { facts: normalizeFacts(extractJson(out.text)), perdidas: [], partidos: 0, motivo: '' }
     } catch (e) {
       if (args.signal?.aborted) throw e
       motivo = e instanceof Error ? e.message : String(e)
+      args.onEvento?.(`Trozo ${args.indice}: ${e instanceof Cortado ? 'la respuesta llegó cortada' : `no se pudo leer (${motivo.slice(0, 100)})`}. ${nivel < 3 ? 'Se parte en dos y se lee cada mitad.' : 'Se deja para el próximo rastreo.'}`)
       if (e instanceof Cortado || /JSON/i.test(motivo)) break
     }
   }

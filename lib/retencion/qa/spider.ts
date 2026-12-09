@@ -662,7 +662,7 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
       enCurso++
       log.info('ia', `Trozo ${i + 1} de ${chunks.length} enviado a la IA (${Math.round(chunk.length / 1000)} mil caracteres)`)
       try {
-        const r = await extraerTrozo({ chunk, projectName, indice: i + 1, total: chunks.length, signal: pr.signal, onUsage: meter.add })
+        const r = await extraerTrozo({ chunk, projectName, indice: i + 1, total: chunks.length, signal: pr.signal, onUsage: meter.add, onEvento: (t) => log.info('ia', t) })
         done++
         if (r.partidos) {
           log.aviso('ia', `El trozo ${i + 1} era difícil de leer: se partió en ${r.partidos + 1} partes`)
