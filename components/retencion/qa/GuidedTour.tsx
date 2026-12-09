@@ -149,7 +149,7 @@ export default function GuidedTour({
               <span className={s.stepNum}><ShieldCheck className="h-4 w-4" /></span>
               <div>
                 <p className="text-sm font-semibold text-gray-900">Vigilancia</p>
-                <p className="text-sm text-gray-500">Cada día lee las conversaciones nuevas contra las normas y, si algo falla, propone la mejora. Mientras corre, cada nodo se enciende en su paso con su porcentaje. En cada día ves cuántos contactos hubo y cuántos se revisaron y, en cada caso, quién es, qué norma falló y la frase. En el nodo WhatsApp eliges a quién llega el parte de cada mañana (las normas y las cinco respuestas): a los socios, a otros números o a los dos. Los socios pueden preguntarle al agente «¿cuáles son las dudosas?» o pedir «informe» y el cliente.</p>
+                <p className="text-sm text-gray-500">Cada día lee las conversaciones nuevas contra las normas y, si algo falla, propone la mejora. Mientras corre, cada nodo se enciende en su paso con su porcentaje. En cada día ves cuántos contactos hubo y cuántos se revisaron y, en cada caso, quién es, qué norma falló y la frase. En el nodo WhatsApp eliges cuándo se manda el parte (cada día, solo algunos días de la semana o cada varios días, y a qué hora) y a quién llega (las normas y las cinco respuestas): a los socios, a otros números o a los dos. Los socios pueden preguntarle al agente «¿cuáles son las dudosas?», pedir «informe» (el PDF de todos los clientes) o «informe» y el cliente, y hasta cambiarle el horario («mándame el parte a las 9»).</p>
               </div>
             </div>
             <div className={s.stepRow}>

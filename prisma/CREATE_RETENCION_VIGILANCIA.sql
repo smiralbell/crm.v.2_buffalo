@@ -10,3 +10,10 @@ ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_numeros JSONB NOT N
 ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS hallazgos JSONB;
 ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS contacto JSONB;
 ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS actividad JSONB;
+
+-- Cuándo se manda el parte: una sola programación para todos los clientes (una fila, JSON).
+CREATE TABLE IF NOT EXISTS retencion_vig_programa (
+  id INT PRIMARY KEY DEFAULT 1,
+  datos JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

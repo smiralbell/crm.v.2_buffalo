@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const m = vi.hoisted(() => ({
+  query: vi.fn(),
+  notify: vi.fn(),
+  claimDigest: vi.fn(),
+  getPrograma: vi.fn(),
+  runVigilancia: vi.fn(),
+  runWeekly: vi.fn(),
+  latestRunForDay: vi.fn(),
+  saveMessage: vi.fn(),
+}))
+
+vi.mock('@/lib/db', () => ({ query: m.query }))
+vi.mock('@/lib/retencion/qa/store', () => ({ listNormas: vi.fn(async () => []) }))
+vi.mock('@/lib/ops-alerts', () => ({ crmPublicBaseUrl: () => 'https://crm.test', telegramChatIds: () => [] }))
+vi.mock('@/lib/notifications/notify', () => ({ notify: m.notify }))
+vi.mock('@/lib/telegram-agent/store', () => ({ saveMessage: m.saveMessage }))
+vi.mock('@/lib/whatsapp-agent/config', () => ({
+  isAllowedWhatsAppNumber: () => false,
+  allowedWhatsAppNumbers: () => new Set<string>(),
+  isWhatsAppAgentEnabled: () => false,
+  waChatId: (p: string) => Number(p),
+}))
+vi.mock('./pdf', () => ({ renderDailyPdf: vi.fn(), renderWeeklyPdf: vi.fn() }))
+vi.mock('./experiencia', () => ({ parteExperiencia: () => [] }))
+vi.mock('./weekly', () => ({ experienciaSemana: vi.fn(async () => null), lastWeekStart: () => '2026-11-30', runWeekly: m.runWeekly }))
+vi.mock('./runner', () => ({
+  closeOrphans: vi.fn(async () => undefined),
+  dayBounds: () => ({ hasta: new Date('2026-12-09T00:00:00Z') }),
+  runVigilancia: m.runVigilancia,
+  todayMadrid: (now = new Date()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(now),
+  yesterdayMadrid: (now = new Date()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date(now.getTime() - 86_400_000)),
+}))
+vi.mock('./store', () => ({
+  claimDigest: m.claimDigest,
+  getPrograma: m.getPrograma,
+  getVigConfig: vi.fn(async () => ({ wa_socios: true, wa_numeros: [] })),
+  getVigRun: vi.fn(),
+  getWeekly: vi.fn(),
+  hasWeeklyFor: vi.fn(async () => true),
+  lastDigestDay: vi.fn(async () => '2026-12-04'),
+  latestRunForDay: m.latestRunForDay,
+  listConvReviews: vi.fn(),
+  listEnabledProjects: vi.fn(async () => [{ proyecto_id: 'p1', name: 'Vicente' }]),
+  listVigRuns: vi.fn(async () => []),
+  listWeekly: vi.fn(async () => []),
+  openTickets: vi.fn(async () => []),
+}))
+
+import { DEFAULT_PROGRAMA, normalizaPrograma } from './programa'
+import { runDueVigilancia } from './delivery'
+
+/** Madrid en diciembre = UTC+1. */
+const madrid = (iso: string) => new Date(`${iso}+01:00`)
+const revisado = { status: 'ok', trigger: 'cron', estado: 'verde', razones: [], coverage: { total: 3, revisadas: 3, hasta: '2026-12-10T00:00:00Z' }, metrics: { incumplen: 0, dudosas: 0, normas_comprobadas: 4 } }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  m.query.mockResolvedValue({ rows: [] })
+  m.claimDigest.mockResolvedValue(true)
+  m.latestRunForDay.mockResolvedValue(revisado)
+  m.getPrograma.mockResolvedValue(DEFAULT_PROGRAMA)
+})
+
+describe('el parte sale cuando toca', () => {
+  it('cada día a las 8:30: antes de esa hora no, y a esa hora sí (con lo del día anterior)', async () => {
+    await runDueVigilancia(madrid('2026-12-09T08:29:00'))
+    expect(m.notify).not.toHaveBeenCalled()
+    await runDueVigilancia(madrid('2026-12-09T08:30:00'))
+    expect(m.notify).toHaveBeenCalledTimes(1)
+    expect(m.claimDigest).toHaveBeenCalledWith('2026-12-08')
+  })
+
+  it('con otra hora, sale a esa hora', async () => {
+    m.getPrograma.mockResolvedValue(normalizaPrograma({ parte_hora: '10:15' }))
+    await runDueVigilancia(madrid('2026-12-09T09:00:00'))
+    expect(m.notify).not.toHaveBeenCalled()
+    await runDueVigilancia(madrid('2026-12-09T10:15:00'))
+    expect(m.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('solo los días marcados: el miércoles no, el jueves sí', async () => {
+    m.getPrograma.mockResolvedValue(normalizaPrograma({ parte_modo: 'dias', parte_dias: [1, 4] }))
+    await runDueVigilancia(madrid('2026-12-09T09:00:00')) // miércoles
+    expect(m.notify).not.toHaveBeenCalled()
+    expect(m.claimDigest).not.toHaveBeenCalled()
+    await runDueVigilancia(madrid('2026-12-10T09:00:00')) // jueves
+    expect(m.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('cada 3 días desde el 1: el 7 sí, el 8 no', async () => {
+    m.getPrograma.mockResolvedValue(normalizaPrograma({ parte_modo: 'cada_n', parte_cada: 3, parte_ancla: '2026-12-01' }))
+    await runDueVigilancia(madrid('2026-12-08T09:00:00'))
+    expect(m.notify).not.toHaveBeenCalled()
+    await runDueVigilancia(madrid('2026-12-07T09:00:00'))
+    expect(m.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('apagado: no manda nada', async () => {
+    m.getPrograma.mockResolvedValue(normalizaPrograma({ parte_activo: false }))
+    await runDueVigilancia(madrid('2026-12-09T09:00:00'))
+    expect(m.notify).not.toHaveBeenCalled()
+    expect(m.claimDigest).not.toHaveBeenCalled()
+  })
+
+  it('si el mismo día ya salió, no se repite', async () => {
+    m.claimDigest.mockResolvedValue(false)
+    await runDueVigilancia(madrid('2026-12-09T09:00:00'))
+    expect(m.notify).not.toHaveBeenCalled()
+  })
+
+  it('si algo sigue revisando, espera hasta 90 minutos y luego sale con lo que haya', async () => {
+    m.latestRunForDay.mockResolvedValue({ ...revisado, status: 'running' })
+    await runDueVigilancia(madrid('2026-12-09T09:00:00'))
+    expect(m.notify).not.toHaveBeenCalled()
+    await runDueVigilancia(madrid('2026-12-09T10:00:00'))
+    expect(m.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('el mensaje dice cómo pedir el informe', async () => {
+    await runDueVigilancia(madrid('2026-12-09T08:30:00'))
+    const text: string = m.notify.mock.calls[0][0].text
+    expect(text).toContain('«informe»')
+    expect(text).toContain('Vicente')
+  })
+
+  it('si pasan varios días entre un parte y otro, trae cómo salió cada uno', async () => {
+    m.getPrograma.mockResolvedValue(normalizaPrograma({ parte_modo: 'dias', parte_dias: [4] }))
+    await runDueVigilancia(madrid('2026-12-10T09:00:00')) // jueves: el último parte fue el 4
+    const text: string = m.notify.mock.calls[0][0].text
+    expect(text).toContain('Días desde el último parte')
+    expect(text).toContain('🟢')
+  })
+})

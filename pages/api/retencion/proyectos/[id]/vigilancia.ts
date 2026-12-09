@@ -9,9 +9,12 @@ import { listNormas } from '@/lib/retencion/qa/store'
 import { countFuentes } from '@/lib/retencion/vigilancia/normas-store'
 import { isRunning } from '@/lib/retencion/run-control'
 import { dailyPdf, sendTestDigest, weeklyPdf } from '@/lib/retencion/vigilancia/delivery'
+import { isAllowedWhatsAppNumber } from '@/lib/whatsapp-agent/config'
+import { findTeamMemberByPhone } from '@/lib/team-agent/identity'
 import { sinDatosPersonales } from '@/lib/retencion/vigilancia/privacidad'
 import { closeOrphans, remapProject, runVigilancia, stopVigilancia, todayMadrid, vigKey, yesterdayMadrid } from '@/lib/retencion/vigilancia/runner'
-import { getVigConfig, getVigRun, getWeekly, listConvReviews, listVigRuns, listWeekly, openTickets, saveVigConfig } from '@/lib/retencion/vigilancia/store'
+import { describePrograma, proximoParte } from '@/lib/retencion/vigilancia/programa'
+import { getPrograma, getVigConfig, getVigRun, getWeekly, listConvReviews, listVigRuns, listWeekly, openTickets, saveVigConfig, savePrograma } from '@/lib/retencion/vigilancia/store'
 import { experienciaSemana, lastWeekStart, runWeekly } from '@/lib/retencion/vigilancia/weekly'
 
 /** Las cinco preguntas de la última semana: se recalculan solo cuando hay una revisión nueva. */
@@ -42,6 +45,16 @@ const patchSchema = z.object({
   wa_numeros: z.array(z.string().max(40)).max(20).optional(),
 })
 
+/** Cuándo se manda el parte (la misma programación para todos los clientes) */
+const programaSchema = z.object({
+  parte_activo: z.boolean().optional(),
+  parte_modo: z.enum(['diaria', 'dias', 'cada_n']).optional(),
+  parte_dias: z.array(z.number().int().min(1).max(7)).min(1).max(7).optional(),
+  parte_cada: z.number().int().min(2).max(30).optional(),
+  parte_hora: z.string().regex(/^\d{1,2}:\d{1,2}$/).optional(),
+  semanal_dia: z.number().int().min(1).max(7).optional(),
+})
+
 const postSchema = z.object({
   action: z.enum(['run', 'stop', 'map', 'weekly', 'test', 'wa_test']),
   day: z.string().regex(/^(hoy|ayer|\d{4}-\d{2}-\d{2})$/).optional(),
@@ -56,7 +69,7 @@ const postSchema = z.object({
  * Vigilancia del cliente.
  * GET: configuración, días revisados, informes semanales (?run=ID → sus conversaciones; ?pdf=dia:ID|semana:ID → el PDF).
  * ?modelos=1 → los modelos de OpenRouter con su precio (para elegir cuál lee las conversaciones).
- * PATCH: activar / tope / modelo / segunda lectura · POST {action}: run (day hoy|ayer|fecha), stop, map (volver a detectar el MCP),
+ * PATCH: activar / tope / modelo / segunda lectura · PUT: cuándo se manda el parte (programa: cada día, días concretos o cada N días, y la hora; vale para todos los clientes) · POST {action}: run (day hoy|ayer|fecha), stop, map (volver a detectar el MCP),
  * weekly, wa_test (manda ya el último parte a los números del nodo WhatsApp), test (prueba con las últimas `limit` conversaciones y el `model` indicado; no cuenta para el semáforo ni el parte).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -71,15 +84,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const respond = async (status = 200, extra: Record<string, unknown> = {}) => {
       await closeOrphans(proyectoId).catch(() => undefined)
-      const [config, runs, weekly, servers, normas] = await Promise.all([
+      const [config, runs, weekly, servers, normas, programa] = await Promise.all([
         getVigConfig(proyectoId),
         listVigRuns(proyectoId),
         listWeekly(proyectoId),
         listMcpServers(proyectoId),
         listNormas(proyectoId),
+        getPrograma(),
       ])
+      const ahora = new Date()
+      const [hh, mm] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ahora).split(':').map(Number)
+      // Qué números pueden contestar al agente (los socios y el equipo); el resto solo recibe el parte
+      const wa_numeros_info = await Promise.all(
+        config.wa_numeros.map(async (numero) => ({ numero, puede_preguntar: isAllowedWhatsAppNumber(numero) || Boolean(await findTeamMemberByPhone(numero).catch(() => null)) }))
+      )
       return res.status(status).json({
         config,
+        programa,
+        programa_texto: describePrograma(programa),
+        proximo_parte: proximoParte(programa, todayMadrid(ahora), hh * 60 + mm),
+        wa_numeros_info,
         runs,
         weekly,
         running: isRunning(vigKey(proyectoId)),
@@ -128,6 +152,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return respond()
     }
 
+    if (req.method === 'PUT') {
+      const body = programaSchema.parse(req.body || {})
+      const cur = await getPrograma()
+      // «Cada N días» cuenta desde hoy: el primero es hoy (si aún no ha pasado la hora) o dentro de N días
+      const ancla = body.parte_modo === 'cada_n' && (cur.parte_modo !== 'cada_n' || (body.parte_cada != null && body.parte_cada !== cur.parte_cada)) ? { parte_ancla: todayMadrid() } : {}
+      await savePrograma({ ...body, ...ancla })
+      return respond()
+    }
+
     if (req.method === 'POST') {
       const body = postSchema.parse(req.body || {})
       if (body.action === 'stop') {
@@ -140,7 +173,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       if (body.action === 'wa_test') {
         const r = await sendTestDigest(proyectoId)
-        return respond(200, { wa_enviados: r.enviados })
+        return respond(200, { wa_enviados: r.enviados, wa_fallos: r.fallos })
       }
       if (body.action === 'weekly') {
         const id = await runWeekly(proyectoId, lastWeekStart())

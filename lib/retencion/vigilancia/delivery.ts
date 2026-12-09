@@ -1,4 +1,5 @@
 import { query } from '@/lib/db'
+import { isAllowedWhatsAppNumber } from '@/lib/whatsapp-agent/config'
 import { listNormas } from '@/lib/retencion/qa/store'
 import { crmPublicBaseUrl } from '@/lib/ops-alerts'
 import { elegirRevision } from './consulta'
@@ -7,10 +8,12 @@ import { digestLine } from './semaforo'
 import { parteExperiencia } from './experiencia'
 import {
   claimDigest,
+  getPrograma,
   getVigConfig,
   getVigRun,
   getWeekly,
   hasWeeklyFor,
+  lastDigestDay,
   latestRunForDay,
   listConvReviews,
   listEnabledProjects,
@@ -18,11 +21,13 @@ import {
   listWeekly,
   openTickets,
 } from './store'
-import { closeOrphans, dayBounds, runVigilancia, yesterdayMadrid } from './runner'
+import { closeOrphans, dayBounds, runVigilancia, todayMadrid, yesterdayMadrid } from './runner'
+import { describePrograma, diasEntre, horaAMinutos, parteToca } from './programa'
 import { experienciaSemana, lastWeekStart, runWeekly } from './weekly'
 import type { VigRun, ExperienciaMetrics } from './types'
 
 const TZ = 'Europe/Madrid'
+const ESTADO_EMOJI = { verde: '🟢', naranja: '🟠', rojo: '🔴', gris: '⚪' } as const
 
 /* ───────────── PDF ───────────── */
 
@@ -73,7 +78,11 @@ export async function findVigProject(nombre: string): Promise<{ proyecto_id: str
 }
 
 /** El PDF que pide un socio: el del último día revisado o el de la última semana. */
-export async function pdfForProject(proyectoId: string, tipo: 'dia' | 'semana'): Promise<{ buffer: Buffer; filename: string; caption: string } | { error: string }> {
+export async function pdfForProject(
+  proyectoId: string,
+  tipo: 'dia' | 'semana',
+  dia?: string | null
+): Promise<{ buffer: Buffer; filename: string; caption: string } | { error: string }> {
   if (tipo === 'semana') {
     const w = (await listWeekly(proyectoId, 5)).find((x) => x.status === 'ok')
     if (!w) return { error: 'Todavía no hay informe semanal de este cliente.' }
@@ -81,7 +90,9 @@ export async function pdfForProject(proyectoId: string, tipo: 'dia' | 'semana'):
     if (!f) return { error: 'No se pudo generar el PDF.' }
     return { buffer: f.buffer, filename: f.filename, caption: `${f.title} · ${f.proyecto}\n\n${w.output?.resumen || ''}`.slice(0, 1000) }
   }
-  const run = elegirRevision(await listVigRuns(proyectoId, 30))
+  const runs = await listVigRuns(proyectoId, 40)
+  const run = elegirRevision(runs, dia)
+  if (dia && !run) return { error: `No hay una revisión terminada del ${dia} de este cliente.` }
   if (!run) return { error: 'Todavía no hay ninguna revisión terminada de este cliente.' }
   const f = await dailyPdf(run.id)
   if (!f) return { error: 'No se pudo generar el PDF.' }
@@ -122,9 +133,9 @@ async function parteDe(proyectoId: string, name: string, run: VigRun | null): Pr
 /* ───────────── programación ───────────── */
 
 const REVIEW_FROM = 5 * 60 + 30 // 05:30: se revisa el día anterior
-const WEEKLY_FROM = 6 * 60 + 30 // lunes 06:30: informe de la semana anterior
-const DIGEST_AT = 8 * 60 + 30 // 08:30: parte a los socios
-const DIGEST_LATEST = 10 * 60 // si algo sigue revisando, como tarde a las 10:00
+const WEEKLY_FROM = 6 * 60 + 30 // 06:30 del día elegido (lunes por defecto): informe de la semana anterior
+/** El parte sale a la hora elegida; si algo sigue revisando, espera hasta 90 minutos más y sale con lo que haya. */
+const DIGEST_ESPERA = 90
 
 function madridNow(now = new Date()): { minutes: number; dow: number } {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', weekday: 'short' }).formatToParts(now)
@@ -161,8 +172,11 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
     break
   }
 
-  // 2. Los lunes, el informe semanal (cuando ya está revisado el domingo)
-  if (dow === 1 && minutes >= WEEKLY_FROM && !pendingDay && !runningWeekly.rows.length) {
+  const prog = await getPrograma()
+  const hoy = todayMadrid(now)
+
+  // 2. El día elegido (los lunes por defecto), el informe semanal (cuando ya está revisado el domingo)
+  if (dow === prog.semanal_dia && minutes >= WEEKLY_FROM && !pendingDay && !runningWeekly.rows.length) {
     const week = lastWeekStart(now)
     for (const p of projects) {
       if (await hasWeeklyFor(p.proyecto_id, week)) continue
@@ -171,54 +185,122 @@ export async function runDueVigilancia(now = new Date()): Promise<void> {
     }
   }
 
-  // 3. El parte de la mañana: a los socios (de los clientes que lo tienen activado) y a los números elegidos de cada cliente
-  if (minutes >= DIGEST_AT && (!pendingDay || minutes >= DIGEST_LATEST)) {
+  // 3. El parte: a la hora y los días elegidos (cada día a las 8:30 por defecto), a los socios
+  // (de los clientes que lo tienen activado) y a los números elegidos de cada cliente
+  const horaParte = horaAMinutos(prog.parte_hora)
+  if (parteToca(prog, hoy) && minutes >= horaParte && (!pendingDay || minutes >= horaParte + DIGEST_ESPERA)) {
     if (!(await claimDigest(yesterday))) return
-    const fecha = new Date(`${yesterday}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' })
-    const lines: string[] = []
-    const paraSocios: string[] = []
-    for (const p of projects) {
-      const line = await parteDe(p.proyecto_id, p.name, await latestRunForDay(p.proyecto_id, yesterday))
-      const cfg = await getVigConfig(p.proyecto_id)
-      if (cfg.wa_socios) {
-        lines.push(line)
-        paraSocios.push(p.name)
-      }
-      if (cfg.wa_numeros.length) await sendToNumbers(cfg.wa_numeros, [`Vigilancia · ${p.name} · ${fecha}`, '', line].join('\n'))
-    }
-    if (!lines.length) return
-    const example = paraSocios[0]?.split(/\s+/)[0] || 'cliente'
-    const text = [
-      `Vigilancia · ${fecha}`,
-      '',
-      lines.join('\n\n'),
-      '',
-      `Pregúntame lo que quieras: «dudosas ${example}», «qué ha incumplido ${example}» o «qué pasó con» un nombre.`,
-      `Con «informe ${example}» te mando el PDF con todo lo revisado.`,
-      ...(dow === 1 ? [`Ya está el informe de la semana: escribe «mejoras ${example}».`] : []),
-      `${crmPublicBaseUrl()}/retencion`,
-    ].join('\n')
-    const { notify } = await import('@/lib/notifications/notify')
-    await notify({ event: 'vigilancia_diaria', subject: '[CRM] Vigilancia de los clientes', text, url: '/retencion', dedupeKey: `vigilancia-${yesterday}` })
+    const previo = await lastDigestDay(yesterday).catch(() => null)
+    await enviarParte({ projects, yesterday, previo, semanalHoy: dow === prog.semanal_dia })
   }
 }
 
-/** Manda el parte de un cliente a sus números de WhatsApp (uno a uno: si uno falla, siguen los demás). */
-async function sendToNumbers(numeros: string[], text: string): Promise<void> {
-  const { sendWhatsAppText } = await import('@/lib/whatsapp-agent/evolution-api')
-  for (const n of numeros) {
-    await sendWhatsAppText(n, text).catch((e) => console.warn('[vigilancia] parte a …', n.slice(-4), e instanceof Error ? e.message : e))
+const diaCorto = (dayIso: string) => new Date(`${dayIso}T12:00:00Z`).toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'short', day: 'numeric' }).replace('.', '')
+
+/** Si entre un parte y el siguiente pasan varios días: cómo salió cada uno (el detalle va en el parte del último). */
+async function diasSinParte(proyectoId: string, previo: string | null, yesterday: string): Promise<string | null> {
+  if (!previo) return null
+  const hueco = diasEntre(previo, yesterday)
+  if (hueco < 2) return null
+  const dias: string[] = []
+  for (let i = hueco - 1; i >= 1 && dias.length < 13; i--) {
+    const d = new Date(Date.parse(`${yesterday}T12:00:00Z`) - i * 86_400_000).toISOString().slice(0, 10)
+    const run = await latestRunForDay(proyectoId, d)
+    dias.push(`${diaCorto(d)} ${run?.status === 'ok' && run.estado ? ESTADO_EMOJI[run.estado] : '⚪'}`)
   }
+  return dias.length ? `Días desde el último parte: ${dias.join(' · ')}` : null
+}
+
+/** Arma el parte y lo manda: a los números de cada cliente y a los socios (por sus reglas de avisos). */
+async function enviarParte(o: { projects: { proyecto_id: string; name: string }[]; yesterday: string; previo: string | null; semanalHoy: boolean }): Promise<void> {
+  const { projects, yesterday } = o
+  const fecha = new Date(`${yesterday}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' })
+  const lines: string[] = []
+  const paraSocios: string[] = []
+  for (const p of projects) {
+    const hueco = await diasSinParte(p.proyecto_id, o.previo, yesterday).catch(() => null)
+    const line = [hueco, await parteDe(p.proyecto_id, p.name, await latestRunForDay(p.proyecto_id, yesterday))].filter(Boolean).join('\n')
+    const cfg = await getVigConfig(p.proyecto_id)
+    if (cfg.wa_socios) {
+      lines.push(line)
+      paraSocios.push(p.name)
+    }
+    if (cfg.wa_numeros.length) {
+      const cuerpo = [`Vigilancia · ${p.name} · ${fecha}`, '', line].join('\n')
+      await sendToNumbers(cfg.wa_numeros, cuerpo, `Con «informe ${p.name.split(/\s+/)[0]}» te mando el PDF.`)
+      await recordarParte(cfg.wa_numeros.filter(isAllowedWhatsAppNumber), cuerpo, false)
+    }
+  }
+  if (!lines.length) return
+  const example = paraSocios[0]?.split(/\s+/)[0] || 'cliente'
+  const text = [
+    `Vigilancia · ${fecha}`,
+    '',
+    lines.join('\n\n'),
+    '',
+    `Pregúntame lo que quieras: «dudosas ${example}», «qué ha incumplido ${example}» o «qué pasó con» un nombre.`,
+    `Con «informe» te mando el PDF de todos los clientes, o «informe ${example}» el de uno.`,
+    ...(o.semanalHoy ? [`Ya está el informe de la semana: escribe «mejoras ${example}».`] : []),
+    `${crmPublicBaseUrl()}/retencion`,
+  ].join('\n')
+  const { notify } = await import('@/lib/notifications/notify')
+  await notify({ event: 'vigilancia_diaria', subject: '[CRM] Vigilancia de los clientes', text, url: '/retencion', dedupeKey: `vigilancia-${yesterday}` })
+  await recordarParte([], text, true)
+}
+
+/**
+ * El parte sale por fuera de la conversación del agente. Se apunta en su historial para que, cuando el socio conteste
+ * («quiero el informe», «¿y esas cuáles son?»), el agente sepa de qué parte le hablan.
+ */
+async function recordarParte(telefonos: string[], text: string, aSocios: boolean): Promise<void> {
+  try {
+    const { saveMessage } = await import('@/lib/telegram-agent/store')
+    const { allowedWhatsAppNumbers, isWhatsAppAgentEnabled, waChatId } = await import('@/lib/whatsapp-agent/config')
+    const { telegramChatIds } = await import('@/lib/ops-alerts')
+    const nota = `${text}\n[parte de la vigilancia enviado automáticamente]`
+    const chats = new Set<number>()
+    for (const t of telefonos) chats.add(waChatId(t))
+    if (aSocios) {
+      if (isWhatsAppAgentEnabled()) Array.from(allowedWhatsAppNumbers()).forEach((t) => chats.add(waChatId(t)))
+      for (const c of telegramChatIds()) if (Number.isFinite(Number(c))) chats.add(Number(c))
+    }
+    for (const c of Array.from(chats)) await saveMessage(c, null, 'assistant', nota)
+  } catch (e) {
+    console.warn('[vigilancia] no se pudo apuntar el parte en el historial del agente', e instanceof Error ? e.message : e)
+  }
+}
+
+/**
+ * Manda el parte de un cliente a sus números de WhatsApp (uno a uno: si uno falla, siguen los demás).
+ * `pista` solo va a los números que pueden contestar al agente (los socios).
+ */
+async function sendToNumbers(numeros: string[], text: string, pista?: string): Promise<{ enviados: string[]; fallos: { numero: string; error: string }[] }> {
+  const { sendWhatsAppText } = await import('@/lib/whatsapp-agent/evolution-api')
+  const enviados: string[] = []
+  const fallos: { numero: string; error: string }[] = []
+  for (const n of numeros) {
+    const cuerpo = pista && isAllowedWhatsAppNumber(n) ? [text, '', pista].join('\n') : text
+    try {
+      await sendWhatsAppText(n, cuerpo)
+      enviados.push(n)
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e)
+      console.warn('[vigilancia] parte a …', n.slice(-4), error)
+      fallos.push({ numero: n, error })
+    }
+  }
+  return { enviados, fallos }
 }
 
 /** Manda ya el último parte de un cliente a sus números (botón «Probar» del nodo WhatsApp). */
-export async function sendTestDigest(proyectoId: string): Promise<{ enviados: number }> {
+export async function sendTestDigest(proyectoId: string): Promise<{ enviados: number; fallos: { numero: string; error: string }[] }> {
   const cfg = await getVigConfig(proyectoId)
   if (!cfg.wa_numeros.length) throw new Error('Añade al menos un número.')
   const { rows } = await query<{ name: string }>(`SELECT COALESCE(name, 'Proyecto') AS name FROM proyectos WHERE id = $1`, [proyectoId])
   const name = rows[0]?.name || 'Proyecto'
   const run = (await listVigRuns(proyectoId, 30)).find((r) => r.trigger !== 'prueba' && r.status !== 'running')
-  await sendToNumbers(cfg.wa_numeros, [`Vigilancia · ${name} (mensaje de prueba)`, '', await parteDe(proyectoId, name, run || null)].join('\n'))
-  return { enviados: cfg.wa_numeros.length }
+  const cuerpo = [`Vigilancia · ${name} (mensaje de prueba)`, '', await parteDe(proyectoId, name, run || null)].join('\n')
+  const r = await sendToNumbers(cfg.wa_numeros, cuerpo, `Con «informe ${name.split(/\s+/)[0]}» te mando el PDF.`)
+  await recordarParte(r.enviados.filter(isAllowedWhatsAppNumber), cuerpo, false)
+  return { enviados: r.enviados.length, fallos: r.fallos }
 }
-

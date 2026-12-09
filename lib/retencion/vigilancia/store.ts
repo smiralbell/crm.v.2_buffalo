@@ -1,3 +1,4 @@
+import { normalizaPrograma, type VigPrograma } from './programa'
 import { query } from '@/lib/db'
 import type { BrainUsage } from '@/lib/retencion/qa/types'
 import {
@@ -79,6 +80,8 @@ export function ensureVigTables(): Promise<void> {
         )`)
       await query(`CREATE INDEX IF NOT EXISTS retencion_vig_weekly_proyecto ON retencion_vig_weekly (proyecto_id, week_start DESC)`)
       await query(`CREATE TABLE IF NOT EXISTS retencion_vig_digest (day DATE PRIMARY KEY, sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
+      // Cuándo se manda el parte: una sola programación para todos los clientes (una fila)
+      await query(`CREATE TABLE IF NOT EXISTS retencion_vig_programa (id INT PRIMARY KEY DEFAULT 1, datos JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
       // Regla nueva: como mucho las 200 más recientes desde la revisión anterior (antes, 300 por día)
       await query(`ALTER TABLE retencion_vig_config ALTER COLUMN max_conversaciones SET DEFAULT 200`)
       await query(`UPDATE retencion_vig_config SET max_conversaciones = 200 WHERE max_conversaciones = 300 AND updated_at < '2026-12-01'`)
@@ -434,6 +437,30 @@ export async function hasWeeklyFor(proyectoId: string, weekStart: string): Promi
   await ensureVigTables()
   const { rows } = await query(`SELECT 1 FROM retencion_vig_weekly WHERE proyecto_id = $1 AND week_start = $2::date LIMIT 1`, [proyectoId, weekStart])
   return rows.length > 0
+}
+
+/** Cuándo se manda el parte (una programación para todos los clientes). */
+export async function getPrograma(): Promise<VigPrograma> {
+  await ensureVigTables()
+  const { rows } = await query<{ datos: unknown }>(`SELECT datos FROM retencion_vig_programa WHERE id = 1`)
+  return normalizaPrograma(rows[0]?.datos)
+}
+
+export async function savePrograma(patch: Partial<VigPrograma>): Promise<VigPrograma> {
+  const next = normalizaPrograma({ ...(await getPrograma()), ...patch })
+  await query(
+    `INSERT INTO retencion_vig_programa (id, datos, updated_at) VALUES (1, $1::jsonb, NOW())
+     ON CONFLICT (id) DO UPDATE SET datos = EXCLUDED.datos, updated_at = NOW()`,
+    [JSON.stringify(next)]
+  )
+  return next
+}
+
+/** El último día (anterior a `antes`) del que se mandó el parte: de ahí cuenta lo que no se ha contado. */
+export async function lastDigestDay(antes: string): Promise<string | null> {
+  await ensureVigTables()
+  const { rows } = await query<{ day: unknown }>(`SELECT day FROM retencion_vig_digest WHERE day < $1::date ORDER BY day DESC LIMIT 1`, [antes])
+  return rows[0] ? day(rows[0].day) : null
 }
 
 /** Marca el parte del día como enviado. Devuelve false si ya estaba (otro proceso lo mandó). */

@@ -170,9 +170,10 @@ export const AGENT_MODULES: AgentModule[] = [
     nombre: 'Vigilancia de clientes',
     descripcion:
       'Las revisiones diarias de las conversaciones de cada cliente: quién incumple una norma o deja dudas y por qué, normas, informes semanales, coste, y la conversación original por su MCP.',
-    tablas: ['retencion_vig_config', 'retencion_vig_runs', 'retencion_vig_convs', 'retencion_vig_weekly', 'retencion_qa_rules', 'retencion_norma_refs', 'retencion_norma_pruebas', 'retencion_qa_inbox', 'retencion_norma_fuentes', 'retencion_qa_norma_avisos', 'retencion_mcp_servers', 'retencion_qa_brain', 'retencion_qa_preguntas'],
+    tablas: ['retencion_vig_config', 'retencion_vig_programa', 'retencion_vig_runs', 'retencion_vig_convs', 'retencion_vig_weekly', 'retencion_qa_rules', 'retencion_norma_refs', 'retencion_norma_pruebas', 'retencion_qa_inbox', 'retencion_norma_fuentes', 'retencion_qa_norma_avisos', 'retencion_mcp_servers', 'retencion_qa_brain', 'retencion_qa_preguntas'],
     herramientas: [],
     guia: `- Empieza SIEMPRE por vigilancia_casos o vigilancia_estado: ya traen contactos, nombres, DNI, normas y citas. SQL solo si falta algo.
+- El parte de la mañana lo manda el CRM solo, a la hora y los días de retencion_vig_programa (cada día a las 8:30 por defecto; cámbialo con vigilancia_programa, no con SQL). El PDF lo manda vigilancia_pdf (solo el orquestador, no tú).
 - «Contactos» son personas con actividad en el periodo; «revisados» son las que se pudieron leer y comprobar.
 - Experiencia (retencion_vig_convs.experiencia): satisfacción de -1 a 1 al entrar y al salir, qué vino a buscar y si lo consiguió, fricción, naturalidad de 1 a 5 y si acabó en el equipo (porque lo pedía el proceso o porque la IA no supo). No cambia el semáforo.
 - Para leer una conversación entera: mcp_listar y, con las herramientas de ese cliente (p. ej. ver_conversaciones o ver_lead con el teléfono), mcp_usar. Solo lectura.

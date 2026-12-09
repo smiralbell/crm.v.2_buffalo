@@ -9,6 +9,7 @@ import ModelPicker, { shortModel } from './ModelPicker'
 import { ESTADO_LABEL, type ConvReview, type Estado, type TicketAbierto, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
 import { experienciaLine } from '@/lib/retencion/vigilancia/experiencia'
 import CincoPreguntas, { type Semana } from './CincoPreguntas'
+import { DIAS_LETRA, DIAS_NOMBRE, type VigPrograma } from '@/lib/retencion/vigilancia/programa'
 
 type Data = {
   config: VigConfig
@@ -21,6 +22,12 @@ type Data = {
   /** Tickets sin resolver ahora mismo (no los de cuando se revisó) */
   tickets_ahora?: TicketAbierto[]
   experiencia_semana?: Semana | null
+  /** Cuándo se manda el parte (igual para todos los clientes) */
+  programa?: VigPrograma
+  programa_texto?: string
+  proximo_parte?: { dia: string; hora: string } | null
+  /** Qué números pueden contestar al agente (socios y equipo) y cuáles solo reciben el parte */
+  wa_numeros_info?: { numero: string; puede_preguntar: boolean }[]
 }
 type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'whatsapp' | 'pruebas' | 'historial' | null
 type Filtro = 'todas' | 'incumple' | 'dudosa' | 'error' | 'bien'
@@ -83,12 +90,14 @@ function WaDestinos({
   busy,
   onPatch,
   onTest,
+  info,
 }: {
   cfg: VigConfig
   isAdmin: boolean
   busy: string | null
   onPatch: (patch: Partial<Pick<VigConfig, 'wa_socios' | 'wa_numeros'>>) => Promise<unknown>
-  onTest: () => Promise<{ wa_enviados?: number } | null>
+  onTest: () => Promise<{ wa_enviados?: number; wa_fallos?: { numero: string; error: string }[] } | null>
+  info?: { numero: string; puede_preguntar: boolean }[]
 }) {
   const [nuevo, setNuevo] = useState('')
   const [aviso, setAviso] = useState('')
@@ -104,7 +113,14 @@ function WaDestinos({
   const test = async () => {
     setAviso('')
     const r = await onTest()
-    if (r?.wa_enviados != null) setAviso(`Enviado a ${r.wa_enviados} número${r.wa_enviados === 1 ? '' : 's'}. Si no llega, revisa el número (con prefijo de país).`)
+    if (!r) return
+    const fallos = r.wa_fallos || []
+    const ok = r.wa_enviados ?? 0
+    setAviso(
+      fallos.length
+        ? `${ok ? `Enviado a ${ok}. ` : ''}No se pudo mandar a ${fallos.map((x) => `+${x.numero} (${x.error.slice(0, 80)})`).join(', ')}. Revisa el número (con prefijo de país) y que WhatsApp esté conectado.`
+        : `Enviado a ${ok} número${ok === 1 ? '' : 's'}. Si no llega, revisa el número (con prefijo de país).`
+    )
   }
   const disabled = !isAdmin || busy === 'config'
   return (
@@ -129,6 +145,9 @@ function WaDestinos({
             {numeros.map((n) => (
               <span key={n} className="inline-flex items-center gap-1 rounded-full bg-gray-100 py-1 pl-3 pr-1 text-[13px] tabular-nums text-gray-800">
                 +{n}
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${info?.find((x) => x.numero === n)?.puede_preguntar ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-200 text-gray-600'}`}>
+                  {info?.find((x) => x.numero === n)?.puede_preguntar ? 'Puede pedir informes' : 'Solo recibe'}
+                </span>
                 {isAdmin && (
                   <button
                     type="button"
@@ -177,6 +196,154 @@ function WaDestinos({
   )
 }
 
+/** Cuándo se manda el parte: cada día, días concretos o cada N días, y a qué hora. Vale para todos los clientes. */
+function ProgramaParte({
+  programa,
+  proximo,
+  isAdmin,
+  busy,
+  onSave,
+}: {
+  programa: VigPrograma
+  proximo?: { dia: string; hora: string } | null
+  isAdmin: boolean
+  busy: boolean
+  onSave: (patch: Partial<VigPrograma>) => Promise<unknown>
+}) {
+  const disabled = !isAdmin || busy
+  const hoy = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date())
+  const cuando = (dia: string) => {
+    const manana = new Date(Date.parse(`${hoy}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+    if (dia === hoy) return 'hoy'
+    if (dia === manana) return 'mañana'
+    return new Date(`${dia}T12:00:00Z`).toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })
+  }
+  const toggleDia = (d: number) => {
+    const next = programa.parte_dias.includes(d) ? programa.parte_dias.filter((x) => x !== d) : [...programa.parte_dias, d].sort((a, b) => a - b)
+    if (next.length) void onSave({ parte_dias: next })
+  }
+  const MODOS: { id: VigPrograma['parte_modo']; t: string }[] = [
+    { id: 'diaria', t: 'Cada día' },
+    { id: 'dias', t: 'Días concretos' },
+    { id: 'cada_n', t: 'Cada varios días' },
+  ]
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl bg-white p-4 ring-1 ring-black/5" data-tour="programa-parte">
+      <label className="flex cursor-pointer items-center justify-between gap-3">
+        <span>
+          <span className="block text-sm font-medium text-gray-900">¿Cuándo se envía el parte?</span>
+          <span className="block text-[12px] text-gray-500">Es el mismo para todos los clientes. Apagado, se sigue revisando pero no se manda nada.</span>
+        </span>
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-emerald-600"
+          checked={programa.parte_activo}
+          disabled={disabled}
+          onChange={(e) => void onSave({ parte_activo: e.target.checked })}
+        />
+      </label>
+      {programa.parte_activo && (
+        <>
+          <div className="flex flex-wrap gap-1.5">
+            {MODOS.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                disabled={disabled}
+                onClick={() => void onSave({ parte_modo: m.id })}
+                className={`${s.tag} ${programa.parte_modo === m.id ? '!bg-gray-900 !text-white' : ''}`}
+              >
+                {m.t}
+              </button>
+            ))}
+          </div>
+          {programa.parte_modo === 'dias' && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {DIAS_LETRA.map((l, i) => (
+                <button
+                  key={l}
+                  type="button"
+                  title={DIAS_NOMBRE[i]}
+                  aria-label={DIAS_NOMBRE[i]}
+                  aria-pressed={programa.parte_dias.includes(i + 1)}
+                  disabled={disabled}
+                  onClick={() => toggleDia(i + 1)}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full text-[13px] font-medium ring-1 ring-black/5 ${
+                    programa.parte_dias.includes(i + 1) ? 'bg-emerald-600 text-white' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'
+                  }`}
+                >
+                  {l}
+                </button>
+              ))}
+              <button type="button" disabled={disabled} className="ml-1 text-[12px] text-gray-500 underline" onClick={() => void onSave({ parte_dias: [1, 2, 3, 4, 5] })}>
+                Solo laborables
+              </button>
+            </div>
+          )}
+          {programa.parte_modo === 'cada_n' && (
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              Cada
+              <input
+                type="number"
+                min={2}
+                max={30}
+                defaultValue={programa.parte_cada}
+                key={programa.parte_cada}
+                disabled={disabled}
+                onBlur={(e) => {
+                  const n = Math.min(30, Math.max(2, Math.round(Number(e.target.value)) || 2))
+                  if (n !== programa.parte_cada) void onSave({ parte_cada: n })
+                }}
+                className="w-16 rounded-xl border border-gray-200 px-3 py-2 text-center text-sm outline-none focus:border-gray-400"
+              />
+              días, empezando hoy
+            </label>
+          )}
+          <label className="flex flex-wrap items-center gap-2 text-sm text-gray-700">
+            <span className="whitespace-nowrap">A las</span>
+            <input
+              type="time"
+              min="06:00"
+              defaultValue={programa.parte_hora}
+              key={programa.parte_hora}
+              disabled={disabled}
+              onBlur={(e) => e.target.value && e.target.value !== programa.parte_hora && void onSave({ parte_hora: e.target.value })}
+              className="rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400"
+            />
+            <span className="text-[12px] text-gray-400">(hora de Madrid, desde las 6:00)</span>
+          </label>
+        </>
+      )}
+      <div className="flex flex-col gap-2 border-t border-gray-100 pt-3">
+        <label className="flex items-center gap-2 text-sm text-gray-700">
+          El informe de la semana se escribe el
+          <select
+            value={programa.semanal_dia}
+            disabled={disabled}
+            onChange={(e) => void onSave({ semanal_dia: Number(e.target.value) })}
+            className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-gray-400"
+          >
+            {DIAS_NOMBRE.map((n, i) => (
+              <option key={n} value={i + 1}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="text-[12px] text-gray-500">
+          {programa.parte_activo
+            ? proximo
+              ? `Próximo parte: ${cuando(proximo.dia)} a las ${proximo.hora}.`
+              : 'No hay próximo parte.'
+            : 'El parte está apagado: no se manda nada hasta que lo actives.'}{' '}
+          La revisión del día anterior empieza sola a las 5:30; el parte sale a la hora elegida con lo que ya esté revisado (espera hasta 90 minutos si aún sigue revisando).
+          {programa.parte_activo && programa.parte_modo !== 'diaria' && ' Si pasan varios días entre un parte y el siguiente, el mensaje trae además cómo salió cada día intermedio.'}
+        </p>
+      </div>
+    </div>
+  )
+}
+
 const TRIGGER_LABEL: Record<VigRun['trigger'], string> = { cron: 'Automática 5:30', manual: 'A mano', prueba: 'Prueba' }
 type HistFiltro = 'todo' | 'revisiones' | 'pruebas' | 'semanas'
 
@@ -207,7 +374,7 @@ function Historial({ runs, weekly, onRun, onWeek }: { runs: VigRun[]; weekly: Vi
             ['semanas', 'Semanas'],
           ] as [HistFiltro, string][]
         ).map(([k, t]) => (
-          <button key={k} type="button" onClick={() => setF(k)} className={`${s.tag} ${f === k ? 'bg-gray-900 text-white' : ''}`}>
+          <button key={k} type="button" onClick={() => setF(k)} className={`${s.tag} ${f === k ? '!bg-gray-900 !text-white' : ''}`}>
             {t}
           </button>
         ))}
@@ -342,7 +509,7 @@ function ConvList({ convs, filtro, onFiltro, empty }: { convs: ConvReview[] | nu
         <p className={s.secTitle}>Contacto por contacto</p>
         <div className="flex flex-wrap gap-1">
           {(['todas', 'incumple', 'dudosa', 'error', 'bien'] as Filtro[]).map((f) => (
-            <button key={f} type="button" onClick={() => onFiltro(f)} className={`${s.tag} ${filtro === f ? 'bg-gray-900 text-white' : ''}`}>
+            <button key={f} type="button" onClick={() => onFiltro(f)} className={`${s.tag} ${filtro === f ? '!bg-gray-900 !text-white' : ''}`}>
               {{ todas: 'Todas', incumple: 'Incumplen', dudosa: 'Dudosas', error: 'Sin leer', bien: 'Bien' }[f]}
             </button>
           ))}
@@ -458,7 +625,7 @@ export default function VigilanciaPanel({
     return () => clearInterval(t)
   }, [running, weeklyRunning, load])
 
-  const call = async (key: string, method: 'POST' | 'PATCH', body: unknown) => {
+  const call = async (key: string, method: 'POST' | 'PATCH' | 'PUT', body: unknown) => {
     setBusy(key)
     setErr('')
     try {
@@ -466,7 +633,7 @@ export default function VigilanciaPanel({
       const d = await readJson<any>(res)
       if (d.config) setData(d as Data)
       if (!res.ok) throw new Error(d.error || 'Error')
-      return d as Data & { run_id?: string; weekly_id?: string; wa_enviados?: number }
+      return d as Data & { run_id?: string; weekly_id?: string; wa_enviados?: number; wa_fallos?: { numero: string; error: string }[] }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error')
       return null
@@ -701,7 +868,7 @@ export default function VigilanciaPanel({
                   : !cfg?.enabled
                     ? 'Apagado · activa la vigilancia'
                     : waDestinos
-                      ? `${waDestinos} · 8:30`
+                      ? `${waDestinos} · ${data?.programa?.parte_activo === false ? 'parte apagado' : data?.programa?.parte_hora || '8:30'}`
                       : 'Sin destinatarios'
               }
               state={isTest || !cfg?.enabled ? 'dim' : waDestinos ? 'done' : 'error'}
@@ -748,7 +915,7 @@ export default function VigilanciaPanel({
             {sheet === 'disparador' && cfg && (
               <>
                 <p className="text-sm text-gray-600">
-                  Cada día a las 5:30 se revisa el día anterior entero. A las 8:30 llega el parte por WhatsApp (a los socios y/o a los números del nodo WhatsApp) y los lunes, además, el informe de la semana.
+                  Cada día a las 5:30 se revisa el día anterior entero. {data?.programa_texto ? `${data.programa_texto}` : 'A las 8:30'} llega el parte por WhatsApp (a los socios y/o a los números del nodo WhatsApp) y {data?.programa ? `los ${DIAS_NOMBRE[data.programa.semanal_dia - 1]}` : 'los lunes'}, además, el informe de la semana. El horario del parte se cambia en el nodo WhatsApp.
                 </p>
                 <div className={ws.field}>
                   <label>Vigilancia</label>
@@ -934,7 +1101,7 @@ export default function VigilanciaPanel({
                         key={r.id}
                         type="button"
                         onClick={() => setRunId(r.id)}
-                        className={`${s.tag} ${shown?.id === r.id ? 'bg-gray-900 text-white' : ''} inline-flex items-center gap-1.5`}
+                        className={`${s.tag} ${shown?.id === r.id ? '!bg-gray-900 !text-white' : ''} inline-flex items-center gap-1.5`}
                       >
                         <span className={`h-1.5 w-1.5 rounded-full ${r.estado ? DOT[r.estado] : r.status === 'running' ? 'bg-sky-400' : 'bg-gray-300'}`} />
                         {dia(r.day)}
@@ -1047,7 +1214,7 @@ export default function VigilanciaPanel({
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {data?.weekly.slice(0, 8).map((w) => (
-                    <button key={w.id} type="button" onClick={() => setWeekId(w.id)} className={`${s.tag} ${week?.id === w.id ? 'bg-gray-900 text-white' : ''}`}>
+                    <button key={w.id} type="button" onClick={() => setWeekId(w.id)} className={`${s.tag} ${week?.id === w.id ? '!bg-gray-900 !text-white' : ''}`}>
                       Semana del {dia(w.week_start)}
                       {w.status === 'running' ? ' · escribiendo' : w.status === 'error' ? ' · falló' : ''}
                     </button>
@@ -1127,7 +1294,7 @@ export default function VigilanciaPanel({
                 {cfg && !cfg.enabled && (
                   <div className="flex flex-col gap-2 rounded-2xl bg-amber-50 px-3 py-3 text-[13px] text-amber-900">
                     <p>
-                      Está apagado porque <b>la vigilancia diaria no está activada</b>: el parte de WhatsApp sale de ella, así que sin vigilancia no hay parte. Actívala y mañana a las 8:30 llegará el primero.
+                      Está apagado porque <b>la vigilancia diaria no está activada</b>: el parte de WhatsApp sale de ella, así que sin vigilancia no hay parte. Actívala y llegará el primero a la hora elegida.
                     </p>
                     {isAdmin && (
                       <button type="button" className={ws.hudBtn} disabled={busy === 'config'} onClick={() => void call('config', 'PATCH', { enabled: true })}>
@@ -1137,6 +1304,15 @@ export default function VigilanciaPanel({
                     )}
                   </div>
                 )}
+                {data?.programa && (
+                  <ProgramaParte
+                    programa={data.programa}
+                    proximo={data.proximo_parte}
+                    isAdmin={isAdmin}
+                    busy={busy === 'programa'}
+                    onSave={(patch) => call('programa', 'PUT', patch)}
+                  />
+                )}
                 {cfg && (
                   <WaDestinos
                     cfg={cfg}
@@ -1144,16 +1320,17 @@ export default function VigilanciaPanel({
                     busy={busy}
                     onPatch={(patch) => call('config', 'PATCH', patch)}
                     onTest={() => call('wa_test', 'POST', { action: 'wa_test' })}
+                    info={data?.wa_numeros_info}
                   />
                 )}
                 <p className="text-sm text-gray-600">
-                  Cada mañana a las 8:30 los socios (si está activado) reciben un solo mensaje con el semáforo de todos los clientes con vigilancia. Los números de arriba reciben solo la línea de este cliente. Así queda:
+                  A la hora elegida arriba, los socios (si está activado) reciben un solo mensaje con el semáforo de todos los clientes con vigilancia. Los números de arriba reciben solo la línea de este cliente. Así queda:
                 </p>
                 <pre className="whitespace-pre-wrap rounded-2xl bg-gray-50 p-3 text-[12px] leading-relaxed text-gray-700">
-                  {`Vigilancia · lunes 30 nov\n\n🟢 Vicente: 47 de 47 contactos revisados · 0 incumplen · 0 dudosas · 6 normas · 91% resueltas · 4 a una persona\n🟠 Clínica: 31 de 31 contactos revisados · 2 incumplen · 1 dudosa · 6 normas · 74% resueltas · 9 a una persona\n\nPregúntame lo que quieras: «dudosas Vicente», «qué ha incumplido Clínica» o «qué pasó con» un nombre.\nCon «informe Vicente» te mando el PDF con todo lo revisado.`}
+                  {`Vigilancia · lunes 30 nov\n\n🟢 Vicente: 47 de 47 contactos revisados · 0 incumplen · 0 dudosas · 6 normas · 91% resueltas · 4 a una persona\n🟠 Clínica: 31 de 31 contactos revisados · 2 incumplen · 1 dudosa · 6 normas · 74% resueltas · 9 a una persona\n\nPregúntame lo que quieras: «dudosas Vicente», «qué ha incumplido Clínica» o «qué pasó con» un nombre.\nCon «informe» te mando el PDF de todos los clientes, o «informe Vicente» el de uno.`}
                 </pre>
                 <p className="text-[13px] text-gray-500">
-                  El PDF solo se manda si se pide por WhatsApp: «informe {'<cliente>'}» manda el del día (con una ficha por caso y todos los contactos) y «mejoras {'<cliente>'}» el de la semana. Los socios pueden además preguntar por cualquier caso (quién, qué pasó, qué norma y la frase). Preguntar y pedir el PDF solo funciona desde el móvil de un socio, porque llevan nombres y DNI; los números añadidos aquí solo reciben el parte, sin datos personales. El mensaje de los socios se ajusta en Avisos («Vigilancia de los clientes»).
+                  El PDF solo se manda si se pide por WhatsApp: «informe» manda el del día de todos los clientes, «informe {'<cliente>'}» el de uno (con una ficha por caso y todos los contactos; también «el informe de ayer») y «mejoras {'<cliente>'}» el de la semana. También se les puede pedir por WhatsApp que cambien el horario («mándame el parte a las 9»). Los socios pueden además preguntar por cualquier caso (quién, qué pasó, qué norma y la frase). Preguntar y pedir el PDF solo funciona desde el móvil de un socio, porque llevan nombres y DNI; los números añadidos aquí solo reciben el parte, sin datos personales. El mensaje de los socios se ajusta en Avisos («Vigilancia de los clientes»).
                 </p>
               </>
             )}
@@ -1241,7 +1418,7 @@ export default function VigilanciaPanel({
                       />
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {[10, 20, 50, 100, 200, 500, 1000].map((n) => (
-                          <button key={n} type="button" disabled={Boolean(current)} onClick={() => setTestLimit(n)} className={`${s.tag} ${testLimit === n ? 'bg-gray-900 text-white' : ''}`}>
+                          <button key={n} type="button" disabled={Boolean(current)} onClick={() => setTestLimit(n)} className={`${s.tag} ${testLimit === n ? '!bg-gray-900 !text-white' : ''}`}>
                             {n}
                           </button>
                         ))}
