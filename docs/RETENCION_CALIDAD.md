@@ -30,6 +30,8 @@ Fases y peso en el progreso: CRM 5 %, repositorio 25 %, MCP 10 %, IA 40 %, hueco
 2. **Juntar:** los hechos se fusionan sin IA. Lo repetido se une y el detalle se suma, sin recortarlo. La IA solo escribe el resumen, la identidad, los objetivos y los huecos, y consolida las normas. Si no consolida, se quedan todas las candidatas.
 3. **Guardar:** el cerebro guarda el detalle completo de cada entrada, agente, herramienta, flujo, modelo, integración, modo y conocimiento. También guarda los hechos sin fusionar (`facts`) y el texto de todo lo leído (`retencion_qa_docs`, solo la última versión) para los siguientes flujos.
 
+**Descargar:** en la hoja del nodo Cerebro, «Descargar el cerebro (documento)» baja un `.md` con todo (resumen, identidad, entradas, agentes, herramientas, flujos, normas, huecos, cobertura y nota del examen, con fuentes y citas). API: `GET .../cerebro?download=1`.
+
 En pantalla sale primero el resumen. Debajo, «Todo el sistema» despliega cada apartado y cada elemento con su detalle y sus fuentes, y «Lo leído» lista los documentos guardados.
 
 ### Modelo y coste
@@ -74,6 +76,8 @@ Mapa: **A mano** y **Desde tareas** → **Filtro** → **Normas** y **Referencia
 - **Desde tareas:** se eligen tareas del proyecto (`project_dev_tasks`) y se guarda una copia de su texto; volver a añadirla la actualiza.
 - **Filtro:** primero sin IA (quita lo vacío y lo repetido aunque cambien tildes o mayúsculas, recorta lo enorme y aplica un tope total) y después con IA: extrae los puntos, une los que dicen lo mismo, los compara con las normas activas y separa normas (se comprueban leyendo una conversación), referencias (contexto del sistema que no se ve en una conversación) y lo que sobra. Al pulsar el nodo se ve exactamente lo que leerá la IA. El coste sale en directo y se puede parar. La hoja enseña los tres pasos (filtro sin IA, sacar los puntos, unir y comparar) con su estado y lo que hizo cada uno. Los trozos son de 12 mil caracteres para que la respuesta no se corte; la respuesta se lee aunque llegue con texto alrededor o cortada (se rescatan los puntos completos), un trozo sin respuesta válida se reintenta una vez y, si sigue fallando, se salta y se avisa. Si la unión falla, se muestran los puntos sin unir en vez de perderlo todo.
 - **Normas:** cada punto aprobado entra como norma activa (o sustituye a otra). Nada cuenta sin aprobación.
+
+**Cómo se enciende el mapa:** de izquierda a derecha. Las entradas se ponen en verde al tener texto; el filtro late (con su porcentaje y el paso en curso) mientras trabaja; las cajas finales (Normas y Referencias) esperan («Esperando al filtro») y solo se encienden, una tras otra, cuando el filtro ha terminado y no queda ningún punto por decidir. Normas se queda en blanco mientras haya propuestas por revisar en la bandeja. Si no hay nada que filtrar, valen por lo que ya hay (`lib/retencion/qa/normas-cadena.ts`).
 - **Referencias:** se pasan al auditor al revisar cada conversación, separadas de las normas.
 
 Tablas: `retencion_norma_fuentes`, `retencion_norma_unif`, `retencion_norma_refs`. API: `/api/retencion/proyectos/[id]/normas-fuentes`.

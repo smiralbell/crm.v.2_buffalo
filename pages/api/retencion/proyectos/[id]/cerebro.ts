@@ -4,6 +4,9 @@ import { requireAuthAPI } from '@/lib/auth'
 import { assertProjectAccess } from '@/lib/project-access'
 import { assertRetencionEligible } from '@/lib/retencion/eligibility'
 import { listMcpServers } from '@/lib/retencion/mcp/store'
+import { query } from '@/lib/db'
+import { brainFileName, brainToMarkdown } from '@/lib/retencion/qa/brain-doc'
+import { upgradeBrain } from '@/lib/retencion/qa/brain-format'
 import { ejecutarPruebaSuelta } from '@/lib/retencion/qa/prueba'
 import { githubConfigured, localReposAllowed } from '@/lib/retencion/qa/repo-reader'
 import { defaultRepo, estimateSpider, startSpider } from '@/lib/retencion/qa/spider'
@@ -25,7 +28,7 @@ const preguntaSchema = z.object({
 
 /**
  * Cerebro del proyecto (calidad).
- * GET: estado y cerebro (?estimate=1 coste estimado · ?docs=1 lo que se leyó · ?log=1&after=N registro del rastreo · ?preguntas=1 preguntas de control)
+ * GET: estado y cerebro (?download=1 el cerebro como documento Markdown · ?estimate=1 coste estimado · ?docs=1 lo que se leyó · ?log=1&after=N registro del rastreo · ?preguntas=1 preguntas de control)
  * PATCH: repositorio, paso del tutorial y rastreo diario · POST {action:'start', completo?}: lanza la araña (solo lo nuevo, o todo con completo);
  * {action:'stop'} · {action:'pregunta_add'|'pregunta_del'} · {action:'prueba'}: examen del cerebro sin volver a rastrear.
  */
@@ -57,6 +60,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === 'GET') {
+      if (req.query.download) {
+        const row = await getBrainRow(proyectoId)
+        const brain = upgradeBrain(row.brain)
+        if (!brain) return res.status(404).json({ error: 'Todavía no hay cerebro: lanza el rastreo primero.' })
+        const proj = await query<{ name: string }>(`SELECT name FROM proyectos WHERE id = $1`, [proyectoId])
+        const nombre = proj.rows[0]?.name || 'Proyecto'
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8')
+        res.setHeader('Content-Disposition', `attachment; filename="${brainFileName(nombre, row.version)}"`)
+        return res.status(200).send(brainToMarkdown(brain, { proyecto: nombre, version: row.version }))
+      }
       if (req.query.estimate) return res.status(200).json({ estimate: await estimateSpider(proyectoId) })
       if (req.query.docs) return res.status(200).json({ docs: await listBrainDocs(proyectoId) })
       if (req.query.preguntas) return res.status(200).json({ preguntas: await listPreguntas(proyectoId) })
