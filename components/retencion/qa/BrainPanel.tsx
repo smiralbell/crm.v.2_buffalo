@@ -211,6 +211,7 @@ export default function BrainPanel({
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               Rastreando · {progress}%
+              {b?.usage && <span className="text-gray-400" title="Lo gastado en IA en este rastreo, al momento">· {usd(b.usage.cost_usd)} · {b.usage.calls} {b.usage.calls === 1 ? 'llamada' : 'llamadas'}</span>}
             </>
           ) : brain ? (
             <>
@@ -332,6 +333,7 @@ export default function BrainPanel({
           <span className={s.pill}>
             <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
             <span className="max-w-[60vw] truncate">{current.detail || PHASE_LABEL[current.id]}</span>
+            {b?.usage && <span className="shrink-0 text-gray-400">· {usd(b.usage.cost_usd)}</span>}
           </span>
         </div>
       )}

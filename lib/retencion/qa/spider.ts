@@ -76,6 +76,8 @@ class Progress {
   current: BrainPhaseId | null = null
   fraction = 0
   stop = false
+  /** Lo gastado hasta ahora: se guarda con cada latido para verlo en directo. */
+  usage: (() => BrainUsage) | null = null
   private last = 0
   private ac = new AbortController()
   private timer: ReturnType<typeof setInterval>
@@ -87,7 +89,7 @@ class Progress {
   ) {
     // Mientras la IA piensa no hay pasos; el latido mantiene vivo el rastreo y deja ver una orden de parar.
     this.timer = setInterval(() => {
-      void heartbeatSpider(proyectoId, seq)
+      void heartbeatSpider(proyectoId, seq, this.usage?.())
         .then((parar) => parar && this.parar())
         .catch(() => undefined)
     }, LATIDO_MS)
@@ -148,7 +150,7 @@ class Progress {
     const now = Date.now()
     if (!force && now - this.last < 700) return
     this.last = now
-    const parar = await saveSpiderProgress(this.proyectoId, this.seq, computeProgress(this.phases, this.current, this.fraction), this.phases)
+    const parar = await saveSpiderProgress(this.proyectoId, this.seq, computeProgress(this.phases, this.current, this.fraction), this.phases, this.usage?.())
     if (parar) {
       this.parar()
       throw this.parado()
@@ -433,6 +435,7 @@ async function runSpider(proyectoId: string, mode: SpiderMode, seq: number, trig
 async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number, trigger: SpiderTrigger, log: SpiderLog, pr: Progress): Promise<string> {
   const model = qaModel()
   const meter = new UsageMeter(model)
+  pr.usage = () => meter.u
   const row = await getBrainRow(proyectoId)
   const prevFacts = factsOrNull(row.facts)
   const prev = parseState(row.spider_state)
@@ -641,7 +644,23 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
   try {
     if (!chunks.length) throw new Error('No hay nada que leer: conecta un repositorio o un MCP.')
     let done = 0
+    let enCurso = 0
+    const t0 = Date.now()
+    const dur = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`)
+    // Cada trozo tarda 1–3 minutos: mientras tanto se ve que sigue vivo (tiempo, trozos en curso y coste) y no parece colgado
+    let ultimoAviso = Date.now()
+    const tick = setInterval(() => {
+      if (!enCurso) return
+      void pr.step(0.7 * (done / chunks.length), `Trozo ${done} de ${chunks.length} · ${enCurso} en curso · ${dur(Date.now() - t0)}`).catch(() => undefined)
+      if (Date.now() - ultimoAviso >= 60_000) {
+        ultimoAviso = Date.now()
+        log.info('ia', `Sigue trabajando: ${done} de ${chunks.length} trozos listos, ${enCurso} en curso (${dur(Date.now() - t0)}). Cada trozo tarda 1–3 minutos: es normal.${meter.u.cost_usd == null ? '' : ` Gastado hasta ahora: ${meter.u.cost_usd.toFixed(4)} $.`}`)
+      }
+    }, 5000)
+    tick.unref?.()
     const resultados = await mapLimit(chunks, EXTRACT_PARALLEL, async (chunk, i) => {
+      enCurso++
+      log.info('ia', `Trozo ${i + 1} de ${chunks.length} enviado a la IA (${Math.round(chunk.length / 1000)} mil caracteres)`)
       try {
         const r = await extraerTrozo({ chunk, projectName, indice: i + 1, total: chunks.length, signal: pr.signal, onUsage: meter.add })
         done++
@@ -655,8 +674,10 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
       } catch (e) {
         pr.rethrowStop(e)
         throw e
+      } finally {
+        enCurso--
       }
-    })
+    }).finally(() => clearInterval(tick))
     for (const r of resultados) {
       r.perdidas.forEach((p) => perdidas.add(p))
       if (r.perdidas.length) trozosFallidos++

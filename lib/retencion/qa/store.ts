@@ -316,7 +316,7 @@ export async function claimSpiderRun(proyectoId: string, trigger: 'manual' | 'au
   const { rows } = await query<{ run_seq: number }>(
     `UPDATE retencion_qa_brain
        SET status = 'running', progress = 0, phases = $2::jsonb, error = NULL, cancel_requested = FALSE,
-           run_seq = run_seq + 1, trigger = $3,
+           run_seq = run_seq + 1, trigger = $3, usage = NULL,
            started_at = NOW(), finished_at = NULL, updated_at = NOW()
      WHERE proyecto_id = $1 AND status <> 'running'
      RETURNING run_seq`,
@@ -352,20 +352,20 @@ export async function requestSpiderStop(proyectoId: string): Promise<boolean> {
  * Guarda el progreso y devuelve si hay que parar: lo han pedido, o este rastreo ya no es el vigente
  * (lo cerraron por llevar mucho sin señales, o empezó otro). Así uno viejo nunca escribe encima.
  */
-export async function saveSpiderProgress(proyectoId: string, runSeq: number, progress: number, phases: BrainPhase[]): Promise<boolean> {
+export async function saveSpiderProgress(proyectoId: string, runSeq: number, progress: number, phases: BrainPhase[], usage?: BrainUsage | null): Promise<boolean> {
   const { rows } = await query<{ cancel_requested: boolean }>(
-    `UPDATE retencion_qa_brain SET progress = $3, phases = $4::jsonb, updated_at = NOW()
+    `UPDATE retencion_qa_brain SET progress = $3, phases = $4::jsonb, usage = COALESCE($5::jsonb, usage), updated_at = NOW()
       WHERE proyecto_id = $1 AND run_seq = $2 AND status = 'running' RETURNING cancel_requested`,
-    [proyectoId, runSeq, progress, JSON.stringify(phases)]
+    [proyectoId, runSeq, progress, JSON.stringify(phases), usage ? JSON.stringify(usage) : null]
   )
   return rows[0] ? Boolean(rows[0].cancel_requested) : true
 }
 
 /** Latido: mientras la IA piensa, el rastreo sigue vivo. Devuelve si hay que parar. */
-export async function heartbeatSpider(proyectoId: string, runSeq: number): Promise<boolean> {
+export async function heartbeatSpider(proyectoId: string, runSeq: number, usage?: BrainUsage | null): Promise<boolean> {
   const { rows } = await query<{ cancel_requested: boolean }>(
-    `UPDATE retencion_qa_brain SET updated_at = NOW() WHERE proyecto_id = $1 AND run_seq = $2 AND status = 'running' RETURNING cancel_requested`,
-    [proyectoId, runSeq]
+    `UPDATE retencion_qa_brain SET usage = COALESCE($3::jsonb, usage), updated_at = NOW() WHERE proyecto_id = $1 AND run_seq = $2 AND status = 'running' RETURNING cancel_requested`,
+    [proyectoId, runSeq, usage ? JSON.stringify(usage) : null]
   )
   return rows[0] ? Boolean(rows[0].cancel_requested) : true
 }
