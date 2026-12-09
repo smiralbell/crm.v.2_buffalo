@@ -793,7 +793,7 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     })
     if (added) normasNuevas++
   }
-  if (normasNuevas) log.ok('ia', `${normasNuevas} normas nuevas propuestas (esperan aprobación)`)
+  if (normasNuevas) log.ok('ia', `${normasNuevas} normas nuevas propuestas (esperan en Normas → Propuestas para pasar al filtro)`)
 
   /* 6 · Prueba: el cerebro se examina */
   await pr.start('prueba', 'Preparando las preguntas')

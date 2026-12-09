@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, ClipboardList, Filter, GraduationCap, ListChecks, Loader2, PenLine, RefreshCw, Sparkles, Square, X } from 'lucide-react'
+import { BookOpen, ClipboardList, Filter, GraduationCap, Lightbulb, ListChecks, Loader2, PenLine, RefreshCw, Sparkles, Square, X } from 'lucide-react'
 import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
-import { readJson } from './http'
 import { FanWire, FlowNode, ProgressRing } from './FlowBits'
 import NormasSheet from './NormasSheet'
 import { useNormasSalud } from './NormaSalud'
@@ -12,27 +11,28 @@ import { filtroHecho, salidasListas } from '@/lib/retencion/qa/normas-cadena'
 /** Las hojas del flujo de normas: sus cinco nodos. */
 export type NormasSheetId = 'normas' | NormasModo | null
 
-const NORMAS_MODOS: NormasModo[] = ['manual', 'tareas', 'filtro', 'referencias']
+const NORMAS_MODOS: NormasModo[] = ['manual', 'tareas', 'propuestas', 'filtro', 'referencias']
 const isNormasModo = (v: NormasSheetId): v is NormasModo => (NORMAS_MODOS as unknown[]).includes(v)
 
 const SHEET_TITLE: Record<NonNullable<NormasSheetId>, [string, string]> = {
   normas: ['Lo que tiene que cumplir', 'Normas'],
   manual: ['Entrada de normas', 'A mano'],
   tareas: ['Entrada de normas', 'Desde tareas'],
+  propuestas: ['Entrada de normas', 'Propuestas'],
   filtro: ['Normas', 'Filtro y unificación'],
   referencias: ['Contexto para el auditor', 'Referencias'],
 }
 
 const PASOS_TUTORIAL: { t: string; d: string }[] = [
   { t: 'Qué son las normas', d: 'Lo que el agente de IA tiene que cumplir. Cada día, Vigilancia lee las conversaciones y las llamadas y comprueba cada norma leyéndolas. Una norma buena es una sola idea, con cifras exactas, y se puede comprobar leyendo.' },
-  { t: '1 · Entradas: «A mano» y «Desde tareas»', d: 'Pega lo que te hayan dado (listas de normas, registros de cambios, notas de reuniones) o elige las tareas del proyecto que cuentan cómo debe comportarse el agente. Puede venir largo, repetido y desordenado.' },
+  { t: '1 · Entradas: «A mano», «Propuestas» y «Desde tareas»', d: 'Pega lo que te hayan dado (listas de normas, registros de cambios, notas de reuniones), elige las tareas del proyecto que cuentan cómo debe comportarse el agente o pasa las «Propuestas»: las normas que el cerebro, Vigilancia y los tickets sugieren por su cuenta. Puede venir largo, repetido y desordenado.' },
   { t: '2 · Filtro: sin IA y con IA', d: 'Primero quita lo vacío y lo repetido. Luego la IA lo parte en puntos de una sola idea, une los que dicen lo mismo y, con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara y le añade «por qué existe» y «cómo se comprueba». Lo que no se puede comprobar leyendo (cambios técnicos…) pasa a referencia.' },
   { t: '3 · Tú decides cada punto', d: 'Pestañas: Normas (se crean al aprobarlas), Referencias, Sobran, Retirar y Sin cambios. Nada cambia hasta que lo decides. Puedes editar el texto antes de aprobar.' },
   { t: '4 · Revisar las normas activas', d: 'El botón «Revisar las normas activas» vuelve a leer las normas que ya tienes: quita las repetidas o que no tienen sentido como norma, y mejora el resto con el contexto del proyecto. Las retiradas no se borran: se pueden reactivar.' },
   { t: '5 · Probar una norma antes de aprobarla', d: 'En cada norma nueva o mejorada, «Probar con conversaciones reales» lee una muestra de conversaciones que Vigilancia ya revisó y te dice qué habría pasado: «con esta norma, 3 de 20 habrían fallado», con ejemplos y su cita. Si salta demasiado, está mal escrita o el agente falla de verdad; si no se puede comprobar, es una referencia. No cambia nada: solo lee.' },
   { t: '6 · Cómo van las normas', d: 'En el nodo Normas, cada norma activa muestra cuántas veces ha avisado en los últimos 30 días, cuántos fueron falsa alarma y si nunca salta. «Revisar las activas» usa esos datos: reescribe las que dan falsas alarmas y no retira una norma solo porque nunca falle.' },
   { t: '7 · Avisos de «posiblemente desactualizada»', d: 'El cerebro se rastrea cada día. Si cambia algo del sistema (una herramienta nueva o quitada, otro flujo, otro horario) y eso afecta a una norma, se marca en ámbar con qué cambió y por qué. No se toca nada sola: la reescribes, la retiras o ignoras el aviso. Si cambias la norma, el aviso desaparece.' },
-  { t: '8 · Salidas: «Normas» y «Referencias»', d: 'Las normas activas llegan a Vigilancia con su contexto. Las referencias no se valoran: solo ayudan al auditor a entender el sistema (por ejemplo, a dónde llega un error). «Apuntar un cambio» en el nodo Normas sirve para cambios sueltos.' },
+  { t: '8 · Salidas: «Normas» y «Referencias»', d: 'Las normas activas llegan a Vigilancia con su contexto. Las referencias no se valoran: solo ayudan al auditor a entender el sistema (por ejemplo, a dónde llega un error). El nodo Normas solo enseña las ya aprobadas: lo nuevo nunca llega a él sin pasar por el filtro. Un cambio suelto se apunta en «A mano».' },
 ]
 
 function Tutorial({ onClose }: { onClose: () => void }) {
@@ -76,14 +76,13 @@ export default function NormasPanel({
   const nr = nf.resumen
   const unif = nf.data?.unif
   const unifPct = unif?.progress ? Math.round((unif.progress.done / Math.max(1, unif.progress.total)) * 100) : 0
-  const [pendientes, setPendientes] = useState<number | null>(null)
   const [tutorial, setTutorial] = useState(false)
   const salud = useNormasSalud(proyectoId)
   const desactualizadas = salud.data?.avisos.length ?? 0
 
   // Las normas y las referencias son el FINAL del flujo: solo se encienden cuando el filtro ha terminado y no
   // queda nada por decidir. Si no hay nada que filtrar (todo entró por otras vías), valen por lo que ya hay.
-  const cadena = { cargado: Boolean(nf.data), filtrando: nf.running, fuentes: nr.manual + nr.tareas, unif: unif?.status ?? null, porDecidir: nr.porDecidir }
+  const cadena = { cargado: Boolean(nf.data), filtrando: nf.running, fuentes: nr.manual + nr.tareas + nr.propuestasPasadas, unif: unif?.status ?? null, porDecidir: nr.porDecidir }
   const filtroListo = filtroHecho(cadena)
   const cadenaLista = salidasListas(cadena)
   const [salidaLista, setSalidaLista] = useState(false)
@@ -104,14 +103,6 @@ export default function NormasPanel({
     const t = setTimeout(() => setSalidaLista(true), 700)
     return () => clearTimeout(t)
   }, [cadenaLista, nf.data])
-
-  // Propuestas de normas por revisar (para el nodo «Normas»)
-  useEffect(() => {
-    fetch(`/api/retencion/proyectos/${proyectoId}/flujo-cambios`)
-      .then(async (r) => (r.ok ? ((await readJson<any>(r)) as { flow: { inbox: { estado: string }[] } }).flow : null))
-      .then((f) => setPendientes(f ? f.inbox.filter((i) => i.estado === 'pendiente').length : null))
-      .catch(() => setPendientes(null))
-  }, [proyectoId, nf.running, nr.normas])
 
   const lanzar = (modo: 'fuentes' | 'todas') => {
     onSheet('filtro')
@@ -138,7 +129,7 @@ export default function NormasPanel({
               <span className={`h-2 w-2 rounded-full ${nr.normas ? 'bg-emerald-500' : 'bg-gray-300'}`} />
               {nr.normas} {nr.normas === 1 ? 'norma activa' : 'normas activas'}
               {nr.porDecidir > 0 && <span className="text-gray-400">· {nr.porDecidir} por decidir en el filtro</span>}
-              {pendientes ? <span className="text-gray-400">· {pendientes} por revisar</span> : null}
+              {nr.propuestas > 0 && <span className="text-gray-400">· {nr.propuestas} propuestas sin pasar al filtro</span>}
             </>
           )}
         </span>
@@ -188,6 +179,15 @@ export default function NormasPanel({
                 onClick={() => onSheet(sheet === 'manual' ? null : 'manual')}
               />
               <FlowNode
+                icon={Lightbulb}
+                title="Propuestas"
+                sub={nr.propuestas ? `${nr.propuestas} esperando` : nr.propuestasPasadas ? 'Ya están en el filtro' : 'Nada esperando'}
+                badge={nr.propuestas || null}
+                state={nr.propuestas ? 'idle' : nr.propuestasPasadas ? 'done' : 'dim'}
+                selected={sheet === 'propuestas'}
+                onClick={() => onSheet(sheet === 'propuestas' ? null : 'propuestas')}
+              />
+              <FlowNode
                 icon={ClipboardList}
                 title="Desde tareas"
                 sub={nr.tareas ? `${nr.tareas} ${nr.tareas === 1 ? 'tarea' : 'tareas'}` : 'Elegir tareas'}
@@ -196,7 +196,7 @@ export default function NormasPanel({
                 onClick={() => onSheet(sheet === 'tareas' ? null : 'tareas')}
               />
             </div>
-            <FanWire count={2} lit={[nr.manual > 0, nr.tareas > 0]} />
+            <FanWire count={3} lit={[nr.manual > 0, nr.propuestas > 0 || nr.propuestasPasadas > 0, nr.tareas > 0]} />
             <FlowNode
               icon={Filter}
               title="Filtro"
@@ -229,10 +229,11 @@ export default function NormasPanel({
                     ? nr.normas
                       ? `${nr.normas} activas · esperando al filtro`
                       : 'Esperando al filtro'
-                    : [`${nr.normas} activas`, pendientes ? `${pendientes} por revisar` : '', desactualizadas ? `${desactualizadas} posiblemente desactualizada${desactualizadas === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')
+                    : desactualizadas
+                      ? `${nr.normas} activas · ${desactualizadas} con aviso`
+                      : `${nr.normas} activas`
                 }
-                badge={(pendientes || 0) + desactualizadas || null}
-                state={salidaLista && nr.normas && !pendientes && !desactualizadas ? 'done' : 'idle'}
+                state={salidaLista && nr.normas && !desactualizadas ? 'done' : 'idle'}
                 selected={sheet === 'normas'}
                 onClick={() => onSheet(sheet === 'normas' ? null : 'normas')}
                 tour="normas"
@@ -240,7 +241,7 @@ export default function NormasPanel({
               <FlowNode
                 icon={BookOpen}
                 title="Referencias"
-                sub={nf.running ? 'Esperando al filtro' : nr.referencias ? `${nr.referencias} para el auditor` : 'Ninguna todavía'}
+                sub={nf.running ? 'Esperando al filtro' : nr.referencias ? `${nr.referencias} para el auditor` : 'Ninguna · ¿qué son?'}
                 state={salidaLista && nr.referencias ? 'done' : 'idle'}
                 selected={sheet === 'referencias'}
                 onClick={() => onSheet(sheet === 'referencias' ? null : 'referencias')}
@@ -265,9 +266,9 @@ export default function NormasPanel({
             {sheet === 'normas' && (
               <>
                 <p className="text-sm text-gray-600">
-                  Las normas activas son las que la vigilancia comprueba en cada conversación. Llegan del filtro (lo que añades a mano o desde tareas) y también las propone el cerebro al leer el sistema: nada cuenta hasta que lo apruebas.
+                  Aquí solo están las normas ya aprobadas: las que la vigilancia comprueba en cada conversación. Todo lo nuevo (lo que añades a mano, las tareas y lo que proponen el cerebro y Vigilancia) pasa antes por el filtro, y nada cuenta hasta que lo apruebas ahí.
                 </p>
-                <NormasSheet proyectoId={proyectoId} isAdmin={isAdmin} onCount={setPendientes} salud={salud} />
+                <NormasSheet proyectoId={proyectoId} isAdmin={isAdmin} salud={salud} />
               </>
             )}
             {isNormasModo(sheet) && <NormasFuentesPanel nf={nf} proyectoId={proyectoId} salud={salud} modo={sheet} isAdmin={isAdmin} onGoNormas={() => onSheet('normas')} onModo={onSheet} />}

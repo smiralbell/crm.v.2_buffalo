@@ -9,6 +9,7 @@ import {
   parseItemsLoose,
   prefilter,
   puntoParaIA,
+  propuestasATextos,
   puntosParaEnriquecer,
   referenciasText,
   type Fuente,
@@ -262,5 +263,30 @@ describe('puntoParaIA con datos reales', () => {
     expect(con.datos_reales).toBe('12 avisos en 200 conversaciones')
     expect(con.aviso_cambio).toBe('Ahora hay otra herramienta')
     expect(con.n).toBe('i1')
+  })
+})
+
+describe('propuestasATextos', () => {
+  const p = (o: Record<string, string | null> = {}) => ({
+    origen: 'cerebro',
+    propuesta: { accion: 'nueva', regla: 'El agente no da precios por WhatsApp.', area: 'precios', canal: 'whatsapp', gravedad: 'alta', motivo: '', norma: null as string | null, ...o },
+  })
+  it('solo pasan las nuevas y las mejoras; el resto sobra', () => {
+    const r = propuestasATextos([p(), p({ accion: 'modificar', norma: 'N-1', regla: 'Mejora de N-1' }), p({ accion: 'ya_existe' }), p({ accion: 'no_es_norma' }), p({ regla: '  ' })])
+    expect(r.pasan).toBe(2)
+    expect(r.sobran).toBe(3)
+    expect(r.textos).toHaveLength(1)
+    expect(r.textos[0]).toContain('del cerebro')
+    expect(r.textos[0]).toContain('cambia N-1')
+  })
+  it('parte en trozos que no pasan del tope', () => {
+    const muchas = Array.from({ length: 60 }, (_, i) => p({ regla: `Regla número ${i} ${'x'.repeat(300)}` }))
+    const r = propuestasATextos(muchas, 5_000)
+    expect(r.textos.length).toBeGreaterThan(1)
+    expect(r.textos.every((t) => t.length <= 5_000)).toBe(true)
+    expect(r.textos.join('\n').split('\n')).toHaveLength(60)
+  })
+  it('sin propuestas no hay texto', () => {
+    expect(propuestasATextos([]).textos).toEqual([])
   })
 })

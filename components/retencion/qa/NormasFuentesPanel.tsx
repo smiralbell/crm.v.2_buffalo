@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, Eye, EyeOff, Loader2, RefreshCw, Search, Sparkles, Square, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Eye, EyeOff, Filter, Loader2, RefreshCw, Search, Sparkles, Square, Trash2 } from 'lucide-react'
 import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
@@ -13,11 +13,14 @@ export type NormasFuentesData = {
   unif: UnifRun | null
   referencias: Referencia[]
   normas_activas: number
+  /** Propuestas del cerebro, de Vigilancia y de tickets que esperan pasar al filtro (la lista trae las más recientes) */
+  propuestas: { id: string; origen: string; regla: string; area: string; canal: string; gravedad: string; accion: string; norma: string | null; motivo: string; created_at: string }[]
+  propuestas_pendientes: number
   tareas?: { id: string; title: string; status: string; updated_at: string | null; added: boolean }[]
 }
 
 /** Las hojas del flujo de normas: las dos entradas, el filtro y las referencias. */
-export type NormasModo = 'manual' | 'tareas' | 'filtro' | 'referencias'
+export type NormasModo = 'manual' | 'tareas' | 'propuestas' | 'filtro' | 'referencias'
 
 export type NormasFuentes = ReturnType<typeof useNormasFuentes>
 
@@ -76,6 +79,8 @@ export function useNormasFuentes(proyectoId: string) {
   const resumen = {
     manual: fuentes.filter((f) => f.tipo === 'manual').length,
     tareas: fuentes.filter((f) => f.tipo === 'tarea').length,
+    propuestas: data?.propuestas_pendientes ?? 0,
+    propuestasPasadas: fuentes.filter((f) => f.tipo === 'propuestas').length,
     usadas: data?.filtro.usadas ?? 0,
     fuera: (data?.filtro.repetidas.length ?? 0) + (data?.filtro.vacias.length ?? 0) + (data?.filtro.fuera.length ?? 0),
     // Lo que ya está bien («sin cambios») no espera ninguna decisión
@@ -218,7 +223,7 @@ export default function NormasFuentesPanel({
                   </span>
                 </button>
                 <span className="flex shrink-0 items-center gap-1">
-                  {modo === 'filtro' && <span className={s.tag}>{f.tipo === 'tarea' ? 'Tarea' : 'A mano'}</span>}
+                  {modo === 'filtro' && <span className={s.tag}>{f.tipo === 'tarea' ? 'Tarea' : f.tipo === 'propuestas' ? 'Propuestas' : 'A mano'}</span>}
                   {!f.incluida && <span className={s.tag}>apagada</span>}
                   {igual && <span className={`${s.tag} ${s.tagAmber}`}>repetida</span>}
                   {vacia.has(f.id) && <span className={`${s.tag} ${s.tagAmber}`}>fuera</span>}
@@ -383,12 +388,73 @@ export default function NormasFuentesPanel({
     )
   }
 
-  /* ───── Salida: referencias ───── */
+  /* ───── Entrada: propuestas del cerebro, de Vigilancia y de tickets ───── */
+  if (modo === 'propuestas') {
+    const total = data.propuestas_pendientes
+    const origen: Record<string, string> = { cerebro: 'Cerebro', manual: 'A mano', tarea: 'Tarea', ticket: 'Ticket', repo: 'Repositorio', mejora: 'Vigilancia' }
+    const pasables = data.propuestas.filter((p) => p.accion === 'nueva' || p.accion === 'modificar').length
+    return (
+      <>
+        <p className="text-sm text-gray-600">
+          Aquí caen las normas que el <b className="text-gray-800">cerebro</b> propone al leer el sistema, las mejoras que saca <b className="text-gray-800">Vigilancia</b> y las de los tickets. Ninguna es norma todavía: al pulsar «Pasar al filtro» se juntan con lo demás, se quitan las repetidas y las que ya tienes, se mejoran con el contexto del proyecto y tú decides cada una en el filtro.
+        </p>
+        {isAdmin && total > 0 && (
+          <button
+            type="button"
+            className={`${s.btn} ${s.btnDark} self-start`}
+            disabled={busy === 'pasar_propuestas'}
+            onClick={() => void post('pasar_propuestas', { action: 'pasar_propuestas' }).then((ok) => ok && onModo('filtro'))}
+          >
+            {busy === 'pasar_propuestas' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Filter className="h-3.5 w-3.5" />}
+            Pasar {total} {total === 1 ? 'propuesta' : 'propuestas'} al filtro
+          </button>
+        )}
+        <p className={s.secTitle}>
+          Esperando · {total}
+          {total > data.propuestas.length ? ` (se enseñan las ${data.propuestas.length} más recientes)` : ''}
+        </p>
+        {data.propuestas.length ? (
+          <div className={s.list}>
+            {data.propuestas.map((p) => (
+              <div key={p.id} className={s.li}>
+                <span className="flex items-start justify-between gap-2">
+                  <span className="text-[13px] text-gray-800">{p.regla || '(sin texto)'}</span>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-full p-1 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                      title="Descartarla: no pasa al filtro"
+                      onClick={() => void post(`dp-${p.id}`, { action: 'descartar_propuesta', id: p.id })}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </span>
+                <span className="flex flex-wrap gap-1">
+                  <span className={s.tag}>{origen[p.origen] || p.origen}</span>
+                  {p.accion === 'modificar' && p.norma && <span className={`${s.tag} ${s.tagAmber}`}>cambia {p.norma}</span>}
+                  {p.accion !== 'nueva' && p.accion !== 'modificar' && <span className={s.tag}>{p.accion === 'ya_existe' ? 'ya existe' : 'no es norma'}</span>}
+                  {p.area && <span className={s.tag}>{p.area}</span>}
+                  <span className={`${s.tag} ${p.gravedad === 'alta' ? s.tagRed : ''}`}>{p.gravedad}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-gray-500">No hay propuestas esperando. Cuando el cerebro o Vigilancia propongan normas nuevas, aparecerán aquí.</p>
+        )}
+        {total > pasables && data.propuestas.length === total && <p className="text-[12px] text-gray-400">Las que ya existen o no son norma no pasan al filtro: se descartan solas.</p>}
+        {err && <p className="text-sm text-red-700">{err}</p>}
+      </>
+    )
+  }
+
+  /* ───── Salida: referencias ─────
   if (modo === 'referencias') {
     return (
       <>
         <p className="text-sm text-gray-600">
-          No son normas: son cosas del sistema que no se ven en una conversación (a dónde llega un error, cambios técnicos…). Se le pasan a la IA al revisar cada conversación para que entienda el sistema y no acuse al agente de algo hecho a propósito.
+          Aquí van las cosas ciertas del sistema que NO se pueden comprobar leyendo una conversación (por ejemplo, a dónde llega un aviso de error o qué cambió en el código). No se valoran como norma: solo se le pasan a la IA al revisar cada conversación para que entienda el sistema y no acuse al agente de algo hecho a propósito. Se crean desde el filtro, al marcar un punto como «Referencia».
         </p>
         {data.referencias.length ? (
           <div className={s.list}>
@@ -424,7 +490,7 @@ export default function NormasFuentesPanel({
   return (
     <>
       <p className="text-sm text-gray-600">
-        Junta las dos entradas, las parte en puntos de una sola idea y las deja listas para el auditor. <b className="text-gray-800">Sin IA:</b> quita lo vacío y lo repetido. <b className="text-gray-800">Con IA:</b> saca los puntos, une los que dicen lo mismo, compara con las normas que ya hay y, con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara y le añade su contexto y cómo comprobarla. Tú decides cada punto.
+        Junta las entradas (a mano, propuestas y tareas), las parte en puntos de una sola idea y las deja listas para el auditor. <b className="text-gray-800">Sin IA:</b> quita lo vacío y lo repetido. <b className="text-gray-800">Con IA:</b> saca los puntos, une los que dicen lo mismo, compara con las normas que ya hay y, con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara y le añade su contexto y cómo comprobarla. Tú decides cada punto.
       </p>
 
       <div className="grid grid-cols-3 gap-2">

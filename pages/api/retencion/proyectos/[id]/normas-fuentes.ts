@@ -8,9 +8,12 @@ import { prefilter } from '@/lib/retencion/vigilancia/normas-filtro'
 import {
   addManualFuente,
   addTareaFuentes,
+  descartarPropuesta,
   latestUnif,
   listFuentes,
+  listPropuestasPendientes,
   listRefs,
+  pasarPropuestasAlFiltro,
   listTareasDisponibles,
   removeFuente,
   removeRef,
@@ -27,6 +30,9 @@ const postSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('incluir'), id: z.string().max(40), incluida: z.boolean() }),
   z.object({ action: z.literal('unificar'), modo: z.enum(['fuentes', 'todas']).default('fuentes') }),
   z.object({ action: z.literal('parar') }),
+  /** Pasa al filtro lo que el cerebro, Vigilancia y los tickets proponen como norma */
+  z.object({ action: z.literal('pasar_propuestas') }),
+  z.object({ action: z.literal('descartar_propuesta'), id: z.string().max(40) }),
   z.object({ action: z.literal('decidir'), unif_id: z.string().max(40), item_id: z.string().max(40), decision, regla: z.string().trim().max(600).optional() }),
   z.object({ action: z.literal('decidir_todas'), unif_id: z.string().max(40), tipo: z.enum(['norma', 'referencia', 'descartar', 'retirar', 'sin_cambios']), decision }),
   z.object({ action: z.literal('quitar_referencia'), id: z.string().max(40) }),
@@ -48,7 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!eligible.ok) return res.status(eligible.status).json({ error: eligible.error })
 
     const respond = async (status = 200, extra: Record<string, unknown> = {}) => {
-      const [fuentes, unif, refs, normas] = await Promise.all([listFuentes(proyectoId), latestUnif(proyectoId), listRefs(proyectoId), listNormas(proyectoId)])
+      const [fuentes, unif, refs, normas, props] = await Promise.all([listFuentes(proyectoId), latestUnif(proyectoId), listRefs(proyectoId), listNormas(proyectoId), listPropuestasPendientes(proyectoId)])
       const pf = prefilter(fuentes)
       return res.status(status).json({
         fuentes,
@@ -63,6 +69,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         unif,
         referencias: refs,
         normas_activas: normas.filter((n) => n.estado === 'activa').length,
+        propuestas: props.lista,
+        propuestas_pendientes: props.total,
         ...extra,
       })
     }
@@ -95,6 +103,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!id) return respond(409, { error: 'Ya se está unificando' })
         return respond()
       }
+      case 'pasar_propuestas': {
+        const r = await pasarPropuestasAlFiltro(proyectoId)
+        return respond(200, { pasadas: r.pasadas, descartadas: r.descartadas })
+      }
+      case 'descartar_propuesta':
+        await descartarPropuesta(proyectoId, body.id)
+        return respond()
       case 'parar':
         await stopUnify(proyectoId)
         return respond()

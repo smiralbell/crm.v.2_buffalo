@@ -1,4 +1,6 @@
 import { query } from '@/lib/db'
+import { ensureQaTables } from '@/lib/retencion/qa/store'
+import { propuestasATextos } from './normas-filtro'
 import type { Fuente, Referencia, UnifItem, UnifModo, UnifRun, UnifStats } from './normas-filtro'
 
 /** Tablas de las fuentes de normas. Se crean solas la primera vez (idempotente). */
@@ -64,7 +66,7 @@ type Row = Record<string, unknown>
 function toFuente(r: Row): Fuente {
   return {
     id: String(r.id),
-    tipo: r.tipo === 'tarea' ? 'tarea' : 'manual',
+    tipo: r.tipo === 'tarea' ? 'tarea' : r.tipo === 'propuestas' ? 'propuestas' : 'manual',
     ref: (r.ref as string | null) ?? null,
     titulo: String(r.titulo || ''),
     texto: String(r.texto || ''),
@@ -83,6 +85,72 @@ export async function countFuentes(proyectoId: string): Promise<number> {
   await ensureNormasTables()
   const { rows } = await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM retencion_norma_fuentes WHERE proyecto_id = $1 AND incluida`, [proyectoId])
   return rows[0]?.n ?? 0
+}
+
+/**
+ * Pasa al filtro lo que el cerebro, Vigilancia y los tickets han propuesto como norma: se guardan como
+ * fuentes del filtro (para que la IA las junte, las compare con las activas y las mejore) y salen de
+ * la bandeja. Las que ya están dichas por una norma activa o no son norma se descartan.
+ */
+export async function pasarPropuestasAlFiltro(proyectoId: string): Promise<{ pasadas: number; descartadas: number; fuentes: number }> {
+  await Promise.all([ensureNormasTables(), ensureQaTables()])
+  const { rows } = await query<{ id: string; origen: string; propuesta: Parameters<typeof propuestasATextos>[0][number]['propuesta'] }>(
+    `SELECT id, origen, propuesta FROM retencion_qa_inbox WHERE proyecto_id = $1 AND estado = 'pendiente' ORDER BY created_at`,
+    [proyectoId]
+  )
+  if (!rows.length) return { pasadas: 0, descartadas: 0, fuentes: 0 }
+  const { textos, pasan, sobran } = propuestasATextos(rows)
+  const dia = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' })
+  for (let i = 0; i < textos.length; i++) {
+    await query(`INSERT INTO retencion_norma_fuentes (proyecto_id, tipo, titulo, texto) VALUES ($1, 'propuestas', $2, $3)`, [
+      proyectoId,
+      `Propuestas pendientes · ${dia}${textos.length > 1 ? ` (${i + 1} de ${textos.length})` : ''}`,
+      textos[i],
+    ])
+  }
+  const ids = rows.map((r) => r.id)
+  await query(
+    `UPDATE retencion_qa_inbox SET estado = CASE WHEN propuesta->>'accion' IN ('nueva', 'modificar') AND COALESCE(propuesta->>'regla', '') <> '' THEN 'enviada' ELSE 'descartada' END, decided_at = NOW()
+      WHERE proyecto_id = $1 AND estado = 'pendiente' AND id = ANY($2::bigint[])`,
+    [proyectoId, ids]
+  )
+  return { pasadas: pasan, descartadas: sobran, fuentes: textos.length }
+}
+
+export type PropuestaPendiente = { id: string; origen: string; regla: string; area: string; canal: string; gravedad: string; accion: string; norma: string | null; motivo: string; created_at: string }
+
+/** Propuestas que esperan pasar al filtro: cuántas hay y las más recientes (para verlas antes de pasarlas). */
+export async function listPropuestasPendientes(proyectoId: string, limit = 300): Promise<{ total: number; lista: PropuestaPendiente[] }> {
+  await ensureQaTables()
+  const [t, l] = await Promise.all([
+    query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM retencion_qa_inbox WHERE proyecto_id = $1 AND estado = 'pendiente'`, [proyectoId]),
+    query<{ id: string; origen: string; propuesta: Record<string, string | null>; created_at: Date }>(
+      `SELECT id, origen, propuesta, created_at FROM retencion_qa_inbox WHERE proyecto_id = $1 AND estado = 'pendiente' ORDER BY created_at DESC LIMIT $2`,
+      [proyectoId, limit]
+    ),
+  ])
+  return {
+    total: t.rows[0]?.n ?? 0,
+    lista: l.rows.map((r) => ({
+      id: String(r.id),
+      origen: r.origen,
+      regla: String(r.propuesta?.regla || ''),
+      area: String(r.propuesta?.area || ''),
+      canal: String(r.propuesta?.canal || ''),
+      gravedad: String(r.propuesta?.gravedad || 'media'),
+      accion: String(r.propuesta?.accion || 'nueva'),
+      norma: (r.propuesta?.norma as string | null) ?? null,
+      motivo: String(r.propuesta?.motivo || ''),
+      created_at: new Date(r.created_at).toISOString(),
+    })),
+  }
+}
+
+/** Una propuesta que no interesa: se quita de la bandeja sin pasar por el filtro. */
+export async function descartarPropuesta(proyectoId: string, id: string): Promise<boolean> {
+  await ensureQaTables()
+  const r = await query(`UPDATE retencion_qa_inbox SET estado = 'descartada', decided_at = NOW() WHERE proyecto_id = $1 AND id = $2 AND estado = 'pendiente'`, [proyectoId, id])
+  return (r.rowCount ?? 0) > 0
 }
 
 export async function addManualFuente(proyectoId: string, titulo: string, texto: string): Promise<Fuente> {

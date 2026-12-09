@@ -76,7 +76,10 @@ Retención → proyecto → **Sistema** abre siempre en **Vigilancia** (el mapa 
 
 ## Flujo de normas (Sistema → Configurar → Normas)
 
-Mapa: **A mano** y **Desde tareas** → **Filtro** → **Normas** y **Referencias**.
+Mapa: **A mano**, **Propuestas** y **Desde tareas** → **Filtro** → **Normas** y **Referencias**.
+
+**Regla de oro:** el nodo **Normas** solo enseña normas ya aprobadas (y cómo les va). Todo lo nuevo, venga de donde venga, pasa antes por el filtro; nunca llega a Normas sin decidirlo ahí. Los números de la pantalla: «N normas activas» = aprobadas; «N por decidir en el filtro» = puntos del último filtrado sin decidir; «N propuestas sin pasar al filtro» = bandeja de Propuestas; «N con aviso» (en el nodo Normas) = normas que un cambio del sistema puede haber dejado desactualizadas.
+- **Propuestas:** lo que el cerebro propone al rastrear, las mejoras de Vigilancia y las de tickets/repositorio caen en una bandeja (`retencion_qa_inbox`). «Pasar N propuestas al filtro» (`pasar_propuestas`) las guarda como fuentes del filtro de tipo `propuestas` (una línea por propuesta, con su origen; en trozos de 12 mil caracteres) y las marca `enviada`; las que ya están dichas por una norma activa o no son norma se descartan solas. Cada propuesta se puede descartar antes (`descartar_propuesta`). Después se filtra como cualquier otra fuente: la IA las une, las compara con las activas, las mejora con el cerebro y tú decides cada punto. Antes el nodo Normas mezclaba aprobadas y propuestas (por eso salía «200 por revisar»: era el tope de la lista) y había un «Apuntar un cambio» aparte: ahora un cambio suelto se apunta en «A mano».
 
 - **A mano:** texto libre (normas del cliente, registros de cambios, notas). Se guarda tal cual.
 - **Desde tareas:** se eligen tareas del proyecto (`project_dev_tasks`) y se guarda una copia de su texto; volver a añadirla la actualiza.
@@ -89,7 +92,7 @@ Mapa: **A mano** y **Desde tareas** → **Filtro** → **Normas** y **Referencia
 - **«Posiblemente desactualizada»:** al guardar un cerebro nuevo (rastreo manual o diario), `brainDiff` compara la versión anterior con la nueva (herramientas, flujos, agentes, entradas, modelos, integraciones, modos, conocimiento e identidad: lo nuevo, lo quitado y lo que cambió de verdad; un simple reescrito de la IA no cuenta) y, si hay cambios y normas activas, la IA marca qué normas deja viejas ese cambio (qué cambió, por qué y si conviene revisar, reescribir o retirar). No toca ninguna norma: el aviso sale en ámbar en el nodo Normas (con el número en el nodo) y se resuelve solo si la norma se reescribe o se retira; también se puede ignorar. Si el cambio no afecta a ninguna norma, no hay avisos. Un fallo aquí nunca estropea el rastreo. Los avisos también llegan a «Revisar las activas» (`aviso_cambio`). Tabla `retencion_qa_norma_avisos`. Código: `lib/retencion/qa/norma-avisos.ts`.
 
 **Cómo se enciende el mapa:** de izquierda a derecha. Las entradas se ponen en verde al tener texto; el filtro late (con su porcentaje y el paso en curso) mientras trabaja; las cajas finales (Normas y Referencias) esperan («Esperando al filtro») y solo se encienden, una tras otra, cuando el filtro ha terminado y no queda ningún punto por decidir. Normas se queda en blanco mientras haya propuestas por revisar en la bandeja. Si no hay nada que filtrar, valen por lo que ya hay (`lib/retencion/qa/normas-cadena.ts`).
-- **Referencias:** se pasan al auditor al revisar cada conversación, separadas de las normas.
+- **Referencias:** son cosas ciertas del sistema que no se pueden comprobar leyendo una conversación (a dónde llega un error, un cambio técnico). Nacen en el filtro al marcar un punto como «Referencia». Se pasan al auditor al revisar cada conversación, separadas de las normas.
 
 Lo que llega a Vigilancia: cada norma activa va al auditor con su contexto y cómo comprobarla (`normasText` en `review.ts`), y también al segundo auditor que intenta refutar un fallo.
 

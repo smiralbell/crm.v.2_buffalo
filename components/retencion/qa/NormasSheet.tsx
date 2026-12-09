@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, Loader2 } from 'lucide-react'
-import ws from '@/components/retencion/WatchSystemMap.module.css'
+import { Loader2 } from 'lucide-react'
 import s from './qa.module.css'
 import { readJson } from './http'
-import { timeAgo } from './FlowBits'
-import ProbarNorma, { AvisoCambio, SaludLinea, type useNormasSalud } from './NormaSalud'
+import { AvisoCambio, SaludLinea, type useNormasSalud } from './NormaSalud'
 import type { Flow1Public, InboxItem } from '@/lib/retencion/qa/types'
 
 const ORIGEN: Record<InboxItem['origen'], string> = {
@@ -16,36 +14,26 @@ const ORIGEN: Record<InboxItem['origen'], string> = {
   mejora: 'Vigilancia',
 }
 
-const ACCION: Record<InboxItem['propuesta']['accion'], { t: string; c: string }> = {
-  nueva: { t: 'Norma nueva', c: s.tagGreen },
-  modificar: { t: 'Modifica', c: s.tagAmber },
-  ya_existe: { t: 'Ya existe', c: '' },
-  no_es_norma: { t: 'No es norma', c: '' },
-}
-
 /**
- * Las normas del cliente (contra lo que Vigilancia compara cada conversación) y la bandeja
- * de propuestas: las del cerebro, las de la semana de Vigilancia y las que se apuntan a mano.
+ * Las normas que Vigilancia comprueba en cada conversación: solo las que ya están aprobadas.
+ * Todo lo nuevo (a mano, tareas, cerebro, Vigilancia, tickets) pasa antes por el filtro.
+ * Cada una enseña cómo le va (avisos y falsas alarmas de los últimos 30 días) y si un cambio del
+ * sistema puede haberla dejado desactualizada.
  */
 export default function NormasSheet({
   proyectoId,
   isAdmin,
-  onCount,
   salud,
 }: {
   proyectoId: string
   isAdmin: boolean
-  onCount?: (pendientes: number) => void
   /** Números reales y avisos de cambio de cada norma */
   salud: ReturnType<typeof useNormasSalud>
 }) {
   const [flow, setFlow] = useState<Flow1Public | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState('')
-  const [msg, setMsg] = useState('')
-  const [texto, setTexto] = useState('')
-  const [edits, setEdits] = useState<Record<string, string>>({})
-  const [showDone, setShowDone] = useState(false)
+  const [verInactivas, setVerInactivas] = useState(false)
 
   const api = `/api/retencion/proyectos/${proyectoId}/flujo-cambios`
 
@@ -64,29 +52,17 @@ export default function NormasSheet({
     void load()
   }, [load])
 
-  const pending = flow?.inbox.filter((i) => i.estado === 'pendiente') || []
-  const decided = flow?.inbox.filter((i) => i.estado !== 'pendiente') || []
-  const normas = flow?.normas || []
-
-  useEffect(() => {
-    if (flow) onCount?.(pending.length)
-  }, [flow, pending.length, onCount])
-
-  const call = async (key: string, body: unknown, ok?: (d: Record<string, unknown>) => string) => {
+  const call = async (key: string, body: unknown) => {
     setBusy(key)
     setErr('')
-    setMsg('')
     try {
       const res = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const d = await readJson<any>(res)
       if (!res.ok) throw new Error(d.error || 'Error')
       if (d.flow) setFlow(d.flow as Flow1Public)
       else await load()
-      if (ok) setMsg(ok(d))
-      return d as Record<string, unknown>
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error')
-      return null
     } finally {
       setBusy(null)
     }
@@ -96,116 +72,21 @@ export default function NormasSheet({
     return err ? <p className="text-sm text-red-700">{err}</p> : <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
   }
 
+  const activas = flow.normas.filter((n) => n.estado === 'activa')
+  const otras = flow.normas.filter((n) => n.estado !== 'activa')
+  const visibles = verInactivas ? flow.normas : activas
+
   return (
     <>
-      <p className="text-sm text-gray-600">
-        Vigilancia compara cada conversación con estas normas. Si el sistema cambia, apúntalo aquí para que la norma cambie también y no salga como un fallo.
-      </p>
-
-      <h4 className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">Por revisar · {pending.length}</h4>
-      {!pending.length && <p className="text-sm text-gray-500">Nada por revisar.</p>}
-      {pending.map((it) => {
-        const p = it.propuesta
-        const editable = p.accion === 'nueva' || p.accion === 'modificar'
-        return (
-          <div key={it.id} className={`${s.inboxCard} ${p.conflicto ? s.conflict : ''}`}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className={s.tag}>{ORIGEN[it.origen]}</span>
-              <span className={`${s.tag} ${ACCION[p.accion].c}`}>
-                {ACCION[p.accion].t}
-                {p.norma ? ` ${p.norma}` : ''}
-              </span>
-              {editable && <span className={`${s.tag} ${p.gravedad === 'alta' ? s.tagRed : ''}`}>{p.gravedad}</span>}
-              <span className="ml-auto text-[11px] text-gray-400">{timeAgo(it.created_at)}</span>
-            </div>
-            <p className="text-sm font-medium text-gray-900">{it.titulo}</p>
-            {editable && (
-              <textarea
-                className="w-full rounded-2xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900"
-                rows={2}
-                disabled={!isAdmin}
-                value={edits[it.id] ?? p.regla}
-                onChange={(e) => setEdits((m) => ({ ...m, [it.id]: e.target.value }))}
-              />
-            )}
-            {p.conflicto && (
-              <p className="flex items-start gap-1.5 text-[13px] text-red-700">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                Choca con {p.conflicto}
-              </p>
-            )}
-            {p.motivo && <p className="text-[12px] text-gray-500">{p.motivo}</p>}
-            {editable && <ProbarNorma proyectoId={proyectoId} isAdmin={isAdmin} norma={{ regla: edits[it.id] ?? p.regla, gravedad: p.gravedad, code: p.norma || null }} />}
-            {isAdmin && (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={busy === it.id}
-                  onClick={() => void call(it.id, { action: 'decide', id: it.id, decision: 'aprobar', regla: edits[it.id] })}
-                  className="inline-flex h-9 items-center justify-center rounded-full bg-gray-900 px-4 text-[13px] font-medium text-white disabled:opacity-50"
-                >
-                  {editable ? 'Aprobar' : 'Entendido'}
-                </button>
-                <button type="button" disabled={busy === it.id} onClick={() => void call(it.id, { action: 'decide', id: it.id, decision: 'descartar' })} className={ws.hudBtn}>
-                  Descartar
-                </button>
-              </div>
-            )}
-          </div>
-        )
-      })}
-      {decided.length > 0 && (
-        <button type="button" className="self-start text-[13px] text-gray-500 underline-offset-2 hover:underline" onClick={() => setShowDone((v) => !v)}>
-          {showDone ? 'Ocultar decididas' : `Ver decididas (${decided.length})`}
-        </button>
-      )}
-      {showDone && (
-        <div className={s.list}>
-          {decided.map((it) => (
-            <div key={it.id} className={s.li}>
-              <span className="flex items-center justify-between gap-2">
-                <span className="truncate">{it.titulo}</span>
-                <span className={`${s.tag} ${it.estado === 'aprobada' ? s.tagGreen : ''}`}>{it.estado}</span>
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {isAdmin && (
-        <>
-          <h4 className="mt-2 text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">Apuntar un cambio</h4>
-          <textarea
-            className="w-full rounded-2xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900"
-            rows={3}
-            placeholder="Ej.: desde hoy el agente ya no da precios por WhatsApp, deriva a un comercial."
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-          />
-          <button
-            type="button"
-            className="inline-flex h-9 items-center justify-center gap-2 self-start rounded-full bg-gray-900 px-4 text-[13px] font-medium text-white disabled:opacity-50"
-            disabled={busy === 'manual' || texto.trim().length < 5}
-            onClick={() =>
-              void call('manual', { action: 'manual', texto }, (d) => `${(d.items as unknown[] | undefined)?.length ?? 0} propuestas por revisar`).then((d) => {
-                if (d) setTexto('')
-              })
-            }
-          >
-            {busy === 'manual' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Convertir en norma
-          </button>
-        </>
-      )}
-
-      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
       {err && <p className="text-sm text-red-700">{err}</p>}
-
-      <h4 className="mt-2 text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">Normas · {normas.filter((n) => n.estado === 'activa').length} activas</h4>
-      {!normas.length && <p className="text-sm text-gray-500">Aún no hay normas. Se crean al aprobar propuestas.</p>}
-      {normas.length > 0 && (
+      <h4 className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">
+        Normas activas · {activas.length}
+        {salud.data && salud.data.avisos.length > 0 ? ` · ${salud.data.avisos.length} posiblemente desactualizada${salud.data.avisos.length === 1 ? '' : 's'}` : ''}
+      </h4>
+      {!activas.length && <p className="text-sm text-gray-500">Aún no hay normas aprobadas. Añade textos, tareas o propuestas, pásalos por el filtro y aprueba lo que valga.</p>}
+      {visibles.length > 0 && (
         <div className={s.list}>
-          {normas.map((n) => (
+          {visibles.map((n) => (
             <div key={n.id} className={s.li} style={n.estado !== 'activa' ? { opacity: 0.55 } : undefined}>
               <span className="flex items-center justify-between gap-2">
                 <span className={s.src}>{n.code}</span>
@@ -250,6 +131,11 @@ export default function NormasSheet({
             </div>
           ))}
         </div>
+      )}
+      {otras.length > 0 && (
+        <button type="button" className="self-start text-[13px] text-gray-500 underline-offset-2 hover:underline" onClick={() => setVerInactivas((v) => !v)}>
+          {verInactivas ? 'Ocultar las retiradas y sustituidas' : `Ver las retiradas y sustituidas (${otras.length})`}
+        </button>
       )}
     </>
   )

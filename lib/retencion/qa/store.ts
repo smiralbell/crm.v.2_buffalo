@@ -697,7 +697,7 @@ function toInbox(r: InboxRow): InboxItem {
     titulo: r.titulo,
     texto: r.texto,
     propuesta: r.propuesta,
-    estado: r.estado === 'aprobada' || r.estado === 'descartada' ? r.estado : 'pendiente',
+    estado: r.estado === 'aprobada' || r.estado === 'descartada' || r.estado === 'enviada' ? r.estado : 'pendiente',
     created_at: new Date(r.created_at).toISOString(),
   }
 }
@@ -841,7 +841,11 @@ export async function enrichNorma(
 
 export async function getFlow1Public(proyectoId: string): Promise<Flow1Public> {
   const row = await getBrainRow(proyectoId)
-  const [normas, inbox] = await Promise.all([listNormas(proyectoId), listInbox(proyectoId)])
+  const [normas, inbox, pend] = await Promise.all([
+    listNormas(proyectoId),
+    listInbox(proyectoId),
+    query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM retencion_qa_inbox WHERE proyecto_id = $1 AND estado = 'pendiente'`, [proyectoId]),
+  ])
   return {
     config: flow1Of(row),
     configured: row.flow1_configured,
@@ -850,6 +854,7 @@ export async function getFlow1Public(proyectoId: string): Promise<Flow1Public> {
     last_repo_sha: row.last_repo_sha,
     normas,
     inbox,
+    inbox_pendientes: pend.rows[0]?.n ?? 0,
   }
 }
 

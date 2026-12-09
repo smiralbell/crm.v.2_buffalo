@@ -8,7 +8,8 @@ import type { Gravedad, Norma } from '@/lib/retencion/qa/types'
  * técnicos, a dónde llega un error…) y de lo que sobra, y une lo repetido.
  */
 
-export type FuenteTipo = 'tarea' | 'manual'
+/** «propuestas»: lo que el cerebro, Vigilancia o los tickets proponen como norma y se pasa al filtro para decidirlo ahí. */
+export type FuenteTipo = 'tarea' | 'manual' | 'propuestas'
 
 export type Fuente = {
   id: string
@@ -216,9 +217,51 @@ export function prefilter(fuentes: Fuente[]): Prefiltro {
   return out
 }
 
+const ORIGEN_PROPUESTA: Record<string, string> = {
+  cerebro: 'del cerebro',
+  manual: 'a mano',
+  tarea: 'de una tarea',
+  ticket: 'de un ticket',
+  repo: 'del repositorio',
+  mejora: 'de Vigilancia',
+}
+
+/**
+ * Las propuestas pendientes como texto para el filtro: una línea por propuesta, en trozos de como
+ * mucho `max` caracteres (una fuente demasiado larga se recortaría). Solo pasan las que son una
+ * norma nueva o la mejora de una; el resto ya está dicho por una norma activa o no es una norma.
+ */
+export function propuestasATextos(
+  items: { origen: string; propuesta: { accion: string; regla: string; area: string; canal: string; gravedad: string; motivo: string; norma: string | null } }[],
+  max = 12_000
+): { textos: string[]; pasan: number; sobran: number } {
+  const lineas: string[] = []
+  let sobran = 0
+  for (const it of items) {
+    const p = it.propuesta
+    if ((p.accion !== 'nueva' && p.accion !== 'modificar') || !p.regla?.trim()) {
+      sobran++
+      continue
+    }
+    const datos = [ORIGEN_PROPUESTA[it.origen] || it.origen, p.area, p.canal, `gravedad ${p.gravedad}`, p.accion === 'modificar' && p.norma ? `cambia ${p.norma}` : ''].filter(Boolean).join(' · ')
+    lineas.push(`- ${p.regla.trim()} [${datos}]${p.motivo?.trim() ? ` — ${p.motivo.trim().slice(0, 200)}` : ''}`)
+  }
+  const textos: string[] = []
+  let actual = ''
+  for (const l of lineas) {
+    if (actual && actual.length + l.length + 1 > max) {
+      textos.push(actual)
+      actual = ''
+    }
+    actual += (actual ? '\n' : '') + l.slice(0, max)
+  }
+  if (actual) textos.push(actual)
+  return { textos, pasan: lineas.length, sobran }
+}
+
 /** Cómo ve la IA una fuente: con su id corto para citarla. */
 export function fuenteBlock(f: Fuente, label: string): string {
-  return `[${label}] ${f.tipo === 'tarea' ? 'TAREA' : 'NOTA'} · ${f.titulo} (${f.created_at.slice(0, 10)})\n${f.texto}`.trim()
+  return `[${label}] ${f.tipo === 'tarea' ? 'TAREA' : f.tipo === 'propuestas' ? 'PROPUESTA' : 'NOTA'} · ${f.titulo} (${f.created_at.slice(0, 10)})\n${f.texto}`.trim()
 }
 
 /**

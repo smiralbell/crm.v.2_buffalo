@@ -290,7 +290,8 @@ export type InboxItem = {
   titulo: string
   texto: string
   propuesta: Propuesta
-  estado: 'pendiente' | 'aprobada' | 'descartada'
+  /** «enviada»: pasó al filtro de normas, donde se decide */
+  estado: 'pendiente' | 'aprobada' | 'descartada' | 'enviada'
   created_at: string
 }
 
@@ -320,4 +321,6 @@ export type Flow1Public = {
   last_repo_sha: string | null
   normas: Norma[]
   inbox: InboxItem[]
+  /** Propuestas que esperan pasar al filtro (la lista de arriba enseña como mucho 200) */
+  inbox_pendientes: number
 }
