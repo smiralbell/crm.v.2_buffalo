@@ -62,6 +62,38 @@ ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS facts JSONB;
 ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS spider_state JSONB;
 ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS cancel_requested BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- Número de rastreo (solo el vigente escribe), quién lo lanzó y rastreo diario automático.
+ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS run_seq INT NOT NULL DEFAULT 0;
+ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS trigger TEXT;
+ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS auto_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS auto_hour INT NOT NULL DEFAULT 4;
+ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS auto_last_at TIMESTAMPTZ;
+ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS auto_last_result TEXT;
+
+-- Registro del rastreo, línea a línea (lo que se ve al abrir un nodo).
+CREATE TABLE IF NOT EXISTS retencion_qa_spider_log (
+  id           BIGSERIAL PRIMARY KEY,
+  proyecto_id  UUID NOT NULL,
+  run_seq      INT NOT NULL,
+  at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  fase         TEXT NOT NULL,
+  nivel        TEXT NOT NULL DEFAULT 'info',
+  texto        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS retencion_qa_spider_log_run ON retencion_qa_spider_log (proyecto_id, run_seq, id);
+
+-- Preguntas con las que se examina el cerebro tras cada rastreo.
+CREATE TABLE IF NOT EXISTS retencion_qa_preguntas (
+  id           BIGSERIAL PRIMARY KEY,
+  proyecto_id  UUID NOT NULL,
+  pregunta     TEXT NOT NULL,
+  esperada     TEXT NOT NULL,
+  origen       TEXT NOT NULL DEFAULT 'manual',
+  cita         TEXT,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS retencion_qa_preguntas_proyecto ON retencion_qa_preguntas (proyecto_id, id);
+
 -- Todo lo leído en el último rastreo (solo la última versión).
 CREATE TABLE IF NOT EXISTS retencion_qa_docs (
   id           BIGSERIAL PRIMARY KEY,

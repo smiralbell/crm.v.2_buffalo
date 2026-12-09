@@ -11,7 +11,20 @@ import type { GithubRepo } from './types'
 
 export type RepoDiff = {
   commits: { sha: string; message: string }[]
-  files: { path: string; patch: string }[]
+  /** `anterior` es el nombre que tenía antes si el archivo se renombró. */
+  files: { path: string; patch: string; anterior?: string }[]
+  /** GitHub corta la comparación (unos 300 archivos o 250 commits): si es grande, no se puede fiar y se lee todo. */
+  grande?: boolean
+}
+
+/** Pausas entre reintentos al leer un archivo (se cambian en los tests). */
+export const READ_RETRY = { pausaMs: 800, intentos: 3 }
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+/** Tope de lectura del repositorio (caracteres). Se cambia con QA_REPO_MAX_CHARS. */
+export function repoMaxChars(): number {
+  const n = Number(process.env.QA_REPO_MAX_CHARS)
+  return Number.isFinite(n) && n >= 200_000 ? Math.floor(n) : 5_000_000
 }
 
 export type RepoFile = { path: string; size: number }
@@ -21,8 +34,11 @@ export type RepoReader = {
   label: string
   head(): Promise<string | null>
   listFiles(): Promise<RepoFile[]>
+  /** null solo si el archivo no existe. Si no se puede leer (GitHub falla, límite…), lanza un error: nunca se confunde con «borrado». */
   readFile(p: string): Promise<string | null>
   diffSince(sha: string): Promise<RepoDiff>
+  /** El árbol de archivos llegó incompleto (repositorio gigante). Se sabe tras `listFiles`. */
+  truncated?(): boolean
 }
 
 /** Un archivo enorme se recorta: con esto entran prompts y documentos largos enteros. */
@@ -71,6 +87,18 @@ export function selectRepoFiles<T extends { path: string }>(files: T[], limit = 
     .sort((a, b) => b.s - a.s || a.p.length - b.p.length || a.p.localeCompare(b.p))
     .slice(0, limit)
     .map((x) => x.f)
+}
+
+/**
+ * Archivos de texto que NO se leen de entrada (sus tests) pero que explican qué debe hacer el sistema:
+ * la segunda pasada los usa para cerrar huecos.
+ */
+export function candidatosExtra<T extends { path: string }>(files: T[]): T[] {
+  return files.filter((f) => {
+    const p = f.path.replace(/\\/g, '/')
+    const name = (p.split('/').pop() || '').toLowerCase()
+    return !SKIP_DIRS.test(p) && /\.(test|spec)\.[jt]sx?$/i.test(name)
+  })
 }
 
 /** Árbol del repositorio sin ruido, para dar contexto a la IA. */
@@ -225,6 +253,7 @@ function githubReader(owner: string, repo: string, branch: string | null): RepoR
     ? `GitHub no encuentra ${owner}/${repo} o el token no tiene acceso.`
     : `GitHub no encuentra ${owner}/${repo}. Si es privado, añade GITHUB_TOKEN en las variables del CRM.`
   let resolvedSha: string | null = null
+  let truncado = false
   let tok: Promise<string | undefined> | null = null
   const tk = () => (tok ??= tokenFor(owner, repo))
   const ref = async (): Promise<string> => {
@@ -237,30 +266,51 @@ function githubReader(owner: string, repo: string, branch: string | null): RepoR
     kind: 'github',
     label: `${owner}/${repo}`,
     head: async () => ref(),
+    truncated: () => truncado,
     listFiles: async () => {
       const sha = await ref()
-      const tree = await ghGet<{ tree: { path: string; type: string; size?: number }[] }>(`${api}/git/trees/${sha}?recursive=1`, notFound, await tk())
+      const tree = await ghGet<{ truncated?: boolean; tree: { path: string; type: string; size?: number }[] }>(`${api}/git/trees/${sha}?recursive=1`, notFound, await tk())
+      truncado = Boolean(tree.truncated)
       return tree.tree.filter((t) => t.type === 'blob' && (t.size ?? 0) < MAX_FILE_BYTES).map((t) => ({ path: t.path, size: t.size ?? 0 }))
     },
     readFile: async (p) => {
       const sha = await ref()
-      const res = await fetch(`${api}/contents/${p.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, {
-        headers: ghHeaders('application/vnd.github.raw', await tk()),
-        signal: AbortSignal.timeout(GH_TIMEOUT_MS),
-      }).catch(() => null)
-      if (!res) return null
-      if (!res.ok) return null
-      return clip(await res.text(), MAX_FILE_CHARS)
+      let motivo = ''
+      for (let intento = 0; intento < READ_RETRY.intentos; intento++) {
+        let res: Response
+        try {
+          res = await fetch(`${api}/contents/${p.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, {
+            headers: ghHeaders('application/vnd.github.raw', await tk()),
+            signal: AbortSignal.timeout(GH_TIMEOUT_MS),
+          })
+        } catch (e) {
+          motivo = (e as { name?: string })?.name === 'TimeoutError' ? 'GitHub tardó demasiado' : 'sin conexión con GitHub'
+          await sleep(READ_RETRY.pausaMs * (intento + 1))
+          continue
+        }
+        if (res.ok) return clip(await res.text(), MAX_FILE_CHARS)
+        // Solo un 404 significa «ya no existe»; lo demás es un fallo que se reintenta y, si sigue, se avisa.
+        if (res.status === 404) return null
+        motivo = `GitHub respondió ${res.status}`
+        if (res.status === 403 || res.status === 429 || res.status >= 500) {
+          await sleep(READ_RETRY.pausaMs * (intento + 1))
+          continue
+        }
+        break
+      }
+      throw new Error(`No se pudo leer ${p}: ${motivo}`)
     },
     diffSince: async (baseSha) => {
       const head = await ref()
       const cmp = await ghGet<{
         commits: { sha: string; commit: { message: string } }[]
-        files?: { filename: string; patch?: string }[]
+        files?: { filename: string; previous_filename?: string; patch?: string }[]
       }>(`${api}/compare/${baseSha}...${head}`, notFound, await tk())
       return {
         commits: cmp.commits.map((c) => ({ sha: c.sha, message: c.commit.message.split('\n')[0] })),
-        files: (cmp.files || []).map((f) => ({ path: f.filename, patch: clip(f.patch || '(binario o demasiado grande)', MAX_PATCH_CHARS) })),
+        files: (cmp.files || []).map((f) => ({ path: f.filename, anterior: f.previous_filename, patch: clip(f.patch || '(binario o demasiado grande)', MAX_PATCH_CHARS) })),
+        // GitHub no devuelve más de unos 300 archivos ni 250 commits en una comparación: si se llega, falta lo demás.
+        grande: (cmp.files?.length ?? 0) >= 300 || cmp.commits.length >= 250,
       }
     },
   }
@@ -322,8 +372,9 @@ function localReader(root: string, branch: string | null): RepoReader {
     readFile: async (p) => {
       try {
         return clip(await fs.readFile(inside(p), 'utf8'), MAX_FILE_CHARS)
-      } catch {
-        return null
+      } catch (e) {
+        if ((e as { code?: string })?.code === 'ENOENT') return null
+        throw new Error(`No se pudo leer ${p}: ${e instanceof Error ? e.message : e}`)
       }
     },
     diffSince: async (baseSha) => {

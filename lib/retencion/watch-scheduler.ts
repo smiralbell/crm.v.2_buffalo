@@ -18,6 +18,13 @@ export function startRetencionWatchScheduler(): void {
       .catch((e) => {
         console.warn('[retencion-vigilancia]', e instanceof Error ? e.message : e)
       })
+
+    // Cerebro de cada proyecto: una vez al día mira si hay cambios y lee solo lo nuevo.
+    void import('@/lib/retencion/qa/auto')
+      .then((m) => m.runDueSpiders())
+      .catch((e) => {
+        console.warn('[retencion-cerebro]', e instanceof Error ? e.message : e)
+      })
   }
 
   setTimeout(tick, 8_000)

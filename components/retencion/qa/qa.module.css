@@ -15,8 +15,8 @@
   inset: 0;
   overflow: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: safe center;
+  justify-content: safe center;
   padding: 96px 32px 72px;
 }
 
@@ -432,6 +432,7 @@
 }
 
 .stats {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
@@ -500,6 +501,7 @@
 
 /* Listas dentro de las hojas */
 .list {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   border-radius: 20px;
@@ -644,4 +646,86 @@
 .mapVig {
   grid-template-columns: 170px 52px 170px 52px 170px 52px 170px 52px 170px 72px 190px;
   min-width: 1150px;
+}
+
+/* Mapa del cerebro con todos sus pasos: fuentes → araña → cerebro → huecos → prueba */
+.mapCerebro {
+  grid-template-columns: 200px 80px 190px 56px 190px 56px 180px 56px 180px;
+  min-width: 1190px;
+}
+
+/* Registro de un nodo (como el de n8n) */
+.logBox {
+  flex-shrink: 0;
+  max-height: 340px;
+  min-height: 90px;
+  overflow: auto;
+  border-radius: 16px;
+  background: #0f172a;
+  padding: 8px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.logLine {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.logTime {
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.logText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.logInfo .logText {
+  color: #cbd5e1;
+}
+
+.logOk .logText {
+  color: #6ee7b7;
+}
+
+.logAviso .logText {
+  color: #fcd34d;
+}
+
+.logError .logText {
+  color: #fca5a5;
+}
+
+.statMalo strong {
+  color: #b45309;
+}
+
+.spin {
+  animation: spinIcon 1s linear infinite;
+}
+
+@keyframes spinIcon {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Móvil: la barra de arriba pasa a dos filas y el mapa baja para no taparse con ella */
+@media (max-width: 640px) {
+  .topbar {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .topbar > div {
+    flex-wrap: wrap;
+  }
+
+  .scroll {
+    padding-top: 150px;
+  }
 }

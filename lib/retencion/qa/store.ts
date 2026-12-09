@@ -5,8 +5,13 @@ import {
   TOUR_STEPS,
   initialPhases,
   type Brain,
+  type AutoConfig,
   type BrainPhase,
+  type BrainPregunta,
   type BrainPublic,
+  type BrainPhaseId,
+  type SpiderLogEntry,
+  type SpiderLogLevel,
   type BrainStatus,
   type BrainUsage,
   type Flow1Config,
@@ -105,6 +110,38 @@ export function ensureQaTables(): Promise<void> {
         )`)
       await query(`CREATE INDEX IF NOT EXISTS retencion_qa_docs_proyecto ON retencion_qa_docs (proyecto_id, version)`)
       await query(`ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS cancel_requested BOOLEAN NOT NULL DEFAULT FALSE`)
+      // Número del rastreo (sube en cada uno): lo que escribe uno viejo ya no pisa al vigente.
+      await query(`ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS run_seq INT NOT NULL DEFAULT 0`)
+      await query(`ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS trigger TEXT`)
+      // Rastreo automático diario (solo mira si hay cambios y lee lo nuevo).
+      await query(`ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS auto_enabled BOOLEAN NOT NULL DEFAULT TRUE`)
+      await query(`ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS auto_hour INT NOT NULL DEFAULT 4`)
+      await query(`ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS auto_last_at TIMESTAMPTZ`)
+      await query(`ALTER TABLE retencion_qa_brain ADD COLUMN IF NOT EXISTS auto_last_result TEXT`)
+      // Registro de lo que hace el rastreo, nodo a nodo (se guardan los últimos rastreos).
+      await query(`
+        CREATE TABLE IF NOT EXISTS retencion_qa_spider_log (
+          id           BIGSERIAL PRIMARY KEY,
+          proyecto_id  UUID NOT NULL,
+          run_seq      INT NOT NULL,
+          at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          fase         TEXT NOT NULL,
+          nivel        TEXT NOT NULL DEFAULT 'info',
+          texto        TEXT NOT NULL
+        )`)
+      await query(`CREATE INDEX IF NOT EXISTS retencion_qa_spider_log_run ON retencion_qa_spider_log (proyecto_id, run_seq, id)`)
+      // Preguntas con las que se examina el cerebro tras cada rastreo.
+      await query(`
+        CREATE TABLE IF NOT EXISTS retencion_qa_preguntas (
+          id           BIGSERIAL PRIMARY KEY,
+          proyecto_id  UUID NOT NULL,
+          pregunta     TEXT NOT NULL,
+          esperada     TEXT NOT NULL,
+          origen       TEXT NOT NULL DEFAULT 'manual',
+          cita         TEXT,
+          created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`)
+      await query(`CREATE INDEX IF NOT EXISTS retencion_qa_preguntas_proyecto ON retencion_qa_preguntas (proyecto_id, id)`)
       // Flujos de informe (conversaciones reales y mejoras): configuración y ejecuciones.
       await query(`
         CREATE TABLE IF NOT EXISTS retencion_qa_report_config (
@@ -164,6 +201,12 @@ type BrainRow = {
   started_at: Date | null
   finished_at: Date | null
   updated_at: Date
+  run_seq: number
+  trigger: string | null
+  auto_enabled: boolean
+  auto_hour: number
+  auto_last_at: Date | null
+  auto_last_result: string | null
 }
 
 /** Un rastreo que lleva este tiempo sin avanzar se da por interrumpido (reinicio del servidor). */
@@ -196,7 +239,8 @@ export function toBrainPublic(row: BrainRow, docsCount = 0): BrainPublic {
     status: row.status,
     progress: row.progress,
     // Los rastreos antiguos tenían una fase de Retell: se quita.
-    phases: row.phases && row.phases.length ? row.phases.filter((p) => (p.id as string) !== 'retell') : initialPhases(),
+    // Los rastreos antiguos no traen las fases nuevas (huecos y prueba): se rellenan como pendientes.
+    phases: mergePhases(row.phases),
     brain: upgradeBrain(row.brain),
     version: row.version,
     error: row.error,
@@ -207,7 +251,26 @@ export function toBrainPublic(row: BrainRow, docsCount = 0): BrainPublic {
     finished_at: iso(row.finished_at),
     usage: row.usage,
     docs_count: docsCount,
+    run_seq: row.run_seq ?? 0,
+    trigger: row.trigger === 'auto' ? 'auto' : row.trigger === 'manual' ? 'manual' : null,
+    auto: autoOf(row),
   }
+}
+
+function autoOf(row: BrainRow): AutoConfig {
+  return {
+    enabled: row.auto_enabled !== false,
+    hour: Number.isInteger(row.auto_hour) ? row.auto_hour : 4,
+    last_at: iso(row.auto_last_at ?? null),
+    last_result: row.auto_last_result ?? null,
+  }
+}
+
+/** Las fases guardadas, en el orden actual y con las que falten como pendientes. */
+export function mergePhases(saved: BrainPhase[] | null | undefined): BrainPhase[] {
+  const base = initialPhases()
+  if (!saved?.length) return base
+  return base.map((p) => saved.find((x) => x.id === p.id) || p)
 }
 
 export async function getBrainPublic(proyectoId: string): Promise<BrainPublic> {
@@ -243,22 +306,28 @@ export async function setTourStep(proyectoId: string, step: TourStep): Promise<v
   await query(`UPDATE retencion_qa_brain SET tour_step = $2 WHERE proyecto_id = $1`, [proyectoId, step])
 }
 
-/** Marca el inicio de un rastreo. Devuelve false si ya hay uno en marcha. */
-export async function claimSpiderRun(proyectoId: string): Promise<boolean> {
+/** Marca el inicio de un rastreo. Devuelve su número, o null si ya hay uno en marcha. */
+export async function claimSpiderRun(proyectoId: string, trigger: 'manual' | 'auto' = 'manual'): Promise<number | null> {
   await getBrainRow(proyectoId)
-  const { rowCount } = await query(
+  const { rows } = await query<{ run_seq: number }>(
     `UPDATE retencion_qa_brain
        SET status = 'running', progress = 0, phases = $2::jsonb, error = NULL, cancel_requested = FALSE,
+           run_seq = run_seq + 1, trigger = $3,
            started_at = NOW(), finished_at = NULL, updated_at = NOW()
-     WHERE proyecto_id = $1 AND status <> 'running'`,
-    [proyectoId, JSON.stringify(initialPhases())]
+     WHERE proyecto_id = $1 AND status <> 'running'
+     RETURNING run_seq`,
+    [proyectoId, JSON.stringify(initialPhases()), trigger]
   )
-  return rowCount > 0
+  const seq = rows[0]?.run_seq
+  if (seq == null) return null
+  // Del registro solo se guardan los últimos rastreos.
+  await query(`DELETE FROM retencion_qa_spider_log WHERE proyecto_id = $1 AND run_seq < $2`, [proyectoId, seq - 4]).catch(() => undefined)
+  return seq
 }
 
 /**
  * Pide parar el rastreo en marcha. La araña lo ve en su siguiente paso (en segundos).
- * Si lleva más de un minuto sin avanzar (ya no corre: el servidor se reinició), se cierra ya.
+ * Si lleva más de un minuto sin dar señales (ya no corre: el servidor se reinició), se cierra ya.
  */
 export async function requestSpiderStop(proyectoId: string): Promise<boolean> {
   await getBrainRow(proyectoId)
@@ -275,27 +344,42 @@ export async function requestSpiderStop(proyectoId: string): Promise<boolean> {
   return rowCount > 0
 }
 
-/** Guarda el progreso y devuelve si se ha pedido parar. */
-export async function saveSpiderProgress(proyectoId: string, progress: number, phases: BrainPhase[]): Promise<boolean> {
+/**
+ * Guarda el progreso y devuelve si hay que parar: lo han pedido, o este rastreo ya no es el vigente
+ * (lo cerraron por llevar mucho sin señales, o empezó otro). Así uno viejo nunca escribe encima.
+ */
+export async function saveSpiderProgress(proyectoId: string, runSeq: number, progress: number, phases: BrainPhase[]): Promise<boolean> {
   const { rows } = await query<{ cancel_requested: boolean }>(
-    `UPDATE retencion_qa_brain SET progress = $2, phases = $3::jsonb, updated_at = NOW() WHERE proyecto_id = $1 RETURNING cancel_requested`,
-    [proyectoId, progress, JSON.stringify(phases)]
+    `UPDATE retencion_qa_brain SET progress = $3, phases = $4::jsonb, updated_at = NOW()
+      WHERE proyecto_id = $1 AND run_seq = $2 AND status = 'running' RETURNING cancel_requested`,
+    [proyectoId, runSeq, progress, JSON.stringify(phases)]
   )
-  return Boolean(rows[0]?.cancel_requested)
+  return rows[0] ? Boolean(rows[0].cancel_requested) : true
+}
+
+/** Latido: mientras la IA piensa, el rastreo sigue vivo. Devuelve si hay que parar. */
+export async function heartbeatSpider(proyectoId: string, runSeq: number): Promise<boolean> {
+  const { rows } = await query<{ cancel_requested: boolean }>(
+    `UPDATE retencion_qa_brain SET updated_at = NOW() WHERE proyecto_id = $1 AND run_seq = $2 AND status = 'running' RETURNING cancel_requested`,
+    [proyectoId, runSeq]
+  )
+  return rows[0] ? Boolean(rows[0].cancel_requested) : true
 }
 
 /** Rastreo parado a mano: el cerebro anterior se queda como estaba. */
-export async function markSpiderStopped(proyectoId: string, phases: BrainPhase[]): Promise<void> {
+export async function markSpiderStopped(proyectoId: string, runSeq: number, phases: BrainPhase[]): Promise<void> {
   await query(
     `UPDATE retencion_qa_brain
-        SET status = 'stopped', phases = $2::jsonb, error = NULL, cancel_requested = FALSE, finished_at = NOW(), updated_at = NOW()
-      WHERE proyecto_id = $1`,
-    [proyectoId, JSON.stringify(phases)]
+        SET status = 'stopped', phases = $3::jsonb, error = NULL, cancel_requested = FALSE, finished_at = NOW(), updated_at = NOW()
+      WHERE proyecto_id = $1 AND run_seq = $2`,
+    [proyectoId, runSeq, JSON.stringify(phases)]
   )
 }
 
+/** Cierra el rastreo. Devuelve false si ya no era el vigente (no escribe nada). */
 export async function finishSpider(
   proyectoId: string,
+  runSeq: number,
   result:
     | {
         ok: true
@@ -304,37 +388,125 @@ export async function finishSpider(
         phases: BrainPhase[]
         usage: BrainUsage
         docs: BrainDoc[]
+        /** Estado para el siguiente rastreo (null = el siguiente lo lee todo). */
         state: unknown
         /** Rastreo incremental: se conservan los documentos anteriores menos estos (fuente|ruta). */
         keepDocsExcept?: string[]
       }
     | { ok: false; error: string; phases: BrainPhase[]; usage?: BrainUsage }
-): Promise<void> {
+): Promise<boolean> {
   if (result.ok) {
     const { rows } = await query<{ version: number }>(
       `UPDATE retencion_qa_brain
-         SET status = 'done', progress = 100, phases = $2::jsonb, brain = $3::jsonb, facts = $4::jsonb, usage = $5::jsonb, spider_state = $6::jsonb,
+         SET status = 'done', progress = 100, phases = $3::jsonb, brain = $4::jsonb, facts = $5::jsonb, usage = $6::jsonb, spider_state = $7::jsonb,
              version = version + 1, finished_at = NOW(), updated_at = NOW(),
              tour_step = CASE WHEN tour_step IN ('bienvenida','fuentes','rastreo') THEN 'cerebro' ELSE tour_step END
-       WHERE proyecto_id = $1
+       WHERE proyecto_id = $1 AND run_seq = $2 AND status = 'running'
        RETURNING version`,
-      [proyectoId, JSON.stringify(result.phases), JSON.stringify(result.brain), JSON.stringify(result.facts), JSON.stringify(result.usage), JSON.stringify(result.state)]
+      [proyectoId, runSeq, JSON.stringify(result.phases), JSON.stringify(result.brain), JSON.stringify(result.facts), JSON.stringify(result.usage), result.state == null ? null : JSON.stringify(result.state)]
     )
-    await saveBrainDocs(proyectoId, rows[0]?.version ?? 1, result.docs, result.keepDocsExcept)
-  } else {
-    await query(
-      `UPDATE retencion_qa_brain SET status = 'error', phases = $2::jsonb, error = $3, usage = COALESCE($4::jsonb, usage), finished_at = NOW(), updated_at = NOW() WHERE proyecto_id = $1`,
-      [proyectoId, JSON.stringify(result.phases), result.error.slice(0, 2000), result.usage ? JSON.stringify(result.usage) : null]
-    )
+    if (!rows[0]) return false
+    await saveBrainDocs(proyectoId, rows[0].version, result.docs, result.keepDocsExcept)
+    return true
   }
+  const { rowCount } = await query(
+    `UPDATE retencion_qa_brain SET status = 'error', phases = $3::jsonb, error = $4, usage = COALESCE($5::jsonb, usage), finished_at = NOW(), updated_at = NOW()
+      WHERE proyecto_id = $1 AND run_seq = $2 AND status = 'running'`,
+    [proyectoId, runSeq, JSON.stringify(result.phases), result.error.slice(0, 2000), result.usage ? JSON.stringify(result.usage) : null]
+  )
+  return rowCount > 0
 }
 
 /** Rastreo incremental sin nada nuevo: el cerebro se queda como estaba (misma versión). */
-export async function finishSpiderUnchanged(proyectoId: string, phases: BrainPhase[], usage: BrainUsage, state: unknown): Promise<void> {
-  await query(
-    `UPDATE retencion_qa_brain SET status = 'done', progress = 100, phases = $2::jsonb, usage = $3::jsonb, spider_state = $4::jsonb, finished_at = NOW(), updated_at = NOW() WHERE proyecto_id = $1`,
-    [proyectoId, JSON.stringify(phases), JSON.stringify(usage), JSON.stringify(state)]
+export async function finishSpiderUnchanged(proyectoId: string, runSeq: number, phases: BrainPhase[], usage: BrainUsage, state: unknown): Promise<boolean> {
+  const { rowCount } = await query(
+    `UPDATE retencion_qa_brain SET status = 'done', progress = 100, phases = $3::jsonb, usage = $4::jsonb, spider_state = $5::jsonb, finished_at = NOW(), updated_at = NOW()
+      WHERE proyecto_id = $1 AND run_seq = $2 AND status = 'running'`,
+    [proyectoId, runSeq, JSON.stringify(phases), JSON.stringify(usage), JSON.stringify(state)]
   )
+  return rowCount > 0
+}
+
+/* ───────────── registro del rastreo ───────────── */
+
+export async function addSpiderLog(proyectoId: string, runSeq: number, fase: BrainPhaseId | 'general', nivel: SpiderLogLevel, texto: string): Promise<void> {
+  await ensureQaTables()
+  await query(`INSERT INTO retencion_qa_spider_log (proyecto_id, run_seq, fase, nivel, texto) VALUES ($1, $2, $3, $4, $5)`, [proyectoId, runSeq, fase, nivel, texto.slice(0, 700)])
+}
+
+/** Las líneas del registro de un rastreo, a partir de la última que ya se tiene. */
+export async function listSpiderLog(proyectoId: string, runSeq: number, afterId = 0, limit = 800): Promise<SpiderLogEntry[]> {
+  await ensureQaTables()
+  const { rows } = await query<{ id: string; at: Date; fase: string; nivel: string; texto: string }>(
+    `SELECT id, at, fase, nivel, texto FROM retencion_qa_spider_log WHERE proyecto_id = $1 AND run_seq = $2 AND id > $3 ORDER BY id ASC LIMIT $4`,
+    [proyectoId, runSeq, afterId, limit]
+  )
+  return rows.map((r) => ({ id: Number(r.id), at: new Date(r.at).toISOString(), fase: r.fase as SpiderLogEntry['fase'], nivel: r.nivel as SpiderLogLevel, texto: r.texto }))
+}
+
+/* ───────────── rastreo automático diario ───────────── */
+
+export async function saveAutoConfig(proyectoId: string, input: { enabled?: boolean; hour?: number }): Promise<void> {
+  await getBrainRow(proyectoId)
+  if (typeof input.enabled === 'boolean') await query(`UPDATE retencion_qa_brain SET auto_enabled = $2 WHERE proyecto_id = $1`, [proyectoId, input.enabled])
+  if (typeof input.hour === 'number' && Number.isInteger(input.hour) && input.hour >= 0 && input.hour <= 23)
+    await query(`UPDATE retencion_qa_brain SET auto_hour = $2 WHERE proyecto_id = $1`, [proyectoId, input.hour])
+}
+
+/** Proyectos con cerebro y rastreo diario activado, que no están rastreando ahora. */
+export async function listAutoCandidates(): Promise<{ proyecto_id: string; auto_hour: number; auto_last_at: Date | null }[]> {
+  await ensureQaTables()
+  const { rows } = await query<{ proyecto_id: string; auto_hour: number; auto_last_at: Date | null }>(
+    `SELECT proyecto_id, auto_hour, auto_last_at FROM retencion_qa_brain
+      WHERE auto_enabled AND brain IS NOT NULL AND (status <> 'running' OR updated_at < NOW() - INTERVAL '10 minutes')`
+  )
+  return rows
+}
+
+export async function noteAutoAttempt(proyectoId: string): Promise<void> {
+  await query(`UPDATE retencion_qa_brain SET auto_last_at = NOW() WHERE proyecto_id = $1`, [proyectoId])
+}
+
+export async function setAutoResult(proyectoId: string, result: string): Promise<void> {
+  await query(`UPDATE retencion_qa_brain SET auto_last_result = $2 WHERE proyecto_id = $1`, [proyectoId, result.slice(0, 300)])
+}
+
+/** Guarda el resultado de un examen en el cerebro actual (sin tocar nada más). */
+export async function saveBrainPrueba(proyectoId: string, prueba: unknown): Promise<void> {
+  await query(`UPDATE retencion_qa_brain SET brain = jsonb_set(brain, '{prueba}', $2::jsonb, true) WHERE proyecto_id = $1 AND brain IS NOT NULL`, [proyectoId, JSON.stringify(prueba)])
+}
+
+/* ───────────── preguntas de control ───────────── */
+
+type PreguntaRow = { id: string; pregunta: string; esperada: string; origen: string; cita: string | null }
+const toPregunta = (r: PreguntaRow): BrainPregunta => ({ id: String(r.id), pregunta: r.pregunta, esperada: r.esperada, origen: r.origen === 'auto' ? 'auto' : 'manual', cita: r.cita })
+
+export async function listPreguntas(proyectoId: string): Promise<BrainPregunta[]> {
+  await ensureQaTables()
+  const { rows } = await query<PreguntaRow>(`SELECT id, pregunta, esperada, origen, cita FROM retencion_qa_preguntas WHERE proyecto_id = $1 ORDER BY id`, [proyectoId])
+  return rows.map(toPregunta)
+}
+
+export async function addPregunta(proyectoId: string, p: { pregunta: string; esperada: string; origen: 'auto' | 'manual'; cita?: string | null }): Promise<BrainPregunta> {
+  await ensureQaTables()
+  const { rows } = await query<PreguntaRow>(
+    `INSERT INTO retencion_qa_preguntas (proyecto_id, pregunta, esperada, origen, cita) VALUES ($1, $2, $3, $4, $5) RETURNING id, pregunta, esperada, origen, cita`,
+    [proyectoId, p.pregunta.slice(0, 500), p.esperada.slice(0, 1500), p.origen, p.cita ? p.cita.slice(0, 400) : null]
+  )
+  return toPregunta(rows[0])
+}
+
+export async function deletePregunta(proyectoId: string, id: string): Promise<boolean> {
+  await ensureQaTables()
+  const { rowCount } = await query(`DELETE FROM retencion_qa_preguntas WHERE proyecto_id = $1 AND id = $2`, [proyectoId, id])
+  return rowCount > 0
+}
+
+/** Cambia las preguntas automáticas por otras nuevas (las escritas a mano no se tocan). */
+export async function replaceAutoPreguntas(proyectoId: string, list: { pregunta: string; esperada: string; cita: string | null }[]): Promise<void> {
+  await ensureQaTables()
+  await query(`DELETE FROM retencion_qa_preguntas WHERE proyecto_id = $1 AND origen = 'auto'`, [proyectoId])
+  for (const p of list) await addPregunta(proyectoId, { ...p, origen: 'auto' })
 }
 
 export type BrainDoc = { fuente: string; ruta: string; contenido: string }
@@ -373,6 +545,27 @@ export async function listBrainDocs(proyectoId: string): Promise<{ fuente: strin
     [proyectoId]
   )
   return rows.map((r) => ({ ...r, chars: Number(r.chars) }))
+}
+
+/** Lo leído en el último rastreo, con el texto (los más útiles primero), hasta un tope de caracteres. */
+export async function listBrainDocsContent(proyectoId: string, maxChars: number): Promise<BrainDoc[]> {
+  await ensureQaTables()
+  const { rows } = await query<BrainDoc>(
+    `SELECT d.fuente, d.ruta, d.contenido
+       FROM retencion_qa_docs d JOIN retencion_qa_brain b ON b.proyecto_id = d.proyecto_id AND b.version = d.version
+      WHERE d.proyecto_id = $1
+      ORDER BY (d.ruta ILIKE '%.md') DESC, (d.ruta ILIKE '%prompt%') DESC, LENGTH(d.contenido) ASC
+      LIMIT 120`,
+    [proyectoId]
+  )
+  const out: BrainDoc[] = []
+  let total = 0
+  for (const r of rows) {
+    if (total + Math.min(r.contenido.length, 9_000) > maxChars) break
+    total += Math.min(r.contenido.length, 9_000)
+    out.push(r)
+  }
+  return out
 }
 
 /* ───────────── Flujo 1 · configuración ───────────── */

@@ -15,10 +15,12 @@ La primera vez sale un tutorial que guía paso a paso: fuentes → rastreo → c
 
 ## Cerebro
 
-Fases y peso en el progreso: CRM 5 %, repositorio 30 %, MCP 15 %, IA 50 %. Una fuente que falta se salta y no bloquea el resto.
+Fases y peso en el progreso: CRM 5 %, repositorio 25 %, MCP 10 %, IA 40 %, huecos 10 %, prueba 10 %. Una fuente que falta se salta y no bloquea el resto.
 
-- **Repositorio:** con `GITHUB_TOKEN` sale un desplegable con los repositorios y sus ramas. El token es uno para todo el CRM, de la cuenta de GitHub (Settings → Developer settings → Fine-grained tokens), con acceso a todos los repositorios y permiso **Contents: Read-only**. Va en las variables de Dokploy. Sin token se escribe `org/repo`, o una carpeta local con el CRM en local (o `QA_LOCAL_REPOS=1`). Por defecto usa el `repo_url` de Gestión de proyecto. Se lee todo lo útil (documentación, prompts, agentes, rutas y código), sin tests, dependencias ni binarios, hasta 2,5 millones de caracteres y 120.000 por archivo.
-- **MCP:** los conectores conectados de la pestaña MCP. Lista sus herramientas, llama a las que describen el sistema sin argumentos (resumen, agentes, documentación) y después a las de detalle con los identificadores que devolvieron (por ejemplo el prompt de cada agente de voz). Nunca llama a herramientas de leads, conversaciones, llamadas o clientes.
+**Pantalla (estilo n8n):** Fuentes → Araña → Cerebro → Huecos → Prueba. Cada nodo se enciende mientras trabaja y, al pulsarlo, abre una hoja con su **registro en directo** (qué archivo lee, qué avisa, qué falla). El registro se guarda en `retencion_qa_spider_log` (se conservan los últimos 5 rastreos, hasta 1.500 líneas cada uno). Arriba hay dos botones: **Rastrear solo lo nuevo** y **Rastrear todo** (pide confirmación).
+
+- **Repositorio:** con `GITHUB_TOKEN` sale un desplegable con los repositorios y sus ramas. El token es uno para todo el CRM, de la cuenta de GitHub (Settings → Developer settings → Fine-grained tokens), con acceso a todos los repositorios y permiso **Contents: Read-only**. Va en las variables de Dokploy. Sin token se escribe `org/repo`, o una carpeta local con el CRM en local (o `QA_LOCAL_REPOS=1`). Por defecto usa el `repo_url` de Gestión de proyecto. Se lee todo lo útil (documentación, prompts, agentes, rutas y código), sin tests, dependencias ni binarios, hasta 5 millones de caracteres (`QA_REPO_MAX_CHARS`, mínimo 200.000) y 120.000 por archivo. Si un archivo falla al leerlo (red, límite de GitHub) se reintenta 3 veces; solo un 404 cuenta como «no existe».
+- **MCP:** los conectores conectados de la pestaña MCP. Lista sus herramientas, llama a las que describen el sistema sin argumentos (resumen, agentes, documentación) y después a las de detalle con los identificadores que devolvieron (por ejemplo el prompt de cada agente de voz). Además, la IA elige entre las herramientas del MCP las que explican cómo está montado el sistema, aunque tengan otros nombres. Lo que devuelve datos de personas (leads, clientes, usuarios, conversaciones, mensajes, llamadas, tickets, correos, citas, pagos, logs, eventos…) se filtra siempre antes y la IA ni lo ve. Nunca llama a herramientas de leads, conversaciones, llamadas o clientes.
 - **Voz:** no hace falta la clave de Retell. El prompt de voz se lee del repositorio o del MCP del proyecto, si lo expone.
 - **Parar:** el botón «Parar» (arriba, en la Araña o en el tutorial) detiene el rastreo en segundos. El cerebro anterior se queda como estaba.
 
@@ -43,10 +45,24 @@ En pantalla sale primero el resumen. Debajo, «Todo el sistema» despliega cada 
 - **CRM y MCP:** se guarda una huella de cada bloque; solo va a la IA lo que tiene otro contenido.
 - Lo que el cerebro sabía de un archivo o bloque que cambió o se borró se quita antes de juntar, para no dejar información vieja. Lo demás se conserva.
 - Si no hay nada nuevo, termina sin gastar IA y el cerebro sigue en la misma versión.
-- «Rastreo completo» (en la hoja de la Araña) lo vuelve a leer todo desde cero.
+- «Rastrear todo» (botón de arriba; también en la hoja de la Araña) lo vuelve a leer todo desde cero.
+- Si GitHub no puede comparar (más de 300 archivos o 250 commits de diferencia) o hubo renombrados, lo que haga falta se lee entero para no perder nada.
 - El estado se guarda en `retencion_qa_brain.spider_state` (repositorio y rama, último commit y huellas).
 
-El rastreo corre en segundo plano y guarda el progreso. Si no avanza en 10 minutos (reinicio del servidor), se marca como interrumpido. Un trozo que falla dos veces se salta y queda anotado en los huecos del cerebro.
+El rastreo corre en segundo plano y guarda el progreso con un latido cada 10 segundos. Si no avanza en 10 minutos (reinicio del servidor), se marca como interrumpido. Cada rastreo tiene un número (`run_seq`): solo el vigente puede escribir, así uno viejo o parado nunca pisa al nuevo. Una llamada a la IA tiene 4 minutos de tope y se corta al instante si se pulsa Parar.
+
+### Qué se comprueba al leer
+
+- **Trozos difíciles:** si la IA devuelve una respuesta cortada o un JSON roto, el trozo se parte en dos (hasta 3 veces) en vez de saltarlo. Lo que aun así no se lee queda en `spider_state.reintentar` y se vuelve a leer en el siguiente rastreo, incluso en «solo lo nuevo». Lo que falla no se borra del cerebro.
+- **Citas y verificación:** cada dato lleva la frase literal de su fuente (`cita`). Se comprueba contra el texto leído: «sí» (está en la fuente citada), «parcial» (está en otra) o «no» (la IA no la encontró: sale con la etiqueta «Sin comprobar»).
+- **Cobertura (`brain.cobertura`):** archivos relevantes y leídos, los que quedaron fuera por el tope o recortados, los que fallaron, trozos partidos, consultas al MCP, datos comprobados y huecos cerrados. Se ve en el nodo Cerebro.
+- **Orden por módulos:** los archivos de una misma carpeta se leen en el mismo trozo; la síntesis recibe el detalle y lo que el cerebro ya sabía.
+- **Huecos (segunda pasada):** la IA mira los archivos aún sin leer (lo que quedó fuera por el tope y los tests) y elige hasta 15 que puedan contestar los huecos; se leen, se extraen y el cerebro se vuelve a sintetizar. Lo que siga abierto son preguntas para el cliente.
+- **Prueba:** el cerebro se examina. Se generan preguntas desde los documentos (cada una con su cita comprobada; se guardan en `retencion_qa_preguntas`, y las que escribe un administrador no se borran nunca), una IA contesta usando solo el cerebro y otra juzga: bien, a medias (medio punto) o mal. La nota va de 0 a 100 y se compara con la anterior. «Examinar ahora» repite el examen sin volver a rastrear.
+
+### Rastreo diario automático
+
+Cada proyecto con cerebro lo repasa solo una vez al día, a la hora elegida (por defecto 4:00, hora de Madrid; se cambia o se apaga en la hoja de la Araña). El planificador (`watch-scheduler`) lo comprueba cada minuto y va de proyecto en proyecto. Hace siempre «solo lo nuevo»: si no hay commits ni bloques cambiados no gasta IA. Las fechas y horas no cuentan como cambio. Nunca hace una primera lectura sola (eso se lanza a mano). Intenta una vez al día; el resultado queda en `auto_last_result`.
 
 Las normas propuestas por el cerebro van a la bandeja del flujo de cambios.
 

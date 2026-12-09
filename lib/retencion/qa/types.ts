@@ -3,7 +3,7 @@
  * Tipos compartidos entre servidor y pantalla (sin imports de servidor).
  */
 
-export type BrainPhaseId = 'crm' | 'repo' | 'mcp' | 'ia'
+export type BrainPhaseId = 'crm' | 'repo' | 'mcp' | 'ia' | 'huecos' | 'prueba'
 export type PhaseStatus = 'pending' | 'running' | 'done' | 'skipped' | 'error'
 
 export type BrainPhase = {
@@ -13,12 +13,14 @@ export type BrainPhase = {
   detail: string
 }
 
-/** La IA pesa más: lee todo por trozos y luego lo junta. */
+/** La IA pesa más: lee todo por trozos y luego lo junta; después cierra huecos y se examina. */
 export const BRAIN_PHASES: { id: BrainPhaseId; label: string; weight: number }[] = [
   { id: 'crm', label: 'CRM', weight: 5 },
-  { id: 'repo', label: 'Repositorio', weight: 30 },
-  { id: 'mcp', label: 'MCP', weight: 15 },
-  { id: 'ia', label: 'Cerebro', weight: 50 },
+  { id: 'repo', label: 'Repositorio', weight: 25 },
+  { id: 'mcp', label: 'MCP', weight: 10 },
+  { id: 'ia', label: 'Cerebro', weight: 40 },
+  { id: 'huecos', label: 'Huecos', weight: 10 },
+  { id: 'prueba', label: 'Prueba', weight: 10 },
 ]
 
 export function initialPhases(): BrainPhase[] {
@@ -53,7 +55,15 @@ export type Gravedad = 'alta' | 'media' | 'baja'
  * Todo lo que lleva `detalle` se guarda completo: el resumen es solo la primera vista,
  * nunca sustituye a la información del sistema.
  */
-export type BrainItemBase = { nombre: string; detalle: string; fuentes: string[] }
+export type BrainItemBase = {
+  nombre: string
+  detalle: string
+  fuentes: string[]
+  /** Frase literal de la fuente que respalda lo importante (la IA la copia; luego se comprueba). */
+  cita?: string
+  /** si: la cita está en la fuente · parcial: la fuente existe pero la cita no se encontró · no: la fuente no existe. */
+  verificado?: 'si' | 'parcial' | 'no'
+}
 
 export type BrainEntrada = BrainItemBase & { disparador: Disparador; canal: string }
 export type BrainAgente = BrainItemBase & { rol: string; canal: string; modelo: string; herramientas: string[] }
@@ -80,7 +90,64 @@ export type Brain = {
   conocimiento: BrainConocimiento[]
   normas_propuestas: BrainNorma[]
   huecos: string[]
+  /** Qué se leyó y qué no, y cuánto se pudo comprobar (se calcula en cada rastreo). */
+  cobertura?: Cobertura
+  /** Resultado del examen de preguntas del último rastreo. */
+  prueba?: PruebaResultado
 }
+
+/** Cuánto del sistema se ha leído de verdad. Nada se queda fuera sin que aquí conste. */
+export type Cobertura = {
+  /** Archivos del repositorio que valen la pena leer y los que se leyeron. */
+  archivos_relevantes: number
+  archivos_leidos: number
+  /** Fuera por el tope de tamaño, recortados por ser enormes y los que fallaron al leerlos. */
+  fuera_por_tope: number
+  recortados: number
+  fallidos: string[]
+  /** Archivos sin texto (imágenes, binarios, dependencias, tests, bloqueos). */
+  sin_texto: number
+  /** El árbol de GitHub llegó incompleto (repositorio gigante). */
+  arbol_truncado: boolean
+  trozos: number
+  trozos_fallidos: number
+  mcp_llamadas: number
+  mcp_fallidas: number
+  /** Datos del cerebro con su fuente comprobada, a medias o sin comprobar. */
+  datos: number
+  verificados: number
+  parciales: number
+  sin_comprobar: number
+  /** Huecos que la segunda pasada ha cerrado y archivos extra que leyó para ello. */
+  huecos_cerrados: number
+  archivos_extra: number
+  /** Si el rastreo fue «solo lo nuevo» o completo. */
+  modo: 'completo' | 'incremental'
+  at: string
+}
+
+export type PruebaItem = { id: string; pregunta: string; esperada: string; respuesta: string; resultado: 'si' | 'parcial' | 'no'; motivo: string; origen: 'auto' | 'manual' }
+export type PruebaResultado = {
+  /** 0-100: aciertos completos + media por los parciales. */
+  nota: number
+  total: number
+  aciertos: number
+  parciales: number
+  fallos: number
+  anterior: number | null
+  items: PruebaItem[]
+  at: string
+}
+
+/** Pregunta de control: una pregunta y lo que tiene que contestar el cerebro. */
+export type BrainPregunta = { id: string; pregunta: string; esperada: string; origen: 'auto' | 'manual'; cita: string | null }
+
+/** Una línea del registro del rastreo (lo que se ve al abrir un nodo). */
+export type SpiderLogLevel = 'info' | 'ok' | 'aviso' | 'error'
+export type SpiderLogEntry = { id: number; at: string; fase: BrainPhaseId | 'general'; nivel: SpiderLogLevel; texto: string }
+
+/** Rastreo automático diario: solo mira si hay cambios y, si los hay, lee solo lo nuevo. */
+export type AutoConfig = { enabled: boolean; hour: number; last_at: string | null; last_result: string | null }
 
 /** Lo que la IA saca de cada trozo de las fuentes, antes de juntarlo. */
 export type BrainFacts = Omit<Brain, 'resumen' | 'identidad' | 'objetivos' | 'huecos'> & {
@@ -104,6 +171,11 @@ export type BrainPublic = {
   finished_at: string | null
   usage: BrainUsage | null
   docs_count: number
+  /** Número del rastreo (sube en cada uno): el registro se pide por él. */
+  run_seq: number
+  /** Cómo empezó el último rastreo. */
+  trigger: 'manual' | 'auto' | null
+  auto: AutoConfig
 }
 
 export type BrainEstimate = {

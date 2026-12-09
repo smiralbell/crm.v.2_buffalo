@@ -22,7 +22,7 @@ describe('computeProgress', () => {
     const phases: BrainPhase[] = initialPhases().map((p) =>
       p.id === 'crm' ? { ...p, status: 'done' } : p.id === 'repo' ? { ...p, status: 'running' } : p
     )
-    expect(computeProgress(phases, 'repo', 0.5)).toBe(20) // 5 + 30 * 0.5
+    expect(computeProgress(phases, 'repo', 0.5)).toBe(18) // 5 + 25 * 0.5 = 17,5
   })
   it('cuenta las fases saltadas y llega a 100', () => {
     const phases = initialPhases().map((p) => ({ ...p, status: p.id === 'mcp' ? ('skipped' as const) : ('done' as const) }))
@@ -231,7 +231,7 @@ describe('parada del rastreo', () => {
   it('la parada lleva las fases y no es un error normal', () => {
     const e = new SpiderStopped(initialPhases())
     expect(e).toBeInstanceOf(Error)
-    expect(e.phases).toHaveLength(4)
+    expect(e.phases).toHaveLength(6)
     expect(e.message).toBe('Rastreo parado')
   })
 })

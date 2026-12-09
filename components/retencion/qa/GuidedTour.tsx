@@ -255,7 +255,7 @@ export default function GuidedTour({
                   ? brain?.error || 'Revisa las fuentes y vuelve a intentarlo.'
                   : stopped
                   ? 'Lo has parado. Cuando quieras, lánzalo otra vez desde el principio.'
-                  : 'Lee todas las fuentes por trozos con un modelo barato y construye el cerebro. Tarda unos minutos y cuesta céntimos (el coste exacto, en la Araña).'}
+                  : 'Lee las fuentes por trozos con un modelo barato, comprueba cada dato contra su fuente, intenta cerrar lo que falta y se examina con preguntas. Verás cada nodo encenderse mientras trabaja; pulsa uno para ver su registro en directo. Tarda unos minutos y cuesta céntimos. Después, cada día a las 4:00 mirará sola si hay cambios.'}
               </p>
               <button
                 type="button"
@@ -307,8 +307,9 @@ export default function GuidedTour({
             </div>
           )}
           {b && b.huecos.length > 0 && (
-            <p className="text-[13px] text-amber-700">Hay {b.huecos.length} cosas que no ha podido saber. Las verás en el cerebro.</p>
+            <p className="text-[13px] text-amber-700">Hay {b.huecos.length} cosas que no ha podido saber. Las verás en el nodo Huecos.</p>
           )}
+          {b?.prueba && <p className="text-[13px] text-gray-600">Nota del examen del cerebro: <b>{b.prueba.nota} / 100</b>. Los detalles, en el nodo Prueba.</p>}
           <div className="flex items-center gap-2">
             <button
               type="button"

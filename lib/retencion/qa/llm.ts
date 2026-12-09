@@ -3,6 +3,9 @@
  * tokens y coste si se le pide) y precios de los modelos para estimar antes de rastrear.
  */
 
+/** Ninguna llamada a la IA espera más de esto: si OpenRouter se cuelga, se reintenta en vez de quedarse parado. */
+export const QA_CHAT_TIMEOUT_MS = 240_000
+
 /** Barato y bueno en español, con contexto largo. Se cambia con QA_BRAIN_MODEL. */
 export const DEFAULT_QA_MODEL = 'anthropic/claude-haiku-5.5'
 
@@ -17,7 +20,18 @@ export type ChatPart = { text: string; cache?: boolean }
 
 export async function qaChat(
   messages: { role: 'system' | 'user'; content: string | ChatPart[] }[],
-  opts: { model?: string; maxTokens?: number; json?: boolean; temperature?: number; /** Cuánto «piensa» antes de responder (esos tokens salen de maxTokens) */ effort?: 'low' | 'medium' | 'high' } = {}
+  opts: {
+    model?: string
+    maxTokens?: number
+    json?: boolean
+    temperature?: number
+    /** Cuánto «piensa» antes de responder (esos tokens salen de maxTokens) */
+    effort?: 'low' | 'medium' | 'high'
+    /** Para cancelar la llamada en curso (por ejemplo, al parar el rastreo). */
+    signal?: AbortSignal
+    /** Tiempo máximo por intento. Por defecto, 4 minutos. */
+    timeoutMs?: number
+  } = {}
 ): Promise<{ text: string; usage: ChatUsage; /** «length» = la respuesta se cortó por maxTokens */ finish?: string | null }> {
   const apiKey = process.env.OPENROUTER_API_KEY
   if (!apiKey) throw new Error('OPENROUTER_API_KEY no está configurada')
@@ -43,17 +57,30 @@ export async function qaChat(
       ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
     })
   let lastErr = ''
+  const timeoutMs = opts.timeoutMs ?? QA_CHAT_TIMEOUT_MS
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        ...(siteUrl ? { 'HTTP-Referer': siteUrl } : {}),
-        'X-OpenRouter-Title': 'Buffalo CRM - calidad',
-      },
-      body: body(),
-    })
+    if (opts.signal?.aborted) throw new DOMException('Cancelado', 'AbortError')
+    const signal = opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
+    let res: Response
+    try {
+      res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          ...(siteUrl ? { 'HTTP-Referer': siteUrl } : {}),
+          'X-OpenRouter-Title': 'Buffalo CRM - calidad',
+        },
+        body: body(),
+        signal,
+      })
+    } catch (e) {
+      // Cancelada a propósito: se deja pasar. Tardó demasiado o se cortó la conexión: se reintenta.
+      if (opts.signal?.aborted) throw e
+      lastErr = (e as { name?: string })?.name === 'TimeoutError' ? `La IA tardó más de ${Math.round(timeoutMs / 1000)} s` : 'No se pudo conectar con OpenRouter'
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)))
+      continue
+    }
     if (res.status === 429 || res.status >= 500) {
       lastErr = `OpenRouter ${res.status}`
       await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)))

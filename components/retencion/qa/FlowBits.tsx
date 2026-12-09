@@ -1,4 +1,4 @@
-import type { LucideIcon } from 'lucide-react'
+import { Loader2, type LucideIcon } from 'lucide-react'
 import s from './qa.module.css'
 
 /** Piezas comunes de los mapas de calidad: nodos, cables y anillo de progreso. */
@@ -41,9 +41,7 @@ export function FlowNode({
     <button type="button" className={cls} onClick={onClick} data-tour={tour}>
       {badge != null && badge !== 0 && badge !== '' && <span className={s.badge}>{badge}</span>}
       {children ?? (
-        <span className={s.icon}>
-          <Icon className="h-[18px] w-[18px]" />
-        </span>
+        <span className={s.icon}>{state === 'running' ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : <Icon className="h-[18px] w-[18px]" />}</span>
       )}
       <span className={s.copy} style={big ? { alignItems: 'center' } : undefined}>
         <span className={s.title}>{title}</span>

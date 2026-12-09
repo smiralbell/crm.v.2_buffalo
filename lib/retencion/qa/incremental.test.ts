@@ -41,9 +41,19 @@ describe('rastreo incremental', () => {
     expect(fuenteAfectada('src', ['src/agents/whatsapp.ts'])).toBe(false)
     expect(fuenteAfectada('PREICO/src/agents/whatsapp.ts', ['src/agents/whatsapp.ts'])).toBe(true)
   })
+  it('una fuente solo se da por afectada si es el mismo archivo, no uno parecido', () => {
+    expect(fuenteAfectada('apps/web/package.json', ['package.json'])).toBe(true)
+    expect(fuenteAfectada('org/repo/src/otro-package.json', ['package.json'])).toBe(false)
+    expect(fuenteAfectada('agents/voz.ts', ['org/repo/src/agents/voz.ts'])).toBe(true)
+    expect(fuenteAfectada('src/agents/voz.ts:42', ['src/agents/voz.ts (parte 2)'])).toBe(true)
+  })
+  it('un texto que solo cambia de fecha tiene la misma huella', () => {
+    expect(hashText('Actualizado 2026-12-08T10:00:00Z · agente activo')).toBe(hashText('Actualizado 2026-12-09T04:00:05Z · agente activo'))
+    expect(hashText('agente activo')).not.toBe(hashText('agente apagado'))
+  })
   it('lee el estado guardado aunque falte o esté roto', () => {
-    expect(parseState(null)).toEqual({ repo_ref: null, repo_sha: null, blocks: {} })
-    expect(parseState({ repo_sha: 'abc', blocks: { a: 'h', b: 3 } })).toEqual({ repo_ref: null, repo_sha: 'abc', blocks: { a: 'h' } })
+    expect(parseState(null)).toEqual({ repo_ref: null, repo_sha: null, blocks: {}, reintentar: [] })
+    expect(parseState({ repo_sha: 'abc', blocks: { a: 'h', b: 3 }, reintentar: ['org/repo/a.ts', 4] })).toEqual({ repo_ref: null, repo_sha: 'abc', blocks: { a: 'h' }, reintentar: ['org/repo/a.ts'] })
     expect(repoRef('org/repo', null)).toBe('org/repo#')
   })
 })

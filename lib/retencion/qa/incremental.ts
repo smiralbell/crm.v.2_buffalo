@@ -8,9 +8,15 @@ import type { BrainFacts } from './types'
  * quita antes de juntar, para que no quede información vieja.
  */
 
-/** Huella de un texto, para saber si cambió sin guardarlo. */
+/**
+ * Huella de un texto, para saber si cambió sin guardarlo. Las fechas y horas no cuentan: un «resumen» que
+ * solo cambia de hora no es una novedad (si no, el rastreo diario leería lo mismo cada día).
+ */
 export function hashText(text: string): string {
-  return createHash('sha1').update(text).digest('hex').slice(0, 20)
+  const estable = text
+    .replace(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g, 'FECHA')
+    .replace(/\b1[5-9]\d{11}\b/g, 'FECHA')
+  return createHash('sha1').update(estable).digest('hex').slice(0, 20)
 }
 
 /** Estado guardado tras cada rastreo, para el siguiente. */
@@ -21,9 +27,14 @@ export type SpiderState = {
   repo_sha: string | null
   /** Huella de cada bloque del CRM y del MCP, por su etiqueta. */
   blocks: Record<string, string>
+  /**
+   * Lo que se intentó leer y no se pudo (un archivo que GitHub no dio, un trozo que la IA no entendió).
+   * El siguiente rastreo, aunque sea «solo lo nuevo», lo vuelve a leer: etiquetas de bloque o `repo/ruta`.
+   */
+  reintentar: string[]
 }
 
-export const emptyState = (): SpiderState => ({ repo_ref: null, repo_sha: null, blocks: {} })
+export const emptyState = (): SpiderState => ({ repo_ref: null, repo_sha: null, blocks: {}, reintentar: [] })
 
 export function parseState(v: unknown): SpiderState {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
@@ -32,6 +43,7 @@ export function parseState(v: unknown): SpiderState {
     repo_ref: typeof o.repo_ref === 'string' ? o.repo_ref : null,
     repo_sha: typeof o.repo_sha === 'string' ? o.repo_sha : null,
     blocks: Object.fromEntries(Object.entries(blocks).filter((e): e is [string, string] => typeof e[1] === 'string')),
+    reintentar: Array.isArray(o.reintentar) ? (o.reintentar as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 500) : [],
   }
 }
 
@@ -59,17 +71,33 @@ export function changedBlocks<T extends { label: string; text: string }>(
   return { cambiados, iguales, quitados, hashes }
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/\\/g, '/').trim()
+/** Una fuente citada, sin «(parte 2)» ni «:42» al final, en minúsculas y con barras normales. */
+export const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\\/g, '/')
+    .replace(/\s*\(parte \d+\)\s*$/, '')
+    .replace(/:\d+(?:[-–]\d+)?\s*$/, '')
+    .trim()
 
-/** ¿Esta fuente de un hecho apunta a alguna de las claves que cambiaron? */
+/** Las etiquetas del CRM y del MCP no son rutas: «MCP PREICO · resumen()». */
+const esEtiqueta = (c: string) => /^(crm|mcp)\b/.test(c) || c.includes(' · ')
+
+/**
+ * ¿Esta fuente de un hecho apunta a alguna de las claves que cambiaron? Una ruta solo coincide si es el
+ * mismo archivo (entera o terminando en «/ruta»): cambiar `package.json` no toca lo que se sabe de
+ * `apps/web/package.json`, y «src» suelto no basta para dar por afectado nada.
+ */
 export function fuenteAfectada(fuente: string, claves: string[]): boolean {
   const f = norm(fuente)
   if (f.length < 3) return false
   return claves.some((k) => {
     const c = norm(k)
     if (c.length < 3) return false
-    // «src» o «lib» sueltos no bastan para dar por afectado un archivo: hace falta algo concreto.
-    return f === c || f.includes(c) || (f.length >= 8 && c.includes(f))
+    if (esEtiqueta(c)) return f === c || f.includes(c) || (f.length >= 8 && c.includes(f))
+    if (f === c || f.endsWith(`/${c}`)) return true
+    // La IA citó el archivo con menos ruta («agents/voz.ts» en vez de «src/agents/voz.ts»).
+    return f.length >= 5 && c.endsWith(`/${f}`)
   })
 }
 

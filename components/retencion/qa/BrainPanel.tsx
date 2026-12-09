@@ -16,6 +16,8 @@ import {
   Lock,
   Play,
   Plug,
+  Puzzle,
+  FlaskConical,
   Radar,
   RotateCw,
   Save,
@@ -27,6 +29,7 @@ import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
 import { FanWire, FlowNode, LineWire, ProgressRing, timeAgo, type NodeState } from './FlowBits'
+import { AutoCard, CoberturaCard, HuecosSheet, NodeLog, PruebaSheet } from './BrainExtras'
 import NormasSheet from './NormasSheet'
 import NormasFuentesPanel, { useNormasFuentes, type NormasModo } from './NormasFuentesPanel'
 import type { Brain, BrainEstimate, BrainPhase, BrainPhaseId, BrainPublic, GithubRepo } from '@/lib/retencion/qa/types'
@@ -40,7 +43,7 @@ export type BrainSources = {
 }
 
 export type BrainData = { brain: BrainPublic; sources: BrainSources }
-export type BrainSheet = 'crm' | 'repo' | 'mcp' | 'arana' | 'cerebro' | 'normas' | NormasModo | null
+export type BrainSheet = 'crm' | 'repo' | 'mcp' | 'arana' | 'cerebro' | 'huecos' | 'prueba' | 'normas' | NormasModo | null
 
 const NORMAS_MODOS: NormasModo[] = ['manual', 'tareas', 'filtro', 'referencias']
 const isNormasModo = (v: BrainSheet): v is NormasModo => (NORMAS_MODOS as unknown[]).includes(v)
@@ -51,6 +54,8 @@ const SHEET_TITLE: Record<NonNullable<BrainSheet>, [string, string]> = {
   mcp: ['Fuente', 'MCP'],
   arana: ['Rastreador', 'Araña'],
   cerebro: ['Cerebro', 'Cerebro'],
+  huecos: ['Segunda pasada', 'Huecos'],
+  prueba: ['El cerebro se examina', 'Prueba'],
   normas: ['Lo que tiene que cumplir', 'Normas'],
   manual: ['Entrada de normas', 'A mano'],
   tareas: ['Entrada de normas', 'Desde tareas'],
@@ -58,7 +63,7 @@ const SHEET_TITLE: Record<NonNullable<BrainSheet>, [string, string]> = {
   referencias: ['Contexto para el auditor', 'Referencias'],
 }
 
-const PHASE_LABEL: Record<BrainPhaseId, string> = { crm: 'CRM', repo: 'Repositorio', mcp: 'MCP', ia: 'Cerebro' }
+const PHASE_LABEL: Record<BrainPhaseId, string> = { crm: 'CRM', repo: 'Repositorio', mcp: 'MCP', ia: 'Cerebro', huecos: 'Huecos', prueba: 'Prueba' }
 
 export function usd(v: number | null | undefined): string {
   if (v == null) return '—'
@@ -186,6 +191,13 @@ export default function BrainPanel({
     }
   }
 
+  const reload = async () => {
+    const res = await fetch(`/api/retencion/proyectos/${proyectoId}/cerebro`)
+    if (res.ok) onSaved((await readJson<any>(res)) as BrainData)
+  }
+  const runSeq = b?.run_seq ?? 0
+  const auto = b?.auto
+
   const repoNow = b?.repo_source || data?.sources.repo_default
   const repoSub =
     phase('repo')?.status === 'pending' || !phase('repo')?.detail ? (repoNow ? repoNow.replace(/^https?:\/\/github\.com\//, '') : 'Elige uno') : phase('repo')!.detail
@@ -195,6 +207,19 @@ export default function BrainPanel({
   const mcpSub = mcpPhase?.detail && mcpPhase.status !== 'pending' ? (mcpPhase.status === 'done' ? mcpPhase.detail : `${mcpPhase.detail} · ${mcpNow}`) : mcpNow
 
   const progress = b?.progress ?? 0
+  const phaseRunning = (...ids: BrainPhaseId[]) => running && Boolean(current) && ids.includes(current!.id)
+  // La araña trabaja mientras lee las fuentes; después el relevo lo cogen el cerebro, los huecos y la prueba.
+  const aranaRunning = running && (!current || phaseRunning('crm', 'repo', 'mcp'))
+  const stepState = (id: BrainPhaseId, hasData: boolean): NodeState => {
+    const p = phase(id)
+    if (p?.status === 'running') return 'running'
+    if (p?.status === 'error') return 'error'
+    if (running) return p?.status === 'done' ? 'done' : 'idle'
+    return hasData ? 'done' : 'dim'
+  }
+  const log = (fases: BrainPhaseId[] | 'all', vacio?: string) => <NodeLog proyectoId={proyectoId} fases={fases} runSeq={runSeq} running={running} vacio={vacio} />
+  const huecosSub = phase('huecos')?.status === 'running' && phase('huecos')?.detail ? phase('huecos')!.detail : brain ? (brain.huecos.length ? `${brain.huecos.length} sin cerrar` : 'Ninguno abierto') : 'Pendiente'
+  const pruebaSub = phase('prueba')?.status === 'running' && phase('prueba')?.detail ? phase('prueba')!.detail : brain?.prueba ? `Nota ${brain.prueba.nota} / 100` : brain ? 'Sin examinar' : 'Pendiente'
 
   return (
     <div className={`${s.canvas} rounded-[28px]`}>
@@ -244,6 +269,19 @@ export default function BrainPanel({
               Parar
             </button>
           )}
+          {isAdmin && brain && !running && (
+            <button
+              type="button"
+              className={s.btn}
+              disabled={starting}
+              onClick={() => {
+                if (window.confirm('¿Leerlo todo otra vez desde cero? Cuesta bastante más que rastrear solo lo nuevo (mira la estimación en el nodo Araña).')) void start(true)
+              }}
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              Rastrear todo
+            </button>
+          )}
           {isAdmin && (
             <button
               type="button"
@@ -252,8 +290,8 @@ export default function BrainPanel({
               onClick={() => (brain ? void start() : onSheet('arana'))}
               disabled={running || starting}
             >
-              {running || starting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : brain ? <RotateCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              {running ? `Rastreando · ${progress}%` : brain ? 'Volver a rastrear' : 'Lanzar rastreo'}
+              {running || starting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+              {running ? `Rastreando · ${progress}%` : brain ? 'Rastrear solo lo nuevo' : 'Lanzar rastreo'}
             </button>
           )}
         </div>
@@ -262,7 +300,7 @@ export default function BrainPanel({
       <div className={s.scroll}>
         <div className={s.flows}>
         <span className={s.flowLabel}>Cerebro: cómo es el sistema</span>
-        <div className={s.map}>
+        <div className={`${s.map} ${s.mapCerebro}`}>
           <div className={s.col} data-tour="fuentes">
             <FlowNode icon={Building2} title="CRM" sub={phase('crm')?.detail || 'Automático'} state={stateOf(phase('crm'))} selected={sheet === 'crm'} onClick={() => onSheet(sheet === 'crm' ? null : 'crm')} />
             <FlowNode icon={GitBranch} title="Repositorio" sub={repoSub} state={stateOf(phase('repo'))} selected={sheet === 'repo'} onClick={() => onSheet(sheet === 'repo' ? null : 'repo')} tour="repo" />
@@ -272,23 +310,42 @@ export default function BrainPanel({
           <FlowNode
             icon={Radar}
             title="Araña"
-            sub={running ? (current ? PHASE_LABEL[current.id] : 'Preparando') : b?.status === 'error' ? 'Con error' : 'Rastreador'}
-            state={running ? 'running' : b?.status === 'error' ? 'error' : brain ? 'done' : 'idle'}
+            sub={running ? (current ? PHASE_LABEL[current.id] : 'Preparando') : b?.status === 'error' ? 'Con error' : auto?.enabled ? `Cada día a las ${String(auto.hour).padStart(2, '0')}:00` : 'Rastreador'}
+            state={aranaRunning ? 'running' : b?.status === 'error' && !running ? 'error' : brain ? 'done' : 'idle'}
             selected={sheet === 'arana'}
             big
             onClick={() => onSheet(sheet === 'arana' ? null : 'arana')}
           >
             {running || brain ? <ProgressRing value={running ? progress : 100} done={!running} /> : undefined}
           </FlowNode>
-          <LineWire lit={Boolean(brain) && !running} />
+          <LineWire lit={phase('ia')?.status === 'done' || phase('ia')?.status === 'running' || (Boolean(brain) && !running)} />
           <FlowNode
             icon={BrainIcon}
             title="Cerebro"
-            sub={brain ? `${brain.entradas.length} entradas · ${brain.agentes.length} agentes` : 'Pendiente'}
-            state={running ? 'idle' : brain ? 'done' : 'dim'}
+            sub={phase('ia')?.status === 'running' && phase('ia')?.detail ? phase('ia')!.detail : brain ? `${brain.entradas.length} entradas · ${brain.agentes.length} agentes` : 'Pendiente'}
+            state={stepState('ia', Boolean(brain))}
             selected={sheet === 'cerebro'}
             onClick={() => onSheet(sheet === 'cerebro' ? null : 'cerebro')}
             tour="cerebro"
+          />
+          <LineWire lit={phase('huecos')?.status === 'done' || phase('huecos')?.status === 'running' || (Boolean(brain) && !running)} />
+          <FlowNode
+            icon={Puzzle}
+            title="Huecos"
+            sub={huecosSub}
+            badge={!running && brain?.huecos.length ? brain.huecos.length : null}
+            state={stepState('huecos', Boolean(brain))}
+            selected={sheet === 'huecos'}
+            onClick={() => onSheet(sheet === 'huecos' ? null : 'huecos')}
+          />
+          <LineWire lit={phase('prueba')?.status === 'done' || phase('prueba')?.status === 'running' || Boolean(brain?.prueba && !running)} />
+          <FlowNode
+            icon={FlaskConical}
+            title="Prueba"
+            sub={pruebaSub}
+            state={stepState('prueba', Boolean(brain?.prueba))}
+            selected={sheet === 'prueba'}
+            onClick={() => onSheet(sheet === 'prueba' ? null : 'prueba')}
           />
         </div>
 
@@ -370,7 +427,7 @@ export default function BrainPanel({
       )}
 
       {sheet && (
-        <aside className={`${ws.sheet} ${sheet === 'cerebro' || sheet === 'normas' || sheet === 'filtro' ? ws.sheetWide : ''}`} data-sheet>
+        <aside className={`${ws.sheet} ${sheet === 'cerebro' || sheet === 'normas' || sheet === 'filtro' || sheet === 'huecos' || sheet === 'prueba' ? ws.sheetWide : ''}`} data-sheet>
           <div className={ws.sheetHead}>
             <div>
               <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">
@@ -384,7 +441,10 @@ export default function BrainPanel({
           </div>
           <div className={ws.sheetBody}>
             {sheet === 'crm' && (
-              <p className="text-sm text-gray-600">Proyecto, cliente, producto contratado, onboarding, tareas y tickets. Se lee solo en cada rastreo.</p>
+              <>
+                <p className="text-sm text-gray-600">Proyecto, cliente, producto contratado, onboarding, tareas y tickets. Se lee solo en cada rastreo.</p>
+                {log(['crm'])}
+              </>
             )}
 
             {sheet === 'repo' && (
@@ -399,6 +459,7 @@ export default function BrainPanel({
                 onSave={() => void patch({ repo_source: repo, repo_branch: branch })}
               />
             )}
+            {sheet === 'repo' && log(['repo'])}
 
             {sheet === 'mcp' && (
               <>
@@ -422,6 +483,7 @@ export default function BrainPanel({
                 <button type="button" className={ws.hudBtn} onClick={onGoMcp}>
                   Abrir MCP
                 </button>
+                {log(['mcp'])}
               </>
             )}
 
@@ -465,6 +527,7 @@ export default function BrainPanel({
                   ))}
                 </div>
                 {b?.error && <p className="text-sm text-red-700">{b.error}</p>}
+                {auto && <AutoCard auto={auto} isAdmin={isAdmin} onChange={(p) => void patch({ auto: p })} />}
                 {isAdmin &&
                   (running ? (
                     <button
@@ -507,6 +570,7 @@ export default function BrainPanel({
                     </>
                   ))}
                 {b?.status === 'stopped' && <p className="text-[13px] text-amber-700">Lo paraste. El cerebro anterior sigue como estaba.</p>}
+                {log('all')}
               </>
             )}
 
@@ -527,6 +591,21 @@ export default function BrainPanel({
               ) : (
                 <p className="text-sm text-gray-500">Lanza el rastreo para construirlo.</p>
               ))}
+            {sheet === 'cerebro' && log(['ia'])}
+
+            {sheet === 'huecos' && (
+              <>
+                <HuecosSheet brain={brain} />
+                {log(['huecos'])}
+              </>
+            )}
+
+            {sheet === 'prueba' && (
+              <>
+                <PruebaSheet proyectoId={proyectoId} brain={brain} isAdmin={isAdmin} running={running} onReload={reload} />
+                {log(['prueba'])}
+              </>
+            )}
 
             {msg && <p className="text-sm text-emerald-700">{msg}</p>}
             {err && <p className="text-sm text-red-700">{err}</p>}
@@ -674,7 +753,7 @@ function RepoPicker({
 type Section = {
   key: string
   title: string
-  items: { nombre: string; tags: string[]; linea: string; detalle: string; extra?: string[]; fuentes: string[]; alerta?: boolean }[]
+  items: { nombre: string; tags: string[]; linea: string; detalle: string; extra?: string[]; fuentes: string[]; alerta?: boolean; verificado?: string; cita?: string }[]
 }
 
 function sectionsOf(brain: Brain): Section[] {
@@ -683,12 +762,12 @@ function sectionsOf(brain: Brain): Section[] {
     ...(['cliente', 'sistema', 'modo'] as const).map((d) => ({
       key: `entradas-${d}`,
       title: `Entradas · ${dis[d]}`,
-      items: brain.entradas.filter((e) => e.disparador === d).map((e) => ({ nombre: e.nombre, tags: [e.canal].filter(Boolean), linea: '', detalle: e.detalle, fuentes: e.fuentes })),
+      items: brain.entradas.filter((e) => e.disparador === d).map((e) => ({ nombre: e.nombre, tags: [e.canal].filter(Boolean), linea: '', detalle: e.detalle, fuentes: e.fuentes, verificado: e.verificado, cita: e.cita })),
     })),
     {
       key: 'agentes',
       title: 'Agentes',
-      items: brain.agentes.map((a) => ({ nombre: a.nombre, tags: [a.canal, a.modelo].filter(Boolean), linea: a.rol, detalle: a.detalle, extra: a.herramientas, fuentes: a.fuentes })),
+      items: brain.agentes.map((a) => ({ nombre: a.nombre, tags: [a.canal, a.modelo].filter(Boolean), linea: a.rol, detalle: a.detalle, extra: a.herramientas, fuentes: a.fuentes, verificado: a.verificado, cita: a.cita })),
     },
     {
       key: 'herramientas',
@@ -699,18 +778,18 @@ function sectionsOf(brain: Brain): Section[] {
         alerta: h.efecto_real,
         linea: `${h.que_hace}${h.destino ? ` → ${h.destino}` : ''}`,
         detalle: h.detalle,
-        fuentes: h.fuentes,
+        fuentes: h.fuentes, verificado: h.verificado, cita: h.cita,
       })),
     },
-    { key: 'flujos', title: 'Flujos', items: brain.flujos.map((f) => ({ nombre: f.nombre, tags: [], linea: '', detalle: f.detalle, extra: f.pasos, fuentes: f.fuentes })) },
+    { key: 'flujos', title: 'Flujos', items: brain.flujos.map((f) => ({ nombre: f.nombre, tags: [], linea: '', detalle: f.detalle, extra: f.pasos, fuentes: f.fuentes, verificado: f.verificado, cita: f.cita })) },
     {
       key: 'modelos',
       title: 'Modelos y voces',
-      items: brain.modelos.map((m) => ({ nombre: m.nombre, tags: [m.tipo === 'voz' ? 'Voz' : m.tipo === 'llm' ? 'IA' : 'Otro', m.proveedor].filter(Boolean), linea: m.uso, detalle: m.detalle, fuentes: m.fuentes })),
+      items: brain.modelos.map((m) => ({ nombre: m.nombre, tags: [m.tipo === 'voz' ? 'Voz' : m.tipo === 'llm' ? 'IA' : 'Otro', m.proveedor].filter(Boolean), linea: m.uso, detalle: m.detalle, fuentes: m.fuentes, verificado: m.verificado, cita: m.cita })),
     },
-    { key: 'integraciones', title: 'Integraciones', items: brain.integraciones.map((i) => ({ nombre: i.nombre, tags: [], linea: i.uso, detalle: i.detalle, fuentes: i.fuentes })) },
-    { key: 'modos', title: 'Modos', items: brain.modos.map((m) => ({ nombre: m.nombre, tags: [], linea: m.efecto, detalle: m.detalle, fuentes: m.fuentes })) },
-    { key: 'conocimiento', title: 'Conocimiento', items: brain.conocimiento.map((c) => ({ nombre: c.nombre, tags: [], linea: '', detalle: c.detalle, fuentes: c.fuentes })) },
+    { key: 'integraciones', title: 'Integraciones', items: brain.integraciones.map((i) => ({ nombre: i.nombre, tags: [], linea: i.uso, detalle: i.detalle, fuentes: i.fuentes, verificado: i.verificado, cita: i.cita })) },
+    { key: 'modos', title: 'Modos', items: brain.modos.map((m) => ({ nombre: m.nombre, tags: [], linea: m.efecto, detalle: m.detalle, fuentes: m.fuentes, verificado: m.verificado, cita: m.cita })) },
+    { key: 'conocimiento', title: 'Conocimiento', items: brain.conocimiento.map((c) => ({ nombre: c.nombre, tags: [], linea: '', detalle: c.detalle, fuentes: c.fuentes, verificado: c.verificado, cita: c.cita })) },
   ].filter((sec) => sec.items.length > 0)
 }
 
@@ -759,6 +838,9 @@ function BrainView({ proyectoId, brain, docsCount, onGoInbox }: { proyectoId: st
           ))}
       </div>
 
+      <p className={s.secTitle}>Cobertura: qué se leyó y qué no</p>
+      <CoberturaCard cob={brain.cobertura} />
+
       {brain.huecos.length > 0 && (
         <div className={s.list}>
           {brain.huecos.map((x, i) => (
@@ -795,6 +877,7 @@ function BrainView({ proyectoId, brain, docsCount, onGoInbox }: { proyectoId: st
                     <span className="flex items-center justify-between gap-2">
                       <span className="font-medium">{it.nombre}</span>
                       <span className="flex shrink-0 gap-1">
+                        {it.verificado === 'no' && <span className={`${s.tag} ${s.tagAmber}`}>Sin comprobar</span>}
                         {it.tags.map((t) => (
                           <span key={t} className={`${s.tag} ${it.alerta && t === 'Efecto real' ? s.tagRed : ''}`}>
                             {t}
@@ -807,6 +890,7 @@ function BrainView({ proyectoId, brain, docsCount, onGoInbox }: { proyectoId: st
                       <span className="mt-1 flex flex-col gap-1.5">
                         {it.detalle && <span className="whitespace-pre-wrap text-[13px] leading-relaxed text-gray-700">{it.detalle}</span>}
                         {it.extra && it.extra.length > 0 && <span className={s.src}>{it.extra.join(' → ')}</span>}
+                        {it.cita && <span className={s.src}>«{it.cita}»</span>}
                         {it.fuentes.length > 0 && <span className={s.src}>{it.fuentes.join(' · ')}</span>}
                       </span>
                     )}
