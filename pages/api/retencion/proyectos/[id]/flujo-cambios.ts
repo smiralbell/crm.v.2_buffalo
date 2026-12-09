@@ -5,7 +5,7 @@ import { query } from '@/lib/db'
 import { assertProjectAccess } from '@/lib/project-access'
 import { assertRetencionEligible } from '@/lib/retencion/eligibility'
 import { classifyChange, notifyInbox, scanRepo, scanTareas } from '@/lib/retencion/qa/flow1'
-import { decideInbox, getFlow1Public, saveFlow1Config } from '@/lib/retencion/qa/store'
+import { decideInbox, getFlow1Public, reactivateNorma, retireNorma, saveFlow1Config } from '@/lib/retencion/qa/store'
 import type { InboxItem } from '@/lib/retencion/qa/types'
 
 const whatsappSchema = z.object({
@@ -25,6 +25,9 @@ const postSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('manual'), titulo: z.string().trim().max(200).optional(), texto: z.string().trim().min(5, 'Describe la mejora').max(8000) }),
   z.object({ action: z.literal('decide'), id: z.string().min(1), decision: z.enum(['aprobar', 'descartar']), regla: z.string().trim().max(400).optional() }),
   z.object({ action: z.literal('scan_now') }),
+  /** Quita una norma sin borrarla (se puede reactivar) */
+  z.object({ action: z.literal('retirar'), code: z.string().trim().min(1).max(40) }),
+  z.object({ action: z.literal('reactivar'), code: z.string().trim().min(1).max(40) }),
 ])
 
 /**
@@ -64,6 +67,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const proj = await query<{ name: string }>(`SELECT name FROM proyectos WHERE id = $1`, [proyectoId])
         const result = await decideInbox(proyectoId, proj.rows[0]?.name || 'Proyecto', body.id, body.decision, { regla: body.regla })
         return res.status(200).json({ ...result, flow: await getFlow1Public(proyectoId) })
+      }
+      if (body.action === 'retirar' || body.action === 'reactivar') {
+        const ok = body.action === 'retirar' ? await retireNorma(proyectoId, body.code) : await reactivateNorma(proyectoId, body.code)
+        if (!ok) return res.status(409).json({ error: body.action === 'retirar' ? 'Esa norma no está activa' : 'Esa norma ya está activa' })
+        return res.status(200).json({ flow: await getFlow1Public(proyectoId) })
       }
       const flow = await getFlow1Public(proyectoId)
       const out: { tareas?: number; repo?: string } = {}

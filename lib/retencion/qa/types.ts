@@ -277,6 +277,10 @@ export type Propuesta = {
   norma: string | null
   /** Norma con la que choca, si la hay. */
   conflicto: string | null
+  /** Por qué existe la norma, con datos del proyecto (para que el auditor la entienda). */
+  contexto?: string
+  /** Qué buscar en una conversación para saber si se cumple. */
+  como_comprobar?: string
 }
 
 export type InboxItem = {
@@ -297,7 +301,12 @@ export type Norma = {
   area: string | null
   canal: string | null
   gravedad: Gravedad
-  estado: 'activa' | 'sustituida'
+  /** «sustituida»: la reemplazó una versión nueva · «retirada»: se quitó porque no tenía sentido como norma (se puede reactivar). */
+  estado: 'activa' | 'sustituida' | 'retirada'
+  /** Por qué existe la norma, con datos del proyecto. */
+  contexto: string | null
+  /** Qué buscar en una conversación para saber si se cumple. */
+  como_comprobar: string | null
   origen_tipo: InboxOrigen
   origen_ref: string | null
   created_at: string

@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  BookOpen,
   Brain as BrainIcon,
-  ClipboardList,
-  Filter,
-  PenLine,
   Building2,
   Check,
   Download,
   ChevronDown,
   FileText,
-  ListChecks,
   GitBranch,
   Loader2,
   Lock,
@@ -31,9 +26,6 @@ import s from './qa.module.css'
 import { readJson } from './http'
 import { FanWire, FlowNode, LineWire, ProgressRing, timeAgo, type NodeState } from './FlowBits'
 import { AutoCard, CoberturaCard, HuecosSheet, NodeLog, PruebaSheet } from './BrainExtras'
-import NormasSheet from './NormasSheet'
-import { filtroHecho, salidasListas } from '@/lib/retencion/qa/normas-cadena'
-import NormasFuentesPanel, { useNormasFuentes, type NormasModo } from './NormasFuentesPanel'
 import type { Brain, BrainEstimate, BrainPhase, BrainPhaseId, BrainPublic, GithubRepo } from '@/lib/retencion/qa/types'
 
 export type BrainSources = {
@@ -45,10 +37,7 @@ export type BrainSources = {
 }
 
 export type BrainData = { brain: BrainPublic; sources: BrainSources }
-export type BrainSheet = 'crm' | 'repo' | 'mcp' | 'arana' | 'cerebro' | 'huecos' | 'prueba' | 'normas' | NormasModo | null
-
-const NORMAS_MODOS: NormasModo[] = ['manual', 'tareas', 'filtro', 'referencias']
-const isNormasModo = (v: BrainSheet): v is NormasModo => (NORMAS_MODOS as unknown[]).includes(v)
+export type BrainSheet = 'crm' | 'repo' | 'mcp' | 'arana' | 'cerebro' | 'huecos' | 'prueba' | null
 
 const SHEET_TITLE: Record<NonNullable<BrainSheet>, [string, string]> = {
   crm: ['Fuente', 'CRM'],
@@ -58,11 +47,6 @@ const SHEET_TITLE: Record<NonNullable<BrainSheet>, [string, string]> = {
   cerebro: ['Cerebro', 'Cerebro'],
   huecos: ['Segunda pasada', 'Huecos'],
   prueba: ['El cerebro se examina', 'Prueba'],
-  normas: ['Lo que tiene que cumplir', 'Normas'],
-  manual: ['Entrada de normas', 'A mano'],
-  tareas: ['Entrada de normas', 'Desde tareas'],
-  filtro: ['Normas', 'Filtro y unificación'],
-  referencias: ['Contexto para el auditor', 'Referencias'],
 }
 
 const PHASE_LABEL: Record<BrainPhaseId, string> = { crm: 'CRM', repo: 'Repositorio', mcp: 'MCP', ia: 'Cerebro', huecos: 'Huecos', prueba: 'Prueba' }
@@ -93,6 +77,7 @@ export default function BrainPanel({
   onStop,
   onSaved,
   onGoMcp,
+  onGoNormas,
   onTutorial,
 }: {
   proyectoId: string
@@ -104,6 +89,8 @@ export default function BrainPanel({
   onStop: () => Promise<void>
   onSaved: (d: BrainData) => void
   onGoMcp: () => void
+  /** Abre el flujo de normas (otra pantalla de Configurar) */
+  onGoNormas: () => void
   onTutorial: () => void
 }) {
   const b = data?.brain
@@ -126,43 +113,6 @@ export default function BrainPanel({
   const [starting, setStarting] = useState(false)
   const [estimate, setEstimate] = useState<BrainEstimate | null>(null)
   const [estimating, setEstimating] = useState(false)
-  const [pendientes, setPendientes] = useState<number | null>(null)
-  const nf = useNormasFuentes(proyectoId)
-  const nr = nf.resumen
-  const unif = nf.data?.unif
-  const unifPct = unif?.progress ? Math.round((unif.progress.done / Math.max(1, unif.progress.total)) * 100) : 0
-
-  // Las normas y las referencias son el FINAL del flujo: solo se encienden cuando el filtro ha terminado y no
-  // queda nada por decidir. Si no hay nada que filtrar (todo entró por otras vías), valen por lo que ya hay.
-  const cadena = { cargado: Boolean(nf.data), filtrando: nf.running, fuentes: nr.manual + nr.tareas, unif: unif?.status ?? null, porDecidir: nr.porDecidir }
-  const filtroListo = filtroHecho(cadena)
-  const cadenaLista = salidasListas(cadena)
-  const [salidaLista, setSalidaLista] = useState(false)
-  const yaEsperaba = useRef(false)
-  useEffect(() => {
-    if (!nf.data) return
-    if (!cadenaLista) {
-      yaEsperaba.current = true
-      setSalidaLista(false)
-      return
-    }
-    // Al abrir la pantalla ya está todo hecho: no hay nada que animar. Si venía de ejecutarse, el filtro se
-    // pone en verde primero y las cajas finales se encienden un momento después, una detrás de otra.
-    if (!yaEsperaba.current) {
-      setSalidaLista(true)
-      return
-    }
-    const t = setTimeout(() => setSalidaLista(true), 700)
-    return () => clearTimeout(t)
-  }, [cadenaLista, nf.data])
-
-  // Propuestas de normas por revisar (para el nodo «Normas»)
-  useEffect(() => {
-    fetch(`/api/retencion/proyectos/${proyectoId}/flujo-cambios`)
-      .then(async (r) => (r.ok ? ((await readJson<any>(r)) as { flow: { inbox: { estado: string }[] } }).flow : null))
-      .then((f) => setPendientes(f ? f.inbox.filter((i) => i.estado === 'pendiente').length : null))
-      .catch(() => setPendientes(null))
-  }, [proyectoId, running, nr.normas])
 
   useEffect(() => {
     setRepo(b?.repo_source || data?.sources.repo_default || '')
@@ -374,72 +324,6 @@ export default function BrainPanel({
             onClick={() => onSheet(sheet === 'prueba' ? null : 'prueba')}
           />
         </div>
-
-        <span className={s.flowLabel}>Normas: lo que tiene que cumplir</span>
-        <div className={s.map}>
-          <div className={s.col}>
-            <FlowNode
-              icon={PenLine}
-              title="A mano"
-              sub={nr.manual ? `${nr.manual} ${nr.manual === 1 ? 'texto' : 'textos'}` : 'Añadir normas'}
-              state={nr.manual ? 'done' : 'idle'}
-              selected={sheet === 'manual'}
-              onClick={() => onSheet(sheet === 'manual' ? null : 'manual')}
-            />
-            <FlowNode
-              icon={ClipboardList}
-              title="Desde tareas"
-              sub={nr.tareas ? `${nr.tareas} ${nr.tareas === 1 ? 'tarea' : 'tareas'}` : 'Elegir tareas'}
-              state={nr.tareas ? 'done' : 'idle'}
-              selected={sheet === 'tareas'}
-              onClick={() => onSheet(sheet === 'tareas' ? null : 'tareas')}
-            />
-          </div>
-          <FanWire count={2} lit={[nr.manual > 0, nr.tareas > 0]} />
-          <FlowNode
-            icon={Filter}
-            title="Filtro"
-            sub={
-              nf.running
-                ? unif?.progress?.fase || 'Unificando'
-                : unif?.status === 'error'
-                  ? 'Falló · ábrelo para ver por qué'
-                  : nr.porDecidir
-                  ? `${nr.porDecidir} por decidir`
-                  : nr.usadas
-                    ? `${nr.usadas} pasan${nr.fuera ? ` · ${nr.fuera} fuera` : ''}`
-                    : 'Sin nada que filtrar'
-            }
-            badge={nf.running ? null : nr.porDecidir || null}
-            state={nf.running ? 'running' : unif?.status === 'error' ? 'error' : filtroListo ? 'done' : nr.usadas ? 'idle' : 'dim'}
-            selected={sheet === 'filtro'}
-            big
-            onClick={() => onSheet(sheet === 'filtro' ? null : 'filtro')}
-          >
-            {nf.running ? <ProgressRing value={unifPct} /> : undefined}
-          </FlowNode>
-          <FanWire count={2} reverse lit={[salidaLista && nr.normas > 0, salidaLista && nr.referencias > 0]} />
-          <div className={s.col}>
-            <FlowNode
-              icon={ListChecks}
-              title="Normas"
-              sub={nf.running ? (nr.normas ? `${nr.normas} activas · esperando al filtro` : 'Esperando al filtro') : pendientes ? `${nr.normas} activas · ${pendientes} por revisar` : `${nr.normas} activas`}
-              badge={pendientes || null}
-              state={salidaLista && nr.normas && !pendientes ? 'done' : 'idle'}
-              selected={sheet === 'normas'}
-              onClick={() => onSheet(sheet === 'normas' ? null : 'normas')}
-              tour="normas"
-            />
-            <FlowNode
-              icon={BookOpen}
-              title="Referencias"
-              sub={nf.running ? 'Esperando al filtro' : nr.referencias ? `${nr.referencias} para el auditor` : 'Ninguna todavía'}
-              state={salidaLista && nr.referencias ? 'done' : 'idle'}
-              selected={sheet === 'referencias'}
-              onClick={() => onSheet(sheet === 'referencias' ? null : 'referencias')}
-            />
-          </div>
-        </div>
         </div>
       </div>
 
@@ -453,7 +337,7 @@ export default function BrainPanel({
       )}
 
       {sheet && (
-        <aside className={`${ws.sheet} ${sheet === 'cerebro' || sheet === 'normas' || sheet === 'filtro' || sheet === 'huecos' || sheet === 'prueba' ? ws.sheetWide : ''}`} data-sheet>
+        <aside className={`${ws.sheet} ${sheet === 'cerebro' || sheet === 'huecos' || sheet === 'prueba' ? ws.sheetWide : ''}`} data-sheet>
           <div className={ws.sheetHead}>
             <div>
               <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">
@@ -600,20 +484,11 @@ export default function BrainPanel({
               </>
             )}
 
-            {sheet === 'normas' && (
-              <>
-                <p className="text-sm text-gray-600">
-                  Las normas activas son las que la vigilancia comprueba en cada conversación. Llegan del filtro (lo que añades a mano o desde tareas) y también las propone el cerebro al leer el sistema: nada cuenta hasta que lo apruebas.
-                </p>
-                <NormasSheet proyectoId={proyectoId} isAdmin={isAdmin} onCount={setPendientes} />
-              </>
-            )}
 
-            {isNormasModo(sheet) && <NormasFuentesPanel nf={nf} modo={sheet} isAdmin={isAdmin} onGoNormas={() => onSheet('normas')} onModo={onSheet} />}
 
             {sheet === 'cerebro' &&
               (brain ? (
-                <BrainView proyectoId={proyectoId} brain={brain} docsCount={b?.docs_count ?? 0} onGoInbox={() => onSheet('normas')} />
+                <BrainView proyectoId={proyectoId} brain={brain} docsCount={b?.docs_count ?? 0} onGoInbox={onGoNormas} />
               ) : (
                 <p className="text-sm text-gray-500">Lanza el rastreo para construirlo.</p>
               ))}

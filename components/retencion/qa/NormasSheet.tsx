@@ -193,16 +193,42 @@ export default function NormasSheet({ proyectoId, isAdmin, onCount }: { proyecto
       {normas.length > 0 && (
         <div className={s.list}>
           {normas.map((n) => (
-            <div key={n.id} className={s.li} style={n.estado === 'sustituida' ? { opacity: 0.5 } : undefined}>
+            <div key={n.id} className={s.li} style={n.estado !== 'activa' ? { opacity: 0.55 } : undefined}>
               <span className="flex items-center justify-between gap-2">
                 <span className={s.src}>{n.code}</span>
-                <span className="flex gap-1">
+                <span className="flex items-center gap-1">
                   {n.estado === 'sustituida' && <span className={s.tag}>sustituida</span>}
+                  {n.estado === 'retirada' && <span className={`${s.tag} ${s.tagAmber}`}>retirada</span>}
                   <span className={`${s.tag} ${n.gravedad === 'alta' ? s.tagRed : ''}`}>{n.gravedad}</span>
                 </span>
               </span>
               <span>{n.regla}</span>
+              {n.contexto && (
+                <span className={s.liSub}>
+                  <b className="font-medium text-gray-600">Por qué: </b>
+                  {n.contexto}
+                </span>
+              )}
+              {n.como_comprobar && (
+                <span className={s.liSub}>
+                  <b className="font-medium text-gray-600">Cómo se comprueba: </b>
+                  {n.como_comprobar}
+                </span>
+              )}
               <span className={s.liSub}>{[n.area, n.canal, ORIGEN[n.origen_tipo]].filter(Boolean).join(' · ')}</span>
+              {isAdmin && n.estado !== 'sustituida' && (
+                <button
+                  type="button"
+                  className="self-start text-[12px] text-gray-400 hover:text-gray-700 disabled:opacity-50"
+                  disabled={busy === `n-${n.code}`}
+                  onClick={() => {
+                    if (n.estado === 'activa' && !window.confirm(`¿Retirar ${n.code}? La auditoría dejará de usarla. No se borra: puedes reactivarla.`)) return
+                    void call(`n-${n.code}`, { action: n.estado === 'activa' ? 'retirar' : 'reactivar', code: n.code })
+                  }}
+                >
+                  {n.estado === 'activa' ? 'Retirar' : 'Reactivar'}
+                </button>
+              )}
             </div>
           ))}
         </div>

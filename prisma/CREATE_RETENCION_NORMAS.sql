@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS retencion_norma_unif (
   id           BIGSERIAL PRIMARY KEY,
   proyecto_id  UUID NOT NULL,
   status       TEXT NOT NULL DEFAULT 'running',
-  progress     JSONB,                     -- fase, coste en directo y pasos (filtro, extraer, unir)
+  progress     JSONB,                     -- fase, coste en directo y pasos (filtro, extraer, unir, enriquecer)
   items        JSONB NOT NULL DEFAULT '[]'::jsonb,
   stats        JSONB,
   usage        JSONB,
@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS retencion_norma_unif (
   finished_at  TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS retencion_norma_unif_proyecto ON retencion_norma_unif (proyecto_id, started_at DESC);
+-- fuentes = solo lo nuevo · todas = además vuelve a revisar las normas activas
+ALTER TABLE retencion_norma_unif ADD COLUMN IF NOT EXISTS modo TEXT NOT NULL DEFAULT 'fuentes';
 
 CREATE TABLE IF NOT EXISTS retencion_norma_refs (
   id          BIGSERIAL PRIMARY KEY,

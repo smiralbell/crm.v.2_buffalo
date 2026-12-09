@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { chunkFuentes, MAX_FUENTE_CHARS, normalizeUnifItems, parseItemsLoose, prefilter, referenciasText, type Fuente } from './normas-filtro'
-import { reviewInput } from './review'
+import {
+  applyEnriched,
+  chunkFuentes,
+  enrichBatches,
+  MAX_FUENTE_CHARS,
+  normalizeUnifItems,
+  normasActivasComoPuntos,
+  parseItemsLoose,
+  prefilter,
+  puntosParaEnriquecer,
+  referenciasText,
+  type Fuente,
+  type UnifItem,
+} from './normas-filtro'
+import { normasText, reviewInput } from './review'
+import type { Norma } from '@/lib/retencion/qa/types'
 
 let n = 0
 const f = (o: Partial<Fuente> = {}): Fuente => ({
@@ -122,5 +136,118 @@ describe('referencias para el auditor', () => {
   })
   it('respeta el tope de longitud', () => {
     expect(referenciasText(Array.from({ length: 100 }, () => ({ texto: 'z'.repeat(100) })), 500).length).toBeLessThanOrEqual(500)
+  })
+})
+
+const norma = (o: Partial<Norma> = {}): Norma => ({
+  id: '1',
+  code: 'PREICO-001',
+  regla: 'El agente se presenta como asistente virtual con IA.',
+  area: 'identidad',
+  canal: 'todos',
+  gravedad: 'alta',
+  estado: 'activa',
+  contexto: null,
+  como_comprobar: null,
+  origen_tipo: 'manual',
+  origen_ref: null,
+  created_at: '2026-01-01T00:00:00.000Z',
+  ...o,
+})
+
+const punto = (o: Partial<UnifItem> = {}): UnifItem => ({
+  id: 'i1',
+  tipo: 'norma',
+  regla: 'El agente da el precio.',
+  area: 'precios',
+  canal: 'todos',
+  gravedad: 'media',
+  fecha: null,
+  fuentes: ['10'],
+  accion: 'nueva',
+  norma: null,
+  motivo: '',
+  contexto: '',
+  como_comprobar: '',
+  original: null,
+  decision: 'pendiente',
+  ...o,
+})
+
+describe('normas activas como puntos (revisar todas)', () => {
+  it('cada norma activa entra una vez; las retiradas y las que ya tienen un punto propio no', () => {
+    const normas = [norma(), norma({ code: 'PREICO-002', regla: 'El agente no da precios por WhatsApp.' }), norma({ code: 'PREICO-003', estado: 'retirada' })]
+    const items = [punto({ id: 'i1', accion: 'modificar', norma: 'PREICO-002', tipo: 'norma' }), punto({ id: 'i2', accion: 'ya_existe', norma: 'PREICO-001', fuentes: ['11'] })]
+    const r = normasActivasComoPuntos(normas, items)
+    // i2 (ya existe) desaparece y sus fuentes pasan a la norma activa; PREICO-002 ya tiene su punto «modificar»
+    expect(r.items.map((i) => i.id)).toEqual(['i1', 'a-PREICO-001'])
+    expect(r.items[1]).toMatchObject({ norma: 'PREICO-001', accion: 'ya_existe', fuentes: ['11'] })
+    expect(Array.from(r.activas)).toEqual(['a-PREICO-001'])
+  })
+  it('no manda a la IA lo que sobra ni lo que ya existe sin revisar', () => {
+    const lista = [punto({ id: 'a' }), punto({ id: 'b', tipo: 'descartar' }), punto({ id: 'c', accion: 'ya_existe', norma: 'PREICO-001' }), punto({ id: 'd', accion: 'ya_existe', norma: 'PREICO-001' })]
+    expect(puntosParaEnriquecer(lista, new Set(['d'])).map((i) => i.id)).toEqual(['a', 'd'])
+  })
+  it('parte en lotes', () => {
+    expect(enrichBatches(Array.from({ length: 40 }, (_, i) => punto({ id: String(i) })), 18).map((l) => l.length)).toEqual([18, 18, 4])
+  })
+})
+
+describe('applyEnriched (entender y mejorar)', () => {
+  const normas = [norma(), norma({ code: 'PREICO-002', estado: 'sustituida' })]
+  it('reescribe, añade contexto y cómo comprobar, y guarda cómo venía', () => {
+    const base = [punto({ id: 'i1', regla: 'dar precios' })]
+    const r = applyEnriched(
+      base,
+      { items: [{ n: 'i1', tipo: 'norma', regla: 'El agente no da precios por WhatsApp: deriva a un comercial.', contexto: 'Los precios dependen de la visita.', como_comprobar: 'Busca una cifra en euros dicha por el agente.', gravedad: 'alta' }] },
+      normas,
+      new Set()
+    )
+    expect(r.mejorados).toBe(1)
+    expect(r.items[0]).toMatchObject({ regla: expect.stringContaining('deriva a un comercial'), contexto: 'Los precios dependen de la visita.', original: 'dar precios', gravedad: 'alta', accion: 'nueva' })
+  })
+  it('lo que la IA no devuelve se queda como estaba', () => {
+    const base = [punto({ id: 'i1' }), punto({ id: 'i2', regla: 'El agente tutea.' })]
+    const r = applyEnriched(base, { items: [{ n: 'i1', tipo: 'norma', regla: 'El agente da el precio solo si el cliente lo pide.' }] }, normas, new Set())
+    expect(r.sinRespuesta).toBe(1)
+    expect(r.items[1]).toEqual(base[1])
+  })
+  it('una norma activa bien escrita no cambia; con mejor contexto se mejora en el sitio; si no es norma se retira', () => {
+    const a = punto({ id: 'a-PREICO-001', regla: 'El agente se presenta como asistente virtual con IA.', accion: 'ya_existe', norma: 'PREICO-001' })
+    const activas = new Set(['a-PREICO-001'])
+    const igual = applyEnriched([a], { items: [{ n: a.id, tipo: 'norma', regla: a.regla, accion: 'ya_existe', norma: 'PREICO-001' }] }, normas, activas)
+    expect(igual.items[0].accion).toBe('ya_existe')
+    const mejor = applyEnriched([a], { items: [{ n: a.id, tipo: 'norma', regla: a.regla, contexto: 'Obligación legal de avisar de que es una IA.', accion: 'modificar', norma: 'PREICO-001' }] }, normas, activas)
+    expect(mejor.items[0]).toMatchObject({ accion: 'modificar', norma: 'PREICO-001', contexto: 'Obligación legal de avisar de que es una IA.', original: null })
+    const retirar = applyEnriched([a], { items: [{ n: a.id, tipo: 'referencia', regla: 'El modelo es GPT-5.', accion: 'retirar', norma: 'PREICO-001', motivo: 'No se ve en una conversación.' }] }, normas, activas)
+    expect(retirar.items[0]).toMatchObject({ tipo: 'referencia', accion: 'retirar', norma: 'PREICO-001' })
+    // Aunque la IA se olvide de decir «retirar»: una norma activa que deja de ser norma sale como retirar
+    const olvido = applyEnriched([a], { items: [{ n: a.id, tipo: 'descartar', regla: a.regla }] }, normas, activas)
+    expect(olvido.items[0].accion).toBe('retirar')
+  })
+  it('una norma nueva no puede «retirar» ni «modificar» una norma que no está activa', () => {
+    const base = [punto({ id: 'i1' })]
+    const r = applyEnriched(base, { items: [{ n: 'i1', tipo: 'norma', regla: 'El agente tutea siempre.', accion: 'modificar', norma: 'PREICO-002' }] }, normas, new Set())
+    expect(r.items[0]).toMatchObject({ accion: 'nueva', norma: null })
+  })
+  it('dos normas iguales tras reescribirlas: la segunda sobra', () => {
+    const base = [punto({ id: 'i1' }), punto({ id: 'i2', regla: 'otra cosa' })]
+    const r = applyEnriched(
+      base,
+      { items: [{ n: 'i1', tipo: 'norma', regla: 'El agente nunca da precios.' }, { n: 'i2', tipo: 'norma', regla: 'El agente nunca da precios' }] },
+      normas,
+      new Set()
+    )
+    expect(r.items[0].tipo).toBe('norma')
+    expect(r.items[1].tipo).toBe('descartar')
+  })
+})
+
+describe('las normas llegan al auditor con su contexto', () => {
+  it('añade por qué existe y cómo se comprueba si lo tiene', () => {
+    const txt = normasText([norma({ contexto: 'Obligación legal.', como_comprobar: 'Mira el primer mensaje del agente.' }), norma({ code: 'PREICO-002', regla: 'El agente tutea.' })])
+    expect(txt).toContain('Contexto: Obligación legal.')
+    expect(txt).toContain('Cómo comprobarla: Mira el primer mensaje del agente.')
+    expect(txt.split('\n').filter((l) => l.startsWith('- ')).length).toBe(2)
   })
 })

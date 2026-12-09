@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, BookOpenCheck, Clock, Download, FlaskConical, GraduationCap, History, Lightbulb, ListChecks, Loader2, MessageCircle, Play, RefreshCw, ScrollText, Square, X } from 'lucide-react'
+import { AlertTriangle, BookOpenCheck, Clock, Download, FlaskConical, GraduationCap, History, Lightbulb, ListChecks, Loader2, MessageCircle, Play, RefreshCw, ScrollText, Settings2, Square, X } from 'lucide-react'
 import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
@@ -406,6 +406,7 @@ export default function VigilanciaPanel({
   onGoMcp,
   onTutorial,
   onGoNormas,
+  onConfigurar,
 }: {
   proyectoId: string
   isAdmin: boolean
@@ -413,8 +414,10 @@ export default function VigilanciaPanel({
   onGoCerebro: () => void
   onGoMcp?: () => void
   onTutorial?: () => void
-  /** Abre las normas aprobadas (en el Cerebro) */
+  /** Abre las normas aprobadas (flujo de Normas) */
   onGoNormas?: () => void
+  /** Abre la configuración: los flujos de Cerebro y Normas */
+  onConfigurar?: () => void
 }) {
   const api = `/api/retencion/proyectos/${proyectoId}/vigilancia`
   const [data, setData] = useState<Data | null>(null)
@@ -581,6 +584,12 @@ export default function VigilanciaPanel({
             <History className="h-3.5 w-3.5" />
             Historial
           </button>
+          {onConfigurar && (
+            <button type="button" className={s.btn} onClick={onConfigurar} data-tour="configurar" title="Cerebro y normas: de lo que depende la vigilancia">
+              <Settings2 className="h-3.5 w-3.5" />
+              Configurar
+            </button>
+          )}
           {isAdmin && (
             <>
               <button type="button" className={s.btn} disabled={!mcpOk} onClick={() => setSheet(sheet === 'pruebas' ? null : 'pruebas')}>

@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS retencion_qa_rules (
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS retencion_qa_rules_code ON retencion_qa_rules (proyecto_id, code);
+-- Por qué existe cada norma y cómo se comprueba (las lee el auditor). estado: activa | sustituida | retirada.
+ALTER TABLE retencion_qa_rules ADD COLUMN IF NOT EXISTS contexto TEXT;
+ALTER TABLE retencion_qa_rules ADD COLUMN IF NOT EXISTS como_comprobar TEXT;
 
 CREATE TABLE IF NOT EXISTS retencion_qa_inbox (
   id           BIGSERIAL PRIMARY KEY,

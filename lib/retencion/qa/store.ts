@@ -21,6 +21,7 @@ import {
   type ReportRun,
   type WhatsappConfig,
   type Flow1Public,
+  type Gravedad,
   type InboxItem,
   type InboxOrigen,
   type Norma,
@@ -75,6 +76,9 @@ export function ensureQaTables(): Promise<void> {
           updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )`)
       await query(`CREATE UNIQUE INDEX IF NOT EXISTS retencion_qa_rules_code ON retencion_qa_rules (proyecto_id, code)`)
+      // Por qué existe cada norma y cómo se comprueba (lo escribe el flujo de normas; el auditor las lee).
+      await query(`ALTER TABLE retencion_qa_rules ADD COLUMN IF NOT EXISTS contexto TEXT`)
+      await query(`ALTER TABLE retencion_qa_rules ADD COLUMN IF NOT EXISTS como_comprobar TEXT`)
       await query(`
         CREATE TABLE IF NOT EXISTS retencion_qa_inbox (
           id           BIGSERIAL PRIMARY KEY,
@@ -643,6 +647,8 @@ type RuleRow = {
   estado: string
   origen_tipo: string
   origen_ref: string | null
+  contexto?: string | null
+  como_comprobar?: string | null
   created_at: Date
 }
 
@@ -654,7 +660,9 @@ function toNorma(r: RuleRow): Norma {
     area: r.area,
     canal: r.canal,
     gravedad: r.gravedad === 'alta' || r.gravedad === 'baja' ? r.gravedad : 'media',
-    estado: r.estado === 'sustituida' ? 'sustituida' : 'activa',
+    estado: r.estado === 'sustituida' ? 'sustituida' : r.estado === 'retirada' ? 'retirada' : 'activa',
+    contexto: r.contexto || null,
+    como_comprobar: r.como_comprobar || null,
     origen_tipo: r.origen_tipo as InboxOrigen,
     origen_ref: r.origen_ref,
     created_at: new Date(r.created_at).toISOString(),
@@ -782,9 +790,9 @@ export async function decideInbox(
       )
     }
     const ins = await query<RuleRow>(
-      `INSERT INTO retencion_qa_rules (proyecto_id, code, regla, area, canal, gravedad, origen_tipo, origen_ref)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [proyectoId, code, regla, p.area || null, p.canal || null, p.gravedad || 'media', row.origen, row.origen_ref]
+      `INSERT INTO retencion_qa_rules (proyecto_id, code, regla, area, canal, gravedad, origen_tipo, origen_ref, contexto, como_comprobar)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      [proyectoId, code, regla, p.area || null, p.canal || null, p.gravedad || 'media', row.origen, row.origen_ref, p.contexto?.trim().slice(0, 600) || null, p.como_comprobar?.trim().slice(0, 600) || null]
     )
     norma = toNorma(ins.rows[0])
   }
@@ -794,6 +802,41 @@ export async function decideInbox(
     [inboxId, proyectoId, decision === 'aprobar' ? 'aprobada' : 'descartada', norma ? norma.id : null]
   )
   return { item: toInbox(upd.rows[0]), norma }
+}
+
+/** Pone una norma activa en «retirada» (no se borra: se puede reactivar). Devuelve false si no estaba activa. */
+export async function retireNorma(proyectoId: string, code: string): Promise<boolean> {
+  await ensureQaTables()
+  const r = await query(`UPDATE retencion_qa_rules SET estado = 'retirada', updated_at = NOW() WHERE proyecto_id = $1 AND code = $2 AND estado = 'activa'`, [proyectoId, code])
+  return (r.rowCount ?? 0) > 0
+}
+
+/** Vuelve a activar una norma retirada o sustituida. */
+export async function reactivateNorma(proyectoId: string, code: string): Promise<boolean> {
+  await ensureQaTables()
+  const r = await query(`UPDATE retencion_qa_rules SET estado = 'activa', updated_at = NOW() WHERE proyecto_id = $1 AND code = $2 AND estado <> 'activa'`, [proyectoId, code])
+  return (r.rowCount ?? 0) > 0
+}
+
+/** Mejora una norma activa SIN cambiar lo que exige (mismo texto): contexto, cómo comprobarla, área, canal y gravedad. Conserva su código. */
+export async function enrichNorma(
+  proyectoId: string,
+  code: string,
+  d: { contexto?: string; como_comprobar?: string; area?: string; canal?: string; gravedad?: Gravedad }
+): Promise<boolean> {
+  await ensureQaTables()
+  const r = await query(
+    `UPDATE retencion_qa_rules SET
+       contexto = COALESCE(NULLIF($3, ''), contexto),
+       como_comprobar = COALESCE(NULLIF($4, ''), como_comprobar),
+       area = COALESCE(NULLIF($5, ''), area),
+       canal = COALESCE(NULLIF($6, ''), canal),
+       gravedad = COALESCE($7, gravedad),
+       updated_at = NOW()
+     WHERE proyecto_id = $1 AND code = $2 AND estado = 'activa'`,
+    [proyectoId, code, (d.contexto || '').slice(0, 600), (d.como_comprobar || '').slice(0, 600), d.area || '', d.canal || '', d.gravedad || null]
+  )
+  return (r.rowCount ?? 0) > 0
 }
 
 export async function getFlow1Public(proyectoId: string): Promise<Flow1Public> {

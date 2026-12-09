@@ -22,8 +22,11 @@ export type Fuente = {
 }
 
 export type UnifTipo = 'norma' | 'referencia' | 'descartar'
-export type UnifAccion = 'nueva' | 'modificar' | 'ya_existe'
-export type UnifDecision = 'pendiente' | 'norma' | 'referencia' | 'descartada'
+/** «retirar»: una norma activa que no debería serlo (repetida de otra o no se puede comprobar leyendo): solo sale al revisar todas. */
+export type UnifAccion = 'nueva' | 'modificar' | 'ya_existe' | 'retirar'
+export type UnifDecision = 'pendiente' | 'norma' | 'referencia' | 'descartada' | 'retirada'
+/** «fuentes»: lo nuevo que se ha pegado o traído de tareas · «todas»: además revisa y mejora las normas que ya están activas. */
+export type UnifModo = 'fuentes' | 'todas'
 
 export type UnifItem = {
   id: string
@@ -40,6 +43,12 @@ export type UnifItem = {
   /** Norma activa a la que se refiere (ya_existe o modificar) */
   norma: string | null
   motivo: string
+  /** Por qué existe, con datos del proyecto (lo escribe la IA con el cerebro delante). */
+  contexto: string
+  /** Qué buscar en una conversación para saber si se cumple. */
+  como_comprobar: string
+  /** Cómo venía escrita antes de que la IA la mejorase (si cambió). */
+  original: string | null
   decision: UnifDecision
 }
 
@@ -52,6 +61,10 @@ export type UnifStats = {
   caracteres: number
   trozos: number
   extraidos: number
+  /** Normas activas que se han vuelto a revisar (solo en «todas»). */
+  revisadas?: number
+  /** Puntos que la IA ha mejorado con el contexto del proyecto. */
+  enriquecidos?: number
 }
 
 export type UnifRun = {
@@ -62,6 +75,7 @@ export type UnifRun = {
   stats: UnifStats | null
   usage: { model: string; tokens_in: number; tokens_out: number; cost_usd: number | null; calls: number } | null
   error: string | null
+  modo: UnifModo
   started_at: string
   finished_at: string | null
 }
@@ -69,13 +83,14 @@ export type UnifRun = {
 export type Referencia = { id: string; texto: string; fuentes: string[]; created_at: string }
 
 /** Los pasos del filtro, para enseñar en pantalla cómo va y qué ha hecho cada uno. */
-export type UnifPasoId = 'filtro' | 'extraer' | 'unir'
+export type UnifPasoId = 'filtro' | 'extraer' | 'unir' | 'enriquecer'
 export type UnifPaso = { id: UnifPasoId; estado: 'pendiente' | 'en_curso' | 'hecho' | 'aviso' | 'error'; detalle: string }
 
 export const UNIF_PASOS: { id: UnifPasoId; titulo: string; que: string }[] = [
   { id: 'filtro', titulo: 'Filtro sin IA', que: 'Quita lo vacío y lo repetido, recorta lo enorme y parte el texto en trozos.' },
   { id: 'extraer', titulo: 'Sacar los puntos', que: 'La IA lee cada trozo y lo parte en puntos de una sola idea: norma, referencia o sobra.' },
   { id: 'unir', titulo: 'Unir y comparar', que: 'Junta los puntos que dicen lo mismo, resuelve contradicciones (gana lo más reciente) y compara con las normas activas.' },
+  { id: 'enriquecer', titulo: 'Entender y mejorar', que: 'Con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara para el auditor y le añade su contexto y cómo comprobarla.' },
 ]
 
 export function pasosIniciales(): UnifPaso[] {
@@ -244,7 +259,7 @@ export function chunkFuentes(fuentes: Fuente[], labels: Map<string, string>, max
 }
 
 const TIPOS: UnifTipo[] = ['norma', 'referencia', 'descartar']
-const ACCIONES: UnifAccion[] = ['nueva', 'modificar', 'ya_existe']
+const ACCIONES: UnifAccion[] = ['nueva', 'modificar', 'ya_existe', 'retirar']
 
 function str(v: unknown, max: number): string {
   const t = typeof v === 'string' ? v.trim() : ''
@@ -290,6 +305,7 @@ export function normalizeUnifItems(raw: unknown, labels: Map<string, string>, no
     let accion: UnifAccion = (ACCIONES as string[]).includes(accRaw) ? (accRaw as UnifAccion) : 'nueva'
     if (accion !== 'nueva' && !norma) accion = 'nueva'
     const fecha = /^\d{4}-\d{2}-\d{2}$/.test(str(o.fecha, 10)) ? str(o.fecha, 10) : null
+    const accionFinal: UnifAccion = tipo === 'norma' || accion === 'retirar' ? accion : 'nueva'
     out.push({
       id: `i${out.length + 1}`,
       tipo,
@@ -299,9 +315,12 @@ export function normalizeUnifItems(raw: unknown, labels: Map<string, string>, no
       gravedad: grav(o.gravedad),
       fecha,
       fuentes,
-      accion: tipo === 'norma' ? accion : 'nueva',
-      norma: tipo === 'norma' ? norma : null,
+      accion: accionFinal,
+      norma: tipo === 'norma' || accionFinal === 'retirar' ? norma : null,
       motivo: str(o.motivo, 400),
+      contexto: str(o.contexto, 500),
+      como_comprobar: str(o.como_comprobar, 500),
+      original: null,
       decision: 'pendiente',
     })
   }
@@ -317,4 +336,162 @@ export function referenciasText(refs: Pick<Referencia, 'texto'>[], max = 8000): 
     out += line
   }
   return out.trim()
+}
+
+/* ───────────── Paso «Entender y mejorar» ───────────── */
+
+/** Cuántos puntos revisa la IA por llamada en el paso de enriquecer (la respuesta lleva contexto y cómo comprobar de cada uno). */
+export const ENRICH_BATCH = 18
+
+/** id del punto que representa una norma activa al volver a revisarlas todas. */
+export const activaItemId = (code: string) => `a-${code}`
+
+/**
+ * Al revisar todas las normas: cada norma activa entra como un punto más para que la IA la vuelva
+ * a leer con el cerebro delante. Las que ya tienen un punto propio (porque una fuente nueva las
+ * modifica) no se duplican; las fuentes de los puntos «ya existe» se pasan a la norma.
+ */
+export function normasActivasComoPuntos(normas: Norma[], items: UnifItem[]): { items: UnifItem[]; activas: Set<string> } {
+  const conPunto = new Set(items.filter((i) => i.norma && i.accion !== 'ya_existe').map((i) => i.norma as string))
+  const fuentesYa = new Map<string, string[]>()
+  for (const i of items) if (i.norma && i.accion === 'ya_existe') fuentesYa.set(i.norma, [...(fuentesYa.get(i.norma) || []), ...i.fuentes])
+  const activas = new Set<string>()
+  const out: UnifItem[] = items.filter((i) => !(i.accion === 'ya_existe' && i.norma))
+  for (const n of normas) {
+    if (n.estado !== 'activa' || conPunto.has(n.code)) continue
+    const id = activaItemId(n.code)
+    activas.add(id)
+    out.push({
+      id,
+      tipo: 'norma',
+      regla: n.regla,
+      area: n.area || '',
+      canal: n.canal || 'todos',
+      gravedad: n.gravedad,
+      fecha: null,
+      fuentes: Array.from(new Set(fuentesYa.get(n.code) || [])),
+      accion: 'ya_existe',
+      norma: n.code,
+      motivo: '',
+      contexto: n.contexto || '',
+      como_comprobar: n.como_comprobar || '',
+      original: null,
+      decision: 'pendiente',
+    })
+  }
+  return { items: out, activas }
+}
+
+/** Los puntos que pasan por el paso de enriquecer: nada de lo que sobra, ni lo que ya existe y no se está revisando. */
+export function puntosParaEnriquecer(items: UnifItem[], activas: Set<string>): UnifItem[] {
+  return items.filter((i) => i.tipo !== 'descartar' && !(i.accion === 'ya_existe' && !activas.has(i.id)))
+}
+
+export function enrichBatches(items: UnifItem[], size = ENRICH_BATCH): UnifItem[][] {
+  const out: UnifItem[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}
+
+/** Lo que ve la IA de cada punto: su id, para devolverlo igual. */
+export function puntoParaIA(i: UnifItem): Record<string, unknown> {
+  return {
+    n: i.id,
+    tipo: i.tipo,
+    regla: i.regla,
+    area: i.area,
+    canal: i.canal,
+    gravedad: i.gravedad,
+    ...(i.norma ? { norma_activa: i.norma, accion: i.accion } : {}),
+    ...(i.contexto ? { contexto: i.contexto } : {}),
+    ...(i.como_comprobar ? { como_comprobar: i.como_comprobar } : {}),
+    ...(i.motivo ? { motivo_previo: i.motivo } : {}),
+  }
+}
+
+/**
+ * Mezcla la respuesta de la IA del paso «Entender y mejorar» con los puntos de partida. Lo que la IA
+ * no devuelve se queda como estaba (nunca se pierde un punto). Una norma activa que la IA no
+ * considera norma sale como «retirar»; si solo mejora su contexto, como «modificar» (se aplica en el sitio).
+ */
+export function applyEnriched(
+  base: UnifItem[],
+  raw: unknown,
+  normas: Pick<Norma, 'code' | 'estado'>[],
+  activas: Set<string>
+): { items: UnifItem[]; mejorados: number; sinRespuesta: number } {
+  const list = raw && typeof raw === 'object' && Array.isArray((raw as { items?: unknown }).items) ? ((raw as { items: unknown[] }).items as unknown[]) : Array.isArray(raw) ? raw : []
+  const byN = new Map<string, Record<string, unknown>>()
+  for (const x of list) {
+    if (x && typeof x === 'object') {
+      const o = x as Record<string, unknown>
+      const n = str(o.n, 40)
+      if (n) byN.set(n, o)
+    }
+  }
+  const vivas = new Set(normas.filter((n) => n.estado === 'activa').map((n) => n.code.toUpperCase()))
+  let mejorados = 0
+  let sinRespuesta = 0
+  const out = base.map((b): UnifItem => {
+    const o = byN.get(b.id)
+    if (!o) {
+      sinRespuesta++
+      return b
+    }
+    const esActiva = activas.has(b.id)
+    const tipoRaw = str(o.tipo, 20).toLowerCase()
+    let tipo: UnifTipo = (TIPOS as string[]).includes(tipoRaw) ? (tipoRaw as UnifTipo) : b.tipo
+    const reglaNueva = str(o.regla, 600)
+    const regla = reglaNueva.length >= 5 ? reglaNueva : b.regla
+    const code = str(o.norma, 40).toUpperCase()
+    const norma = (code && vivas.has(code) ? code : null) ?? b.norma
+    const accRaw = str(o.accion, 20).toLowerCase()
+    let accion: UnifAccion = (ACCIONES as string[]).includes(accRaw) ? (accRaw as UnifAccion) : b.accion
+    if (accion !== 'nueva' && !norma) accion = 'nueva'
+    const cambiaTexto = squashText(regla) !== squashText(b.regla)
+    const contexto = str(o.contexto, 500) || b.contexto
+    const como = str(o.como_comprobar, 500) || b.como_comprobar
+    const cambiaDetalle = contexto !== b.contexto || como !== b.como_comprobar
+
+    if (esActiva) {
+      // Una norma que ya está activa solo puede quedarse, mejorarse o retirarse
+      if (tipo !== 'norma' || accion === 'retirar') {
+        accion = 'retirar'
+        if (tipo === 'norma') tipo = 'descartar'
+      } else accion = cambiaTexto || cambiaDetalle ? 'modificar' : 'ya_existe'
+    } else if (tipo === 'norma' && accion === 'retirar') {
+      tipo = 'descartar'
+    } else if (tipo !== 'norma' && accion !== 'retirar') {
+      accion = 'nueva'
+    }
+    if (tipo === 'norma' && accion === 'ya_existe' && b.accion !== 'ya_existe') accion = 'nueva'
+
+    const mejoro = tipo !== b.tipo || cambiaTexto || cambiaDetalle
+    if (mejoro) mejorados++
+    return {
+      ...b,
+      tipo,
+      regla,
+      area: str(o.area, 60) || b.area,
+      canal: str(o.canal, 30) || b.canal,
+      gravedad: o.gravedad == null ? b.gravedad : grav(o.gravedad),
+      accion,
+      norma: tipo === 'norma' || accion === 'retirar' ? norma : null,
+      motivo: str(o.motivo, 400) || b.motivo,
+      contexto,
+      como_comprobar: como,
+      original: cambiaTexto ? b.original ?? b.regla : b.original,
+    }
+  })
+  // La IA a veces deja dos normas iguales tras reescribirlas: la segunda sobra
+  const vistas = new Set<string>()
+  for (const i of out) {
+    if (i.tipo !== 'norma' || i.accion === 'ya_existe' || i.accion === 'retirar') continue
+    const k = squashText(i.regla)
+    if (vistas.has(k)) {
+      i.tipo = 'descartar'
+      i.motivo = i.motivo || 'Repetida: otra norma dice lo mismo.'
+    } else vistas.add(k)
+  }
+  return { items: out, mejorados, sinRespuesta }
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, Eye, EyeOff, Loader2, Search, Sparkles, Square, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Eye, EyeOff, Loader2, RefreshCw, Search, Sparkles, Square, Trash2 } from 'lucide-react'
 import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
@@ -77,7 +77,8 @@ export function useNormasFuentes(proyectoId: string) {
     tareas: fuentes.filter((f) => f.tipo === 'tarea').length,
     usadas: data?.filtro.usadas ?? 0,
     fuera: (data?.filtro.repetidas.length ?? 0) + (data?.filtro.vacias.length ?? 0) + (data?.filtro.fuera.length ?? 0),
-    porDecidir: data?.unif?.status === 'ok' ? items.filter((i) => i.decision === 'pendiente').length : 0,
+    // Lo que ya está bien («sin cambios») no espera ninguna decisión
+    porDecidir: data?.unif?.status === 'ok' ? items.filter((i) => i.decision === 'pendiente' && i.accion !== 'ya_existe').length : 0,
     referencias: data?.referencias.length ?? 0,
     normas: data?.normas_activas ?? 0,
   }
@@ -85,14 +86,27 @@ export function useNormasFuentes(proyectoId: string) {
   return { api, data, err, busy, running, post, load, resumen }
 }
 
-type Vista = UnifTipo | 'decididas'
+type Vista = UnifTipo | 'retirar' | 'sin_cambios' | 'decididas'
 
 const TIPO: Record<UnifTipo, { t: string; cls: string }> = {
   norma: { t: 'Norma', cls: s.tagGreen },
   referencia: { t: 'Referencia', cls: '' },
   descartar: { t: 'Sobra', cls: s.tagAmber },
 }
-const DECISION: Record<Exclude<UnifDecision, 'pendiente'>, string> = { norma: 'Es norma', referencia: 'Guardada como referencia', descartada: 'Descartada' }
+const DECISION: Record<Exclude<UnifDecision, 'pendiente'>, string> = {
+  norma: 'Es norma',
+  referencia: 'Guardada como referencia',
+  descartada: 'Descartada',
+  retirada: 'Norma retirada',
+}
+const VISTA_TITULO: Record<Vista, string> = { norma: 'Normas', referencia: 'Referencias', descartar: 'Sobran', retirar: 'Retirar', sin_cambios: 'Sin cambios', decididas: 'Decididas' }
+
+/** En qué pestaña cae un punto que espera decisión. */
+function vistaDe(i: UnifItem): Vista {
+  if (i.accion === 'retirar') return 'retirar'
+  if (i.accion === 'ya_existe') return 'sin_cambios'
+  return i.tipo
+}
 const STATUS: Record<string, string> = { pending: 'pendiente', in_progress: 'en curso', done: 'hecha' }
 
 const miles = (n: number) => (n >= 1000 ? `${Math.round(n / 100) / 10} mil` : String(n))
@@ -139,6 +153,18 @@ export default function NormasFuentesPanel({
     if (modo === 'tareas' && tareas === null) void loadTareas()
   }, [modo, tareas, loadTareas])
 
+  // Al llegar un resultado nuevo, se abre la primera pestaña que tenga algo por decidir
+  const ultima = data?.unif?.status === 'ok' ? data.unif : null
+  const ultimaId = ultima?.id
+  useEffect(() => {
+    if (!ultima) return
+    const pend = ultima.items.filter((i) => i.decision === 'pendiente')
+    const orden: Vista[] = ['retirar', 'norma', 'referencia', 'sin_cambios', 'descartar']
+    const primera = orden.find((v) => pend.some((i) => vistaDe(i) === v))
+    if (primera) setVista(primera)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ultimaId])
+
   const fuentes = useMemo(() => data?.fuentes || [], [data])
   const byId = useMemo(() => new Map(fuentes.map((f) => [f.id, f])), [fuentes])
   const repetida = useMemo(() => new Map((data?.filtro.repetidas || []).map((r) => [r.id, r.igual_a])), [data])
@@ -159,8 +185,12 @@ export default function NormasFuentesPanel({
 
   const unif = data.unif
   const items = unif?.items || []
-  const count = (v: Vista) => (v === 'decididas' ? items.filter((i) => i.decision !== 'pendiente').length : items.filter((i) => i.tipo === v && i.decision === 'pendiente').length)
-  const visibles = items.filter((i) => (vista === 'decididas' ? i.decision !== 'pendiente' : i.tipo === vista && i.decision === 'pendiente'))
+  const count = (v: Vista) => (v === 'decididas' ? items.filter((i) => i.decision !== 'pendiente').length : items.filter((i) => i.decision === 'pendiente' && vistaDe(i) === v).length)
+  const visibles = items.filter((i) => (vista === 'decididas' ? i.decision !== 'pendiente' : i.decision === 'pendiente' && vistaDe(i) === vista))
+  const lanzar = (modoRev: 'fuentes' | 'todas') => {
+    setVista(modoRev === 'todas' ? 'retirar' : 'norma')
+    void post(`unificar-${modoRev}`, { action: 'unificar', modo: modoRev })
+  }
   const tareasFiltradas = (tareas || []).filter((t) => !q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase()))
 
   const decide = (it: UnifItem, decision: Exclude<UnifDecision, 'pendiente'>) =>
@@ -388,7 +418,7 @@ export default function NormasFuentesPanel({
   return (
     <>
       <p className="text-sm text-gray-600">
-        Junta las dos entradas y las limpia en dos pasos. <b className="text-gray-800">1. Sin IA:</b> quita lo vacío, lo repetido y recorta lo enorme. <b className="text-gray-800">2. Con IA:</b> une lo que dice lo mismo con otras palabras, compara con las normas que ya hay y separa lo que se puede comprobar leyendo una conversación (norma) de lo que no (referencia) y de lo que sobra. Tú decides cada punto.
+        Junta las dos entradas, las parte en puntos de una sola idea y las deja listas para el auditor. <b className="text-gray-800">Sin IA:</b> quita lo vacío y lo repetido. <b className="text-gray-800">Con IA:</b> saca los puntos, une los que dicen lo mismo, compara con las normas que ya hay y, con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara y le añade su contexto y cómo comprobarla. Tú decides cada punto.
       </p>
 
       <div className="grid grid-cols-3 gap-2">
@@ -418,22 +448,33 @@ export default function NormasFuentesPanel({
       <p className={s.secTitle}>Lo que leerá la IA · {miles(data.filtro.caracteres)} caracteres</p>
       {listaFuentes(fuentes, 'Todavía no hay nada que filtrar: añade texto a mano o tareas.')}
 
-      <p className={s.secTitle}>Cómo trabaja{unif ? (running ? ' · en marcha' : unif.finished_at ? ` · última vez ${new Date(unif.finished_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '') : ''}</p>
+      <p className={s.secTitle}>Cómo trabaja{unif?.modo === 'todas' ? ' (revisando también las normas activas)' : ''}{unif ? (running ? ' · en marcha' : unif.finished_at ? ` · última vez ${new Date(unif.finished_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '') : ''}</p>
       <PasosUnif pasos={unif?.progress?.pasos} />
 
       {isAdmin && !running && (
-        <button
-          type="button"
-          className={`${s.btn} ${s.btnDark} justify-center`}
-          disabled={!data.filtro.usadas || busy === 'unificar'}
-          onClick={() => {
-            setVista('norma')
-            void post('unificar', { action: 'unificar' })
-          }}
-        >
-          {busy === 'unificar' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-          {unif ? 'Volver a filtrar con IA' : 'Filtrar y unificar con IA'}
-        </button>
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            className={`${s.btn} ${s.btnDark} justify-center`}
+            disabled={!data.filtro.usadas || busy === 'unificar-fuentes'}
+            onClick={() => lanzar('fuentes')}
+          >
+            {busy === 'unificar-fuentes' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {unif ? 'Volver a filtrar las fuentes' : 'Filtrar y unificar con IA'}
+          </button>
+          {data.normas_activas > 0 && (
+            <button
+              type="button"
+              className={`${s.btn} justify-center`}
+              disabled={busy === 'unificar-todas'}
+              title="Vuelve a leer también las normas que ya están activas: quita las repetidas o que no se pueden comprobar, y las mejora con el contexto del proyecto"
+              onClick={() => lanzar('todas')}
+            >
+              {busy === 'unificar-todas' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Revisar también las {data.normas_activas} normas activas
+            </button>
+          )}
+        </div>
       )}
       {running && unif?.progress && (
         <div className="flex flex-col gap-3 rounded-2xl bg-gray-900 p-4 text-white">
@@ -465,33 +506,41 @@ export default function NormasFuentesPanel({
         <>
           <p className={s.secTitle}>Resultado</p>
           <p className="text-[13px] text-gray-500">
-            {unif.stats ? `Leídas ${unif.stats.usadas} fuentes: ${unif.stats.extraidos} puntos, unidos en ${items.length} sin repetir.` : ''}
+            {unif.stats
+              ? `${unif.stats.usadas ? `Leídas ${unif.stats.usadas} fuentes: ${unif.stats.extraidos} puntos. ` : ''}${unif.modo === 'todas' ? `Revisadas ${unif.stats.revisadas ?? 0} normas activas. ` : ''}${items.length} puntos sin repetir${unif.stats.enriquecidos ? `, ${unif.stats.enriquecidos} mejorados con el contexto del proyecto` : ''}.`
+              : ''}
             {unif.usage ? ` Coste: ${usd(unif.usage.cost_usd)}.` : ''}
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
-            {(['norma', 'referencia', 'descartar', 'decididas'] as Vista[]).map((v) => (
-              <button key={v} type="button" onClick={() => setVista(v)} className={`${s.tag} ${vista === v ? 'bg-gray-900 text-white' : ''}`}>
-                {{ norma: 'Normas', referencia: 'Referencias', descartar: 'Sobran', decididas: 'Decididas' }[v]} · {count(v)}
-              </button>
-            ))}
+            {(['retirar', 'norma', 'referencia', 'sin_cambios', 'descartar', 'decididas'] as Vista[])
+              .filter((v) => v === vista || v === 'norma' || v === 'referencia' || v === 'descartar' || v === 'decididas' || count(v) > 0)
+              .map((v) => (
+                <button key={v} type="button" onClick={() => setVista(v)} className={`${s.tag} ${vista === v ? 'bg-gray-900 text-white' : ''}`}>
+                  {VISTA_TITULO[v]} · {count(v)}
+                </button>
+              ))}
             {isAdmin && vista !== 'decididas' && count(vista) > 1 && (
               <button
                 type="button"
                 className={ws.hudBtn}
                 disabled={busy === 'todas'}
                 onClick={() => {
-                  const decision = vista === 'norma' ? 'norma' : vista === 'referencia' ? 'referencia' : 'descartada'
+                  const decision = vista === 'norma' ? 'norma' : vista === 'referencia' ? 'referencia' : vista === 'retirar' ? 'retirada' : 'descartada'
                   const msg =
                     vista === 'norma'
                       ? '¿Aprobar como normas todas las pendientes (menos las que ya existen)?'
                       : vista === 'referencia'
                         ? '¿Guardar todas como referencia?'
-                        : '¿Descartar todas las que sobran?'
+                        : vista === 'retirar'
+                          ? '¿Retirar todas estas normas? No se borran: se pueden reactivar desde la lista de normas.'
+                          : vista === 'sin_cambios'
+                            ? '¿Marcar todas como revisadas, sin cambios?'
+                            : '¿Descartar todas las que sobran?'
                   if (window.confirm(msg)) void post('todas', { action: 'decidir_todas', unif_id: unif.id, tipo: vista, decision })
                 }}
               >
                 {busy === 'todas' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                {vista === 'norma' ? 'Aprobar todas' : vista === 'referencia' ? 'Guardar todas' : 'Descartar todas'}
+                {vista === 'norma' ? 'Aprobar todas' : vista === 'referencia' ? 'Guardar todas' : vista === 'retirar' ? 'Retirar todas' : vista === 'sin_cambios' ? 'Marcar revisadas' : 'Descartar todas'}
               </button>
             )}
           </div>
@@ -511,13 +560,32 @@ export default function NormasFuentesPanel({
                     )}
                     <span className="flex shrink-0 flex-wrap justify-end gap-1">
                       <span className={`${s.tag} ${TIPO[it.tipo].cls}`}>{TIPO[it.tipo].t}</span>
-                      {it.tipo === 'norma' && it.accion === 'modificar' && <span className={`${s.tag} ${s.tagAmber}`}>cambia {it.norma}</span>}
-                      {it.tipo === 'norma' && it.accion === 'ya_existe' && <span className={s.tag}>ya existe {it.norma}</span>}
+                      {it.accion === 'retirar' && <span className={`${s.tag} ${s.tagAmber}`}>quitar {it.norma}</span>}
+                      {it.tipo === 'norma' && it.accion === 'modificar' && <span className={`${s.tag} ${s.tagAmber}`}>mejora {it.norma}</span>}
+                      {it.tipo === 'norma' && it.accion === 'ya_existe' && <span className={s.tag}>{it.norma} sin cambios</span>}
                       {it.tipo === 'norma' && <span className={`${s.tag} ${it.gravedad === 'alta' ? s.tagRed : ''}`}>{it.gravedad}</span>}
                       {it.canal && it.canal !== 'todos' && <span className={s.tag}>{it.canal}</span>}
                       {it.fecha && <span className={s.tag}>{it.fecha}</span>}
                     </span>
                   </span>
+                  {it.original && (
+                    <span className={s.liSub}>
+                      <b className="font-medium text-gray-600">Antes decía: </b>
+                      {it.original}
+                    </span>
+                  )}
+                  {it.contexto && (
+                    <span className={s.liSub}>
+                      <b className="font-medium text-gray-600">Por qué existe: </b>
+                      {it.contexto}
+                    </span>
+                  )}
+                  {it.como_comprobar && (
+                    <span className={s.liSub}>
+                      <b className="font-medium text-gray-600">Cómo se comprueba: </b>
+                      {it.como_comprobar}
+                    </span>
+                  )}
                   {it.motivo && <span className={s.liSub}>{it.motivo}</span>}
                   {it.fuentes.length > 0 && <span className={s.src}>{it.fuentes.map((f) => byId.get(f)?.titulo || f).join(' · ')}</span>}
                   {it.decision !== 'pendiente' ? (
@@ -525,15 +593,32 @@ export default function NormasFuentesPanel({
                   ) : (
                     isAdmin && (
                       <span className="flex flex-wrap gap-1.5">
-                        <button type="button" className={`${s.btn} ${s.btnDark}`} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'norma')}>
-                          {it.accion === 'modificar' ? `Es norma (sustituye ${it.norma})` : 'Es norma'}
-                        </button>
-                        <button type="button" className={s.btn} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'referencia')}>
-                          Referencia
-                        </button>
-                        <button type="button" className={s.btn} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'descartada')}>
-                          Descartar
-                        </button>
+                        {it.accion === 'retirar' ? (
+                          <>
+                            <button type="button" className={`${s.btn} ${s.btnDark}`} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'retirada')}>
+                              Retirar {it.norma}
+                            </button>
+                            <button type="button" className={s.btn} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'descartada')}>
+                              Dejarla como está
+                            </button>
+                          </>
+                        ) : it.accion === 'ya_existe' ? (
+                          <button type="button" className={s.btn} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'descartada')}>
+                            Vale, sin cambios
+                          </button>
+                        ) : (
+                          <>
+                            <button type="button" className={`${s.btn} ${s.btnDark}`} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'norma')}>
+                              {it.accion === 'modificar' ? `Aplicar la mejora de ${it.norma}` : 'Es norma'}
+                            </button>
+                            <button type="button" className={s.btn} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'referencia')}>
+                              Referencia
+                            </button>
+                            <button type="button" className={s.btn} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'descartada')}>
+                              Descartar
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           className="text-[12px] text-gray-400 hover:text-gray-700"

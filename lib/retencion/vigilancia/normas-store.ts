@@ -1,5 +1,5 @@
 import { query } from '@/lib/db'
-import type { Fuente, Referencia, UnifItem, UnifRun, UnifStats } from './normas-filtro'
+import type { Fuente, Referencia, UnifItem, UnifModo, UnifRun, UnifStats } from './normas-filtro'
 
 /** Tablas de las fuentes de normas. Se crean solas la primera vez (idempotente). */
 let ensured: Promise<void> | null = null
@@ -36,6 +36,8 @@ export function ensureNormasTables(): Promise<void> {
           finished_at  TIMESTAMPTZ
         )`)
       await query(`CREATE INDEX IF NOT EXISTS retencion_norma_unif_proyecto ON retencion_norma_unif (proyecto_id, started_at DESC)`)
+      // fuentes = solo lo nuevo · todas = además vuelve a revisar las normas activas
+      await query(`ALTER TABLE retencion_norma_unif ADD COLUMN IF NOT EXISTS modo TEXT NOT NULL DEFAULT 'fuentes'`)
       await query(`
         CREATE TABLE IF NOT EXISTS retencion_norma_refs (
           id          BIGSERIAL PRIMARY KEY,
@@ -177,12 +179,13 @@ function toUnif(r: Row): UnifRun {
     stats: (r.stats as UnifStats | null) ?? null,
     usage: (r.usage as UnifRun['usage']) ?? null,
     error: (r.error as string | null) ?? null,
+    modo: r.modo === 'todas' ? 'todas' : 'fuentes',
     started_at: iso(r.started_at) as string,
     finished_at: iso(r.finished_at),
   }
 }
 
-export async function startUnif(proyectoId: string): Promise<string | null> {
+export async function startUnif(proyectoId: string, modo: UnifModo = 'fuentes'): Promise<string | null> {
   await ensureNormasTables()
   await query(
     `UPDATE retencion_norma_unif SET status = 'error', error = 'Se cortó (reinicio del servidor)', finished_at = NOW()
@@ -191,7 +194,7 @@ export async function startUnif(proyectoId: string): Promise<string | null> {
   )
   const busy = await query(`SELECT 1 FROM retencion_norma_unif WHERE proyecto_id = $1 AND status = 'running' LIMIT 1`, [proyectoId])
   if (busy.rows.length) return null
-  const { rows } = await query<{ id: string }>(`INSERT INTO retencion_norma_unif (proyecto_id, heartbeat_at) VALUES ($1, NOW()) RETURNING id::text`, [proyectoId])
+  const { rows } = await query<{ id: string }>(`INSERT INTO retencion_norma_unif (proyecto_id, modo, heartbeat_at) VALUES ($1, $2, NOW()) RETURNING id::text`, [proyectoId, modo])
   return rows[0]?.id ?? null
 }
 
