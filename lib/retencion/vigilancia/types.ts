@@ -307,6 +307,8 @@ export type VigNodos = {
     normas: { code: string; regla: string; gravedad: string }[]
     modelo: string
     verificar: boolean
+    /** Herramienta de la base de conocimiento con la que se comprobaron los datos (null: no había) */
+    base_conocimiento?: string | null
   }
   whatsapp?: {
     cuando: string

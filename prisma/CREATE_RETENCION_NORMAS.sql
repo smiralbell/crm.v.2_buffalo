@@ -1,11 +1,11 @@
--- Retención · flujo de normas (A mano y Desde tareas → Filtro → Normas y Referencias).
+-- Retención · flujo de normas (A mano, Desde tareas, Propuestas y Repositorio → Filtro → Normas y Referencias).
 -- Idempotente: el CRM también las crea solo al arrancar (lib/retencion/vigilancia/normas-store.ts).
 
 CREATE TABLE IF NOT EXISTS retencion_norma_fuentes (
   id          BIGSERIAL PRIMARY KEY,
   proyecto_id UUID NOT NULL,
-  tipo        TEXT NOT NULL,              -- 'manual' | 'tarea'
-  ref         TEXT,                       -- id de la tarea (si viene de tareas)
+  tipo        TEXT NOT NULL,              -- 'manual' | 'tarea' | 'propuestas' | 'repo'
+  ref         TEXT,                       -- id de la tarea, o ruta del cambio en el repositorio
   titulo      TEXT NOT NULL DEFAULT '',
   texto       TEXT NOT NULL DEFAULT '',
   incluida    BOOLEAN NOT NULL DEFAULT TRUE,
@@ -14,12 +14,25 @@ CREATE TABLE IF NOT EXISTS retencion_norma_fuentes (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS retencion_norma_fuentes_ref ON retencion_norma_fuentes (proyecto_id, tipo, ref) WHERE ref IS NOT NULL;
 CREATE INDEX IF NOT EXISTS retencion_norma_fuentes_proyecto ON retencion_norma_fuentes (proyecto_id, created_at);
+-- Cambios del repositorio: versión del archivo leído y cuándo pasó por el filtro (se leen una sola vez)
+ALTER TABLE retencion_norma_fuentes ADD COLUMN IF NOT EXISTS huella TEXT;
+ALTER TABLE retencion_norma_fuentes ADD COLUMN IF NOT EXISTS filtrada_at TIMESTAMPTZ;
+
+-- Revisión diaria de la carpeta de cambios de cada proyecto
+CREATE TABLE IF NOT EXISTS retencion_norma_repo (
+  proyecto_id  UUID PRIMARY KEY,
+  auto         BOOLEAN NOT NULL DEFAULT FALSE,
+  hora         INT NOT NULL DEFAULT 5,   -- hora de Madrid
+  carpeta      TEXT,                     -- carpeta puesta a mano (vacío: se busca sola)
+  last_auto_at TIMESTAMPTZ,
+  ultimo       JSONB                     -- resultado de la última búsqueda
+);
 
 CREATE TABLE IF NOT EXISTS retencion_norma_unif (
   id           BIGSERIAL PRIMARY KEY,
   proyecto_id  UUID NOT NULL,
   status       TEXT NOT NULL DEFAULT 'running',
-  progress     JSONB,                     -- fase, coste en directo y pasos (filtro, extraer, unir, enriquecer)
+  progress     JSONB,                     -- fase, coste en directo y pasos (filtro, extraer, unir, enriquecer, choques)
   items        JSONB NOT NULL DEFAULT '[]'::jsonb,
   stats        JSONB,
   usage        JSONB,
@@ -29,7 +42,7 @@ CREATE TABLE IF NOT EXISTS retencion_norma_unif (
   finished_at  TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS retencion_norma_unif_proyecto ON retencion_norma_unif (proyecto_id, started_at DESC);
--- fuentes = solo lo nuevo · todas = además vuelve a revisar las normas activas
+-- fuentes = solo lo nuevo · todas = además vuelve a revisar las normas activas · cambios = solo los cambios nuevos del repositorio
 ALTER TABLE retencion_norma_unif ADD COLUMN IF NOT EXISTS modo TEXT NOT NULL DEFAULT 'fuentes';
 
 CREATE TABLE IF NOT EXISTS retencion_norma_refs (

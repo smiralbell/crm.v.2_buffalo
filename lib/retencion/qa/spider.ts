@@ -26,6 +26,7 @@ import { charsToTokens, estimateCost, modelPricing, qaChat, qaModel, type ChatUs
 import { SpiderLog } from './log'
 import { PERSONAL, elegirHerramientasMcp, requiredArgs } from './mcp-pick'
 import { examinarCerebro, generarPreguntas } from './prueba'
+import { ragDeProyecto } from './rag'
 import { makeRepoReader, mapLimit, repoMaxChars, selectRepoFiles, visibleTree, type RepoDiff, type RepoFile, type RepoReader } from './repo-reader'
 import {
   addInbox,
@@ -210,7 +211,10 @@ async function examinar(args: {
       await pr.end('prueba', 'skipped', 'Sin preguntas todavía: añade alguna a mano')
       return null
     }
+    const rag = await ragDeProyecto(proyectoId).catch(() => null)
+    if (rag) log.info('prueba', `El examen también pregunta a su base de conocimiento (${rag.herramienta})`)
     const res = await examinarCerebro({
+      rag,
       brain,
       preguntas,
       anterior: args.anterior !== undefined ? args.anterior : (brain.prueba?.nota ?? null),

@@ -27,7 +27,7 @@ export function repoMaxChars(): number {
   return Number.isFinite(n) && n >= 200_000 ? Math.floor(n) : 5_000_000
 }
 
-export type RepoFile = { path: string; size: number }
+export type RepoFile = { path: string; size: number; /** Huella del contenido (solo GitHub): si no cambia, no hace falta volver a leerlo */ sha?: string }
 
 export type RepoReader = {
   kind: 'github' | 'local'
@@ -269,9 +269,9 @@ function githubReader(owner: string, repo: string, branch: string | null): RepoR
     truncated: () => truncado,
     listFiles: async () => {
       const sha = await ref()
-      const tree = await ghGet<{ truncated?: boolean; tree: { path: string; type: string; size?: number }[] }>(`${api}/git/trees/${sha}?recursive=1`, notFound, await tk())
+      const tree = await ghGet<{ truncated?: boolean; tree: { path: string; type: string; size?: number; sha?: string }[] }>(`${api}/git/trees/${sha}?recursive=1`, notFound, await tk())
       truncado = Boolean(tree.truncated)
-      return tree.tree.filter((t) => t.type === 'blob' && (t.size ?? 0) < MAX_FILE_BYTES).map((t) => ({ path: t.path, size: t.size ?? 0 }))
+      return tree.tree.filter((t) => t.type === 'blob' && (t.size ?? 0) < MAX_FILE_BYTES).map((t) => ({ path: t.path, size: t.size ?? 0, sha: t.sha }))
     },
     readFile: async (p) => {
       const sha = await ref()

@@ -4,7 +4,8 @@ import { requireAuthAPI } from '@/lib/auth'
 import { assertProjectAccess } from '@/lib/project-access'
 import { assertRetencionEligible } from '@/lib/retencion/eligibility'
 import { listNormas } from '@/lib/retencion/qa/store'
-import { prefilter } from '@/lib/retencion/vigilancia/normas-filtro'
+import { buscarCambios, getCambiosRepo, setCambiosRepo } from '@/lib/retencion/vigilancia/cambios-sync'
+import { paraLeer, prefilter } from '@/lib/retencion/vigilancia/normas-filtro'
 import {
   addManualFuente,
   addTareaFuentes,
@@ -20,7 +21,7 @@ import {
   removeRef,
   setFuenteIncluida,
 } from '@/lib/retencion/vigilancia/normas-store'
-import { decideUnifItem, runUnify, stopUnify } from '@/lib/retencion/vigilancia/normas-unify'
+import { decideUnifItem, resolverChoque, runUnify, stopUnify } from '@/lib/retencion/vigilancia/normas-unify'
 
 const decision = z.enum(['norma', 'referencia', 'descartada', 'retirada'])
 
@@ -29,18 +30,24 @@ const postSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('tareas'), ids: z.union([z.literal('todas'), z.array(z.string().max(80)).min(1).max(1000)]) }),
   z.object({ action: z.literal('quitar'), id: z.string().max(40) }),
   z.object({ action: z.literal('incluir'), id: z.string().max(40), incluida: z.boolean() }),
-  z.object({ action: z.literal('unificar'), modo: z.enum(['fuentes', 'todas']).default('fuentes') }),
+  z.object({ action: z.literal('unificar'), modo: z.enum(['fuentes', 'todas', 'cambios']).default('fuentes') }),
+  /** Lee la carpeta de cambios del repositorio */
+  z.object({ action: z.literal('buscar_cambios') }),
+  /** Revisión diaria, hora y carpeta (vacía = se busca sola) */
+  z.object({ action: z.literal('config_cambios'), auto: z.boolean().optional(), hora: z.number().int().min(0).max(23).optional(), carpeta: z.string().trim().max(200).nullable().optional() }),
+  /** Una contradicción: vale lo nuevo, lo anterior o las dos */
+  z.object({ action: z.literal('resolver'), unif_id: z.string().max(40), item_id: z.string().max(60), eleccion: z.enum(['nueva', 'anterior', 'las_dos']), regla: z.string().trim().max(600).optional() }),
   z.object({ action: z.literal('parar') }),
   /** Pasa al filtro lo que el cerebro, Vigilancia y los tickets proponen como norma */
   z.object({ action: z.literal('pasar_propuestas') }),
   z.object({ action: z.literal('descartar_propuesta'), id: z.string().max(40) }),
-  z.object({ action: z.literal('decidir'), unif_id: z.string().max(40), item_id: z.string().max(40), decision, regla: z.string().trim().max(600).optional() }),
+  z.object({ action: z.literal('decidir'), unif_id: z.string().max(40), item_id: z.string().max(60), decision, regla: z.string().trim().max(600).optional() }),
   z.object({ action: z.literal('decidir_todas'), unif_id: z.string().max(40), tipo: z.enum(['norma', 'referencia', 'descartar', 'retirar', 'sin_cambios']), decision }),
   z.object({ action: z.literal('quitar_referencia'), id: z.string().max(40) }),
 ])
 
 /**
- * Fuentes de las normas de la Vigilancia: tareas del proyecto y texto a mano, el filtro previo,
+ * Fuentes de las normas de la Vigilancia: tareas del proyecto, cambios del repositorio y texto a mano, el filtro previo,
  * la unificación con IA (solo lo nuevo, o revisando también las normas activas) y la decisión de cada punto (norma, referencia, descartar o retirar).
  * GET → todo (con ?tareas=1, además las tareas del proyecto para elegir; con ?historial=1, las últimas ejecuciones del filtro con lo que dio cada paso). POST {action} → cambios (solo administradores).
  */
@@ -55,8 +62,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!eligible.ok) return res.status(eligible.status).json({ error: eligible.error })
 
     const respond = async (status = 200, extra: Record<string, unknown> = {}) => {
-      const [fuentes, unif, refs, normas, props] = await Promise.all([listFuentes(proyectoId), latestUnif(proyectoId), listRefs(proyectoId), listNormas(proyectoId), listPropuestasPendientes(proyectoId)])
-      const pf = prefilter(fuentes)
+      const [fuentes, unif, refs, normas, props, cambios] = await Promise.all([
+        listFuentes(proyectoId),
+        latestUnif(proyectoId),
+        listRefs(proyectoId),
+        listNormas(proyectoId),
+        listPropuestasPendientes(proyectoId),
+        getCambiosRepo(proyectoId),
+      ])
+      const pf = prefilter(paraLeer(fuentes))
       return res.status(status).json({
         fuentes,
         filtro: {
@@ -72,6 +86,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         normas_activas: normas.filter((n) => n.estado === 'activa').length,
         propuestas: props.lista,
         propuestas_pendientes: props.total,
+        cambios,
         ...extra,
       })
     }
@@ -105,6 +120,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!id) return respond(409, { error: 'Ya se está unificando' })
         return respond()
       }
+      case 'buscar_cambios': {
+        const r = await buscarCambios(proyectoId)
+        return respond(200, { busqueda: r })
+      }
+      case 'config_cambios':
+        await setCambiosRepo(proyectoId, { auto: body.auto, hora: body.hora, carpeta: body.carpeta })
+        return respond()
+      case 'resolver':
+        await resolverChoque(proyectoId, body.unif_id, body.item_id, body.eleccion, body.regla)
+        return respond()
       case 'pasar_propuestas': {
         const r = await pasarPropuestasAlFiltro(proyectoId)
         return respond(200, { pasadas: r.pasadas, descartadas: r.descartadas })
@@ -124,7 +149,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // De uno en uno: cada norma recibe su código en orden
         const grupo = (i: (typeof run.items)[number]) =>
           body.tipo === 'retirar' ? i.accion === 'retirar' : body.tipo === 'sin_cambios' ? i.accion === 'ya_existe' : i.tipo === body.tipo && i.accion !== 'retirar' && i.accion !== 'ya_existe'
-        for (const it of run.items.filter((i) => i.decision === 'pendiente' && grupo(i))) {
+        // Las que contradicen algo no se aprueban en bloque: hay que decidirlas una a una
+        for (const it of run.items.filter((i) => i.decision === 'pendiente' && !i.choques?.length && grupo(i))) {
           await decideUnifItem(proyectoId, run.id, it.id, body.decision)
         }
         return respond()

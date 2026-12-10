@@ -137,6 +137,8 @@ export type PruebaResultado = {
   anterior: number | null
   items: PruebaItem[]
   at: string
+  /** Base de conocimiento usada en el examen (null: su MCP no la deja consultar) */
+  rag?: { herramienta: string; consultas: number; contestadas: number } | null
 }
 
 /** Pregunta de control: una pregunta y lo que tiene que contestar el cerebro. */

@@ -2,10 +2,12 @@ import { query } from '@/lib/db'
 import { localDay, zonedToUtc } from '@/lib/horas/formula'
 import { brainDigest, extractJson, gravedadOf, upgradeBrain } from '@/lib/retencion/qa/brain-format'
 import { qaChat, qaModel, type ChatUsage } from '@/lib/retencion/qa/llm'
+import { ragDeProyecto, type Rag } from '@/lib/retencion/qa/rag'
 import { getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage, Gravedad, Norma } from '@/lib/retencion/qa/types'
 import { RunStopped, checkStop, isRunning, markFinished, markRunning, raceStop, requestStop } from '@/lib/retencion/run-control'
 import { detectMapping, findFichas, projectConnections, readContact, readConversation, runCensus, type CensusResult, type Conn, type Ficha } from './census'
+import { aplicarContraste, CONTRASTAR_PROMPT, contrasteInput, DATOS_INSTRUCCION, parseDatos } from './datos-rag'
 import { completarExperiencia, faltaClasificar, parseExperiencia, summarizeExperiencia } from './experiencia'
 import { referenciasText } from './normas-filtro'
 import { listRefs } from './normas-store'
@@ -123,6 +125,8 @@ type ReviewCtx = {
   verificar: boolean
   fichas: Record<string, Ficha>
   senales: SenalesLog
+  /** La base de conocimiento del cliente, para comprobar los datos que dio el agente */
+  rag?: Rag | null
 }
 
 /** Margen para la respuesta: los modelos nuevos «piensan» antes y eso también sale de aquí (solo se paga lo que usan). */
@@ -242,6 +246,29 @@ async function reviewOne(
       return null
     })
     rv = applyVerification(rv, parseVerify(v))
+  }
+
+  // 3. Los datos que dio el agente, contra su base de conocimiento
+  if (ctx.rag) {
+    const rag = ctx.rag
+    const datos = parseDatos(j, read.text)
+    const respuestas = await raceStop(key, Promise.all(datos.map((d) => rag.preguntar(d.pregunta))))
+    const conRespuesta = datos.filter((_, i) => respuestas[i])
+    if (conRespuesta.length) {
+      const c = await askJson(
+        key,
+        [
+          { role: 'system', content: CONTRASTAR_PROMPT },
+          { role: 'user', content: contrasteInput(conRespuesta, respuestas.filter((r): r is string => Boolean(r))) },
+        ],
+        { model: ctx.model, maxTokens: VERIFY_TOKENS },
+        meter
+      ).catch((e) => {
+        if (e instanceof RunStopped) throw e
+        return null
+      })
+      rv = aplicarContraste(rv, conRespuesta, c)
+    }
   }
   // Lo que la dirección ya dio por bueno de esta misma conversación no se vuelve a contar
   return aplicarCorrecciones(rv, ctx.correcciones || [], new Map(ctx.normas.map((n) => [n.code.toLowerCase(), n.gravedad])))
@@ -388,6 +415,9 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
         )
       : { items: [], verificable: false, motivo: 'El proyecto no tiene ningún MCP conectado.', truncado: false, por_fuente: {}, encontradas: 0, recortado: false }
 
+    // Su base de conocimiento, si el MCP la deja consultar (con un tope de preguntas por revisión)
+    const rag = census.items.length ? await raceStop(key, ragDeProyecto(proyectoId).catch(() => null)) : null
+
     // Lo que sacó el recuento: cuántas de cada fuente (conversaciones, mensajes, llamadas…) y qué herramientas del MCP no se cuentan
     await setRunNodos(runId, {
       recuento: {
@@ -399,7 +429,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
         })),
         ...(mapping?.sin_contar?.length ? { sin_contar: mapping.sin_contar } : {}),
       },
-      revision: { normas: normas.map((n) => ({ code: n.code, regla: n.regla, gravedad: n.gravedad })), modelo: model, verificar: cfg.verificar },
+      revision: { normas: normas.map((n) => ({ code: n.code, regla: n.regla, gravedad: n.gravedad })), modelo: model, verificar: cfg.verificar, base_conocimiento: rag?.herramienta ?? null },
     }).catch(() => undefined)
 
     // 3. Cada una, leída entera y revisada
@@ -410,9 +440,9 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     // Lo que la dirección ha corregido en revisiones anteriores: el auditor aprende de ello
     const correcciones = await listCorrecciones(proyectoId).catch(() => [])
     const aprendido = aprendidoTexto(correcciones, normas)
-    const prefix = reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs), aprendido)
+    const prefix = [reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs), aprendido), ...(rag ? [DATOS_INSTRUCCION] : [])].join('\n\n')
     const senales = census.items.length ? await raceStop(key, readSenalesLog(conns, desde, hasta).catch(() => new Map())) : new Map()
-    const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas, senales, aprendido, correcciones }
+    const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas, senales, aprendido, correcciones, rag }
     let next = 0
     let budgetHit = false
     const beat = (detalle?: string) =>

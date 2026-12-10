@@ -1,24 +1,27 @@
 import type { Gravedad, Norma } from '@/lib/retencion/qa/types'
 
 /**
- * De dónde salen las normas de la Vigilancia: tareas del proyecto o texto puesto a mano
- * (registros de cambios, notas del cliente…). Antes de la IA pasa un filtro sin IA (vacías,
+ * De dónde salen las normas de la Vigilancia: tareas del proyecto, los cambios apuntados en su
+ * repositorio o texto puesto a mano (notas del cliente…). Antes de la IA pasa un filtro sin IA (vacías,
  * repetidas, demasiado largas); después la IA separa lo que es NORMA (se puede comprobar leyendo
  * una conversación) de lo que es REFERENCIA (cierto, pero no se puede valorar leyendo: cambios
  * técnicos, a dónde llega un error…) y de lo que sobra, y une lo repetido.
  */
 
 /** «propuestas»: lo que el cerebro, Vigilancia o los tickets proponen como norma y se pasa al filtro para decidirlo ahí. */
-export type FuenteTipo = 'tarea' | 'manual' | 'propuestas'
+/** «repo»: un archivo de la carpeta de cambios del repositorio. */
+export type FuenteTipo = 'tarea' | 'manual' | 'propuestas' | 'repo'
 
 export type Fuente = {
   id: string
   tipo: FuenteTipo
-  /** id de la tarea (null en las manuales) */
+  /** id de la tarea o ruta del archivo de cambios (null en las manuales) */
   ref: string | null
   titulo: string
   texto: string
   incluida: boolean
+  /** Cuándo pasó por el filtro (los cambios del repositorio solo se leen una vez) */
+  filtrada_at?: string | null
   created_at: string
 }
 
@@ -26,8 +29,22 @@ export type UnifTipo = 'norma' | 'referencia' | 'descartar'
 /** «retirar»: una norma activa que no debería serlo (repetida de otra o no se puede comprobar leyendo): solo sale al revisar todas. */
 export type UnifAccion = 'nueva' | 'modificar' | 'ya_existe' | 'retirar'
 export type UnifDecision = 'pendiente' | 'norma' | 'referencia' | 'descartada' | 'retirada'
-/** «fuentes»: lo nuevo que se ha pegado o traído de tareas · «todas»: además revisa y mejora las normas que ya están activas. */
-export type UnifModo = 'fuentes' | 'todas'
+/** «fuentes»: lo que se ha pegado o traído · «todas»: además revisa y mejora las normas activas · «cambios»: solo los cambios nuevos del repositorio (la revisión de cada día). */
+export type UnifModo = 'fuentes' | 'todas' | 'cambios'
+
+/** Dos cosas que el agente no puede cumplir a la vez (tratar de tú y de usted, dos precios distintos…). La decide una persona. */
+export type Choque = {
+  /** Norma activa con la que choca (o null si choca con otro punto de la misma tanda) */
+  norma: string | null
+  /** El otro punto, si todavía no es norma */
+  punto: string | null
+  /** Qué dice lo otro */
+  texto: string
+  /** En qué se contradicen, en una frase */
+  explicacion: string
+}
+
+export type Eleccion = 'nueva' | 'anterior' | 'las_dos'
 
 export type UnifItem = {
   id: string
@@ -51,6 +68,10 @@ export type UnifItem = {
   /** Cómo venía escrita antes de que la IA la mejorase (si cambió). */
   original: string | null
   decision: UnifDecision
+  /** Contradicciones: mientras haya, no se puede aprobar sin decidir cuál vale */
+  choques?: Choque[]
+  /** Qué se eligió al resolver la contradicción */
+  resuelto?: Eleccion
 }
 
 export type UnifStats = {
@@ -84,7 +105,7 @@ export type UnifRun = {
 export type Referencia = { id: string; texto: string; fuentes: string[]; created_at: string }
 
 /** Los pasos del filtro, para enseñar en pantalla cómo va y qué ha hecho cada uno. */
-export type UnifPasoId = 'filtro' | 'extraer' | 'unir' | 'enriquecer'
+export type UnifPasoId = 'filtro' | 'extraer' | 'unir' | 'enriquecer' | 'choques'
 export type UnifPaso = { id: UnifPasoId; estado: 'pendiente' | 'en_curso' | 'hecho' | 'aviso' | 'error'; detalle: string }
 
 export const UNIF_PASOS: { id: UnifPasoId; titulo: string; que: string }[] = [
@@ -92,6 +113,7 @@ export const UNIF_PASOS: { id: UnifPasoId; titulo: string; que: string }[] = [
   { id: 'extraer', titulo: 'Sacar los puntos', que: 'La IA lee cada trozo y lo parte en puntos de una sola idea: norma, referencia o sobra.' },
   { id: 'unir', titulo: 'Unir y comparar', que: 'Junta los puntos que dicen lo mismo, resuelve contradicciones (gana lo más reciente) y compara con las normas activas.' },
   { id: 'enriquecer', titulo: 'Entender y mejorar', que: 'Con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara para el auditor y le añade su contexto y cómo comprobarla.' },
+  { id: 'choques', titulo: 'Buscar contradicciones', que: 'Compara cada norma nueva con las que ya tienes: si dicen cosas que no se pueden cumplir a la vez (tú y usted, dos precios…), salta una alerta para que decidas.' },
 ]
 
 export function pasosIniciales(): UnifPaso[] {
@@ -164,6 +186,32 @@ export function squashText(s: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9ñ]+/g, ' ')
     .trim()
+}
+
+/**
+ * Qué fuentes lee cada pasada. Un cambio del repositorio ya filtrado no se vuelve a leer (sus puntos ya
+ * están decididos o esperando); «cambios» lee solo los cambios nuevos.
+ */
+export function paraLeer(fuentes: Fuente[], modo: UnifModo = 'fuentes'): Fuente[] {
+  return fuentes.filter((f) => (modo === 'cambios' ? f.tipo === 'repo' && !f.filtrada_at : f.tipo !== 'repo' || !f.filtrada_at))
+}
+
+/**
+ * Lo que esperaba decisión en la pasada anterior y no se vuelve a leer en esta no se puede perder: se
+ * arrastra (con un id propio para no chocar con los puntos nuevos).
+ */
+export function arrastrarPendientes(previos: UnifItem[], previaId: string, releidas: Set<string>, nuevos: UnifItem[]): UnifItem[] {
+  const ya = new Set(nuevos.map((i) => squashText(i.regla)))
+  const siguen = previos.filter(
+    (i) => i.decision === 'pendiente' && i.accion !== 'ya_existe' && i.fuentes.length > 0 && !i.fuentes.some((f) => releidas.has(f)) && !ya.has(squashText(i.regla))
+  )
+  const nuevoId = (id: string) => (/^[ap]\d*-/.test(id) ? id : `p${previaId}-${id}`)
+  const ids = new Set(siguen.map((i) => i.id))
+  return siguen.map((i) => ({
+    ...i,
+    id: nuevoId(i.id),
+    ...(i.choques ? { choques: i.choques.filter((c) => c.norma || (c.punto && ids.has(c.punto))).map((c) => (c.punto ? { ...c, punto: nuevoId(c.punto) } : c)) } : {}),
+  }))
 }
 
 export type Prefiltro = {
@@ -261,7 +309,8 @@ export function propuestasATextos(
 
 /** Cómo ve la IA una fuente: con su id corto para citarla. */
 export function fuenteBlock(f: Fuente, label: string): string {
-  return `[${label}] ${f.tipo === 'tarea' ? 'TAREA' : f.tipo === 'propuestas' ? 'PROPUESTA' : 'NOTA'} · ${f.titulo} (${f.created_at.slice(0, 10)})\n${f.texto}`.trim()
+  const clase = f.tipo === 'tarea' ? 'TAREA' : f.tipo === 'propuestas' ? 'PROPUESTA' : f.tipo === 'repo' ? 'CAMBIO' : 'NOTA'
+  return `[${label}] ${clase} · ${f.titulo} (${f.created_at.slice(0, 10)})\n${f.texto}`.trim()
 }
 
 /**

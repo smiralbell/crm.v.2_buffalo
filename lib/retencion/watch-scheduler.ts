@@ -19,6 +19,13 @@ export function startRetencionWatchScheduler(): void {
         console.warn('[retencion-vigilancia]', e instanceof Error ? e.message : e)
       })
 
+    // Normas: una vez al día mira si hay cambios nuevos apuntados en el repositorio y los pasa por el filtro.
+    void import('@/lib/retencion/vigilancia/cambios-sync')
+      .then((m) => m.runDueCambios())
+      .catch((e) => {
+        console.warn('[retencion-cambios]', e instanceof Error ? e.message : e)
+      })
+
     // Cerebro de cada proyecto: una vez al día mira si hay cambios y lee solo lo nuevo.
     void import('@/lib/retencion/qa/auto')
       .then((m) => m.runDueSpiders())

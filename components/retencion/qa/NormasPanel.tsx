@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, ClipboardList, Filter, GraduationCap, History, Lightbulb, ListChecks, Loader2, PenLine, RefreshCw, Sparkles, Square, X } from 'lucide-react'
+import { AlertTriangle, BookOpen, ClipboardList, Filter, FolderGit2, GraduationCap, History, Lightbulb, ListChecks, Loader2, PenLine, RefreshCw, Sparkles, Square, X } from 'lucide-react'
 import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { FanWire, FlowNode, ProgressRing } from './FlowBits'
@@ -11,10 +11,10 @@ import { UNIF_PASOS, type UnifItem, type UnifRun } from '@/lib/retencion/vigilan
 import { readJson } from './http'
 import { usd } from './BrainPanel'
 
-/** Las hojas del flujo de normas: sus cinco nodos. */
+/** Las hojas del flujo de normas: sus nodos y el historial. */
 export type NormasSheetId = 'normas' | 'historial' | NormasModo | null
 
-const NORMAS_MODOS: NormasModo[] = ['manual', 'tareas', 'propuestas', 'filtro', 'referencias']
+const NORMAS_MODOS: NormasModo[] = ['manual', 'tareas', 'repo', 'propuestas', 'filtro', 'referencias']
 const isNormasModo = (v: NormasSheetId): v is NormasModo => (NORMAS_MODOS as unknown[]).includes(v)
 
 const SHEET_TITLE: Record<NonNullable<NormasSheetId>, [string, string]> = {
@@ -22,6 +22,7 @@ const SHEET_TITLE: Record<NonNullable<NormasSheetId>, [string, string]> = {
   historial: ['Ejecuciones anteriores del filtro', 'Historial'],
   manual: ['Entrada de normas', 'A mano'],
   tareas: ['Entrada de normas', 'Desde tareas'],
+  repo: ['Entrada de normas', 'Repositorio'],
   propuestas: ['Entrada de normas', 'Propuestas'],
   filtro: ['Normas', 'Filtro y unificación'],
   referencias: ['Contexto para el auditor', 'Referencias'],
@@ -29,9 +30,11 @@ const SHEET_TITLE: Record<NonNullable<NormasSheetId>, [string, string]> = {
 
 const PASOS_TUTORIAL: { t: string; d: string }[] = [
   { t: 'Qué son las normas', d: 'Lo que el agente de IA tiene que cumplir. Cada día, Vigilancia lee las conversaciones y las llamadas y comprueba cada norma leyéndolas. Una norma buena es una sola idea, con cifras exactas, y se puede comprobar leyendo.' },
-  { t: '1 · Entradas: «A mano», «Propuestas» y «Desde tareas»', d: 'Pega lo que te hayan dado (listas de normas, registros de cambios, notas de reuniones), elige las tareas del proyecto que cuentan cómo debe comportarse el agente o pasa las «Propuestas»: las normas que el cerebro, Vigilancia y los tickets sugieren por su cuenta. Puede venir largo, repetido y desordenado.' },
+  { t: '1 · Entradas: «A mano», «Propuestas», «Desde tareas» y «Repositorio»', d: 'Pega lo que te hayan dado (listas de normas, notas de reuniones), elige las tareas del proyecto que cuentan cómo debe comportarse el agente, pasa las «Propuestas» (lo que el cerebro, Vigilancia y los tickets sugieren) o trae los cambios del repositorio. Puede venir largo, repetido y desordenado.' },
+  { t: 'Repositorio: la carpeta de cambios', d: '«Buscar cambios ahora» encuentra la carpeta de cambios (cambios, registro de cambios, changelog…) y trae un cambio por archivo. Con «Revisar cada día» lo hace solo a la hora que elijas y pasa lo nuevo por el filtro. Cada cambio se lee una vez. Si la carpeta se llama de otra forma, escríbela ahí mismo.' },
   { t: '2 · Filtro: sin IA y con IA', d: 'Primero quita lo vacío y lo repetido. Luego la IA lo parte en puntos de una sola idea, une los que dicen lo mismo y, con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara y le añade «por qué existe» y «cómo se comprueba». Lo que no se puede comprobar leyendo (cambios técnicos…) pasa a referencia.' },
-  { t: '3 · Tú decides cada punto', d: 'Pestañas: Normas (se crean al aprobarlas), Referencias, Sobran, Retirar y Sin cambios. Nada cambia hasta que lo decides. Puedes editar el texto antes de aprobar.' },
+  { t: '3 · Tú decides cada punto', d: 'Pestañas: Normas (se crean al aprobarlas), Referencias, Sobran, Retirar y Sin cambios. Nada cambia hasta que lo decides. Puedes editar el texto antes de aprobar. Si un cambio nuevo deshace uno anterior, el filtro propone cambiar o retirar la norma antigua.' },
+  { t: 'Contradicciones: la alerta roja', d: 'Si algo nuevo no se puede cumplir a la vez que una norma que ya tienes (por ejemplo «habla de usted» cuando había «tutea»), sale una alerta roja. Eliges «Vale lo nuevo» (sustituye a la antigua), «Vale lo de antes» o «No se contradicen». Hasta que no decides, no se aprueba, ni con «Aprobar todas».' },
   { t: '4 · Revisar las normas activas', d: 'El botón «Revisar las normas activas» vuelve a leer las normas que ya tienes: quita las repetidas o que no tienen sentido como norma, y mejora el resto con el contexto del proyecto. Las retiradas no se borran: se pueden reactivar.' },
   { t: '5 · Probar una norma antes de aprobarla', d: 'En cada norma nueva o mejorada, «Probar con conversaciones reales» lee una muestra de conversaciones que Vigilancia ya revisó y te dice qué habría pasado: «con esta norma, 3 de 20 habrían fallado», con ejemplos y su cita. Si salta demasiado, está mal escrita o el agente falla de verdad; si no se puede comprobar, es una referencia. No cambia nada: solo lee.' },
   { t: '6 · Cómo van las normas', d: 'En el nodo Normas, cada norma activa muestra cuántas veces ha avisado en los últimos 30 días, cuántos fueron falsa alarma y si nunca salta. «Revisar las activas» usa esos datos: reescribe las que dan falsas alarmas y no retira una norma solo porque nunca falle.' },
@@ -64,6 +67,7 @@ function Tutorial({ onClose }: { onClose: () => void }) {
 }
 
 const fechaCorta = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—')
+const MODO_TEXTO: Record<UnifRun['modo'], string> = { fuentes: 'Solo lo nuevo', todas: 'Revisó también las activas', cambios: 'Cambios del repositorio' }
 const ESTADO_UNIF: Record<UnifRun['status'], string> = { running: 'En curso', ok: 'Terminó', error: 'Falló', stopped: 'Parado' }
 const cuenta = (r: UnifRun, tipo: UnifItem['tipo']) => r.items.filter((i) => i.tipo === tipo && i.accion !== 'retirar')
 const retirar = (r: UnifRun) => r.items.filter((i) => i.accion === 'retirar')
@@ -99,7 +103,7 @@ function HistorialNormas({ proyectoId, activo, onPick }: { proyectoId: string; a
               <span className={s.tag}>{ESTADO_UNIF[r.status]}</span>
             </span>
             <span className={s.liSub}>
-              {r.modo === 'todas' ? 'Revisó también las activas' : 'Solo lo nuevo'} · {r.stats ? `${r.stats.usadas} de ${r.stats.fuentes} fuentes · ` : ''}
+              {MODO_TEXTO[r.modo]} · {r.stats ? `${r.stats.usadas} de ${r.stats.fuentes} fuentes · ` : ''}
               {cuenta(r, 'norma').length} normas · {cuenta(r, 'referencia').length} referencias
               {r.usage?.cost_usd != null ? ` · ${usd(r.usage.cost_usd)}` : ''}
               {r.error ? ` · ${r.error.slice(0, 120)}` : ''}
@@ -119,7 +123,7 @@ function FiltroReplay({ run }: { run: UnifRun }) {
     <div className="flex flex-col gap-3">
       <div className="rounded-2xl bg-white p-4 ring-1 ring-black/5">
         <p className="text-sm font-medium text-gray-900">
-          {fechaCorta(run.started_at)} · {ESTADO_UNIF[run.status]} · {run.modo === 'todas' ? 'revisó también las normas activas' : 'solo lo nuevo'}
+          {fechaCorta(run.started_at)} · {ESTADO_UNIF[run.status]} · {MODO_TEXTO[run.modo].toLowerCase()}
         </p>
         <p className="mt-1 text-[12px] text-gray-500">
           {run.usage ? `Modelo ${run.usage.model} · ${run.usage.calls} llamadas · ${usd(run.usage.cost_usd)}` : 'Sin datos de coste'}
@@ -162,7 +166,7 @@ function PuntosReplay({ run, tipo }: { run: UnifRun; tipo: 'norma' | 'referencia
 }
 
 /**
- * Flujo de normas (dentro de Configurar): dos entradas (a mano y desde tareas) → filtro con IA → normas y referencias.
+ * Flujo de normas (dentro de Configurar): las entradas (a mano, propuestas, tareas y repositorio) → filtro con IA → normas y referencias.
  * Tiene sus propios botones: filtrar las fuentes, revisar las normas activas, parar y tutorial.
  */
 export default function NormasPanel({
@@ -192,7 +196,7 @@ export default function NormasPanel({
 
   // Las normas y las referencias son el FINAL del flujo: solo se encienden cuando el filtro ha terminado y no
   // queda nada por decidir. Si no hay nada que filtrar (todo entró por otras vías), valen por lo que ya hay.
-  const cadena = { cargado: Boolean(nf.data), filtrando: nf.running, fuentes: nr.manual + nr.tareas + nr.propuestasPasadas, unif: unif?.status ?? null, porDecidir: nr.porDecidir }
+  const cadena = { cargado: Boolean(nf.data), filtrando: nf.running, fuentes: nr.manual + nr.tareas + nr.cambios + nr.propuestasPasadas, unif: unif?.status ?? null, porDecidir: nr.porDecidir }
   const filtroListo = filtroHecho(cadena)
   const cadenaLista = salidasListas(cadena)
   const [salidaLista, setSalidaLista] = useState(false)
@@ -239,6 +243,11 @@ export default function NormasPanel({
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {unif?.modo === 'todas' ? 'Revisando las normas' : 'Filtrando'} · <span className="tabular-nums">{unifPct}%</span>
             </>
+          ) : nr.choques > 0 ? (
+            <button type="button" className="flex items-center gap-1.5 text-red-700" onClick={() => onSheet('filtro')}>
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {nr.choques} {nr.choques === 1 ? 'contradicción por revisar' : 'contradicciones por revisar'}
+            </button>
           ) : (
             <>
               <span className={`h-2 w-2 rounded-full ${nr.normas ? 'bg-emerald-500' : 'bg-gray-300'}`} />
@@ -320,8 +329,29 @@ export default function NormasPanel({
                 selected={sheet === 'tareas'}
                 onClick={() => onSheet(sheet === 'tareas' ? null : 'tareas')}
               />
+              <FlowNode
+                icon={FolderGit2}
+                title="Repositorio"
+                sub={
+                  replay
+                    ? 'Entró en el filtro'
+                    : nf.data?.cambios?.ultimo?.error
+                      ? 'No se pudo leer · ábrelo'
+                      : nr.cambiosNuevos
+                        ? `${nr.cambiosNuevos} ${nr.cambiosNuevos === 1 ? 'cambio nuevo' : 'cambios nuevos'}`
+                        : nr.cambios
+                          ? `${nr.cambios} ${nr.cambios === 1 ? 'cambio' : 'cambios'}${nf.data?.cambios?.auto ? ' · cada día' : ''}`
+                          : nf.data?.cambios?.auto
+                            ? 'Revisa cada día'
+                            : 'Leer los cambios'
+                }
+                badge={replay ? null : nr.cambiosNuevos || null}
+                state={replay ? 'dim' : nf.data?.cambios?.ultimo?.error ? 'error' : nr.cambios && !nr.cambiosNuevos ? 'done' : 'idle'}
+                selected={sheet === 'repo'}
+                onClick={() => onSheet(sheet === 'repo' ? null : 'repo')}
+              />
             </div>
-            <FanWire count={3} lit={replay ? [true, true, true] : [nr.manual > 0, nr.propuestas > 0 || nr.propuestasPasadas > 0, nr.tareas > 0]} />
+            <FanWire count={4} lit={replay ? [true, true, true, true] : [nr.manual > 0, nr.propuestas > 0 || nr.propuestasPasadas > 0, nr.tareas > 0, nr.cambios > 0]} />
             <FlowNode
               icon={Filter}
               title="Filtro"
@@ -336,6 +366,8 @@ export default function NormasPanel({
                   ? unif?.progress?.fase || 'Unificando'
                   : unif?.status === 'error'
                     ? 'Falló · ábrelo para ver por qué'
+                    : nr.choques
+                    ? `${nr.choques} ${nr.choques === 1 ? 'contradicción' : 'contradicciones'} por revisar`
                     : nr.porDecidir
                       ? `${nr.porDecidir} por decidir`
                       : nr.usadas
@@ -343,7 +375,7 @@ export default function NormasPanel({
                         : 'Sin nada que filtrar'
               }
               badge={replay || nf.running ? null : nr.porDecidir || null}
-              state={replay ? (replay.status === 'ok' ? 'done' : replay.status === 'error' ? 'error' : 'dim') : nf.running ? 'running' : unif?.status === 'error' ? 'error' : filtroListo ? 'done' : nr.usadas ? 'idle' : 'dim'}
+              state={replay ? (replay.status === 'ok' ? 'done' : replay.status === 'error' ? 'error' : 'dim') : nf.running ? 'running' : unif?.status === 'error' || nr.choques ? 'error' : filtroListo ? 'done' : nr.usadas ? 'idle' : 'dim'}
               selected={sheet === 'filtro'}
               big
               onClick={() => onSheet(sheet === 'filtro' ? null : 'filtro')}

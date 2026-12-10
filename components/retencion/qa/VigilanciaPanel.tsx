@@ -605,6 +605,14 @@ function RevisionSalida({ run }: { run: VigRun }) {
         {r ? `Modelo ${shortModel(r.modelo)} · segunda lectura de los incumplimientos ${r.verificar ? 'activada' : 'desactivada'}` : 'De esta ejecución no se guardó con qué normas se revisó.'}
         {run.usage?.cost_usd != null ? ` · coste ${usd(run.usage.cost_usd)}` : ''}
       </p>
+      {r && r.base_conocimiento !== undefined && (
+        <p className="flex items-start gap-1.5 text-[12px] text-gray-500">
+          <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${r.base_conocimiento ? 'bg-emerald-500' : 'bg-gray-300'}`} />
+          {r.base_conocimiento
+            ? `Los datos que dio el agente (precios, horarios…) se comprobaron con su base de conocimiento (${r.base_conocimiento}). Lo que no cuadra sale en «dudosas».`
+            : 'Su MCP no deja consultar la base de conocimiento: los datos que da el agente no se pueden comprobar.'}
+        </p>
+      )}
       {r && (
         <div className="flex flex-col gap-1.5">
           <p className="text-[12px] font-medium text-gray-700">Normas con las que se revisó ({r.normas.length})</p>

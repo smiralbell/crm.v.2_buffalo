@@ -19,6 +19,8 @@ type Datos = {
   filtro: { id: string; items: UnifItem[] } | null
   fuentes: string[]
   avisos: string[]
+  /** Cambios del repositorio que ya habían pasado por el filtro: al vaciar vuelven a estar sin leer */
+  cambios?: string[]
 }
 
 /** Un motivo que se le puede enseñar tal cual a la persona. */
@@ -84,6 +86,8 @@ export async function vaciarNormas(proyectoId: string, autor: string): Promise<V
     query<{ id: string }>(`SELECT id::text FROM retencion_qa_norma_avisos WHERE proyecto_id = $1 AND estado = 'abierto'`, [proyectoId]).catch(() => ({ rows: [] as { id: string }[] })),
   ])
 
+  const cambios = await query<{ id: string }>(`SELECT id::text FROM retencion_norma_fuentes WHERE proyecto_id = $1 AND tipo = 'repo' AND filtrada_at IS NOT NULL`, [proyectoId])
+
   const ultimo = filtros.rows[0]
   const filtro = ultimo && Array.isArray(ultimo.items) && porDecidir(ultimo.items) ? { id: ultimo.id, items: ultimo.items } : null
   const datos: Datos = {
@@ -93,6 +97,7 @@ export async function vaciarNormas(proyectoId: string, autor: string): Promise<V
     filtro,
     fuentes: fuentes.rows.map((f) => f.id),
     avisos: avisos.rows.map((a) => a.id),
+    cambios: cambios.rows.map((c) => c.id),
   }
   if (!datos.normas.length && !datos.referencias.length && !datos.filtro && !datos.fuentes.length && !datos.propuestas.some((p) => p.estado === 'pendiente')) {
     throw new VaciarError('No hay nada que vaciar.')
@@ -120,6 +125,7 @@ export async function vaciarNormas(proyectoId: string, autor: string): Promise<V
   }
   if (datos.fuentes.length) await query(`UPDATE retencion_norma_fuentes SET incluida = FALSE, updated_at = NOW() WHERE proyecto_id = $1 AND id = ANY($2::bigint[])`, [proyectoId, datos.fuentes])
   if (datos.avisos.length) await cerrarAvisosAbiertos(proyectoId)
+  if (datos.cambios?.length) await query(`UPDATE retencion_norma_fuentes SET filtrada_at = NULL WHERE proyecto_id = $1 AND id = ANY($2::bigint[])`, [proyectoId, datos.cambios])
 
   return resumen(ins.rows[0])
 }
@@ -173,6 +179,7 @@ export async function deshacerVaciado(proyectoId: string, id: string): Promise<v
     if (d.filtro) await query(`UPDATE retencion_norma_unif SET items = $3::jsonb WHERE proyecto_id = $1 AND id = $2`, [proyectoId, d.filtro.id, JSON.stringify(d.filtro.items)])
     if (d.fuentes.length) await query(`UPDATE retencion_norma_fuentes SET incluida = TRUE, updated_at = NOW() WHERE proyecto_id = $1 AND id = ANY($2::bigint[])`, [proyectoId, d.fuentes])
     await reabrirAvisos(proyectoId, d.avisos)
+    if (d.cambios?.length) await query(`UPDATE retencion_norma_fuentes SET filtrada_at = NOW() WHERE proyecto_id = $1 AND id = ANY($2::bigint[])`, [proyectoId, d.cambios])
   } catch (e) {
     await query(`UPDATE retencion_norma_vaciados SET deshecho_at = NULL WHERE proyecto_id = $1 AND id = $2`, [proyectoId, id]).catch(() => undefined)
     throw e

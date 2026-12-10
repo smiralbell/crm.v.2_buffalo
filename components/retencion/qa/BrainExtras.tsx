@@ -306,7 +306,7 @@ export function PruebaSheet({
   return (
     <>
       <p className="text-sm text-gray-600">
-        En cada rastreo, haya cambios o no, el cerebro se examina: una IA contesta preguntas usando <b>solo</b> lo que el cerebro tiene guardado y otra compara con la respuesta correcta. Es la forma de saber si el cerebro sirve. Las preguntas se sacan de los propios documentos (con una frase literal de la fuente) y tú puedes añadir las tuyas.
+        En cada rastreo, haya cambios o no, el cerebro se examina: una IA contesta preguntas usando <b>solo</b> lo que el cerebro tiene guardado (y la base de conocimiento del cliente, si su MCP deja consultarla) y otra compara con la respuesta correcta. Es la forma de saber si el cerebro sirve. Las preguntas se sacan de los propios documentos (con una frase literal de la fuente) y tú puedes añadir las tuyas.
       </p>
 
       {prueba ? (
@@ -327,6 +327,14 @@ export function PruebaSheet({
           <p className="text-[13px] text-gray-600">
             {prueba.aciertos} bien · {prueba.parciales} a medias · {prueba.fallos} mal · {timeAgo(prueba.at)}
           </p>
+          {prueba.rag !== undefined && (
+            <p className="flex items-start gap-1.5 text-[12px] text-gray-500">
+              <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${prueba.rag?.contestadas ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+              {prueba.rag
+                ? `Con su base de conocimiento (${prueba.rag.herramienta}): contestó ${prueba.rag.contestadas} de ${prueba.rag.consultas} preguntas.`
+                : 'Sin base de conocimiento: su MCP no tiene una herramienta para preguntarle (está en la checklist de repositorios). La nota solo cuenta lo guardado en el cerebro.'}
+            </p>
+          )}
         </div>
       ) : (
         <p className="rounded-2xl bg-gray-50 px-3 py-2 text-[13px] text-gray-500">Todavía no se ha examinado este cerebro.</p>

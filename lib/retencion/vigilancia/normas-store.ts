@@ -23,6 +23,19 @@ export function ensureNormasTables(): Promise<void> {
         )`)
       await query(`CREATE UNIQUE INDEX IF NOT EXISTS retencion_norma_fuentes_ref ON retencion_norma_fuentes (proyecto_id, tipo, ref) WHERE ref IS NOT NULL`)
       await query(`CREATE INDEX IF NOT EXISTS retencion_norma_fuentes_proyecto ON retencion_norma_fuentes (proyecto_id, created_at)`)
+      // Cambios del repositorio: la huella del archivo (para no releerlo si no ha cambiado) y cuándo pasó por el filtro
+      await query(`ALTER TABLE retencion_norma_fuentes ADD COLUMN IF NOT EXISTS huella TEXT`)
+      await query(`ALTER TABLE retencion_norma_fuentes ADD COLUMN IF NOT EXISTS filtrada_at TIMESTAMPTZ`)
+      // Revisión diaria de la carpeta de cambios de cada proyecto
+      await query(`
+        CREATE TABLE IF NOT EXISTS retencion_norma_repo (
+          proyecto_id  UUID PRIMARY KEY,
+          auto         BOOLEAN NOT NULL DEFAULT FALSE,
+          hora         INT NOT NULL DEFAULT 5,
+          carpeta      TEXT,
+          last_auto_at TIMESTAMPTZ,
+          ultimo       JSONB
+        )`)
       await query(`
         CREATE TABLE IF NOT EXISTS retencion_norma_unif (
           id           BIGSERIAL PRIMARY KEY,
@@ -66,11 +79,12 @@ type Row = Record<string, unknown>
 function toFuente(r: Row): Fuente {
   return {
     id: String(r.id),
-    tipo: r.tipo === 'tarea' ? 'tarea' : r.tipo === 'propuestas' ? 'propuestas' : 'manual',
+    tipo: r.tipo === 'tarea' ? 'tarea' : r.tipo === 'propuestas' ? 'propuestas' : r.tipo === 'repo' ? 'repo' : 'manual',
     ref: (r.ref as string | null) ?? null,
     titulo: String(r.titulo || ''),
     texto: String(r.texto || ''),
     incluida: r.incluida !== false,
+    filtrada_at: iso(r.filtrada_at),
     created_at: iso(r.created_at) as string,
   }
 }
@@ -226,9 +240,18 @@ export async function addTareaFuentes(proyectoId: string, ids: string[] | 'todas
   return tasks.length
 }
 
+/** Quitar una fuente. Un cambio del repositorio solo se apaga: si se borrase, la revisión de mañana lo volvería a traer. */
 export async function removeFuente(proyectoId: string, id: string): Promise<void> {
   await ensureNormasTables()
-  await query(`DELETE FROM retencion_norma_fuentes WHERE proyecto_id = $1 AND id = $2`, [proyectoId, id])
+  await query(`UPDATE retencion_norma_fuentes SET incluida = FALSE, updated_at = NOW() WHERE proyecto_id = $1 AND id = $2 AND tipo = 'repo'`, [proyectoId, id])
+  await query(`DELETE FROM retencion_norma_fuentes WHERE proyecto_id = $1 AND id = $2 AND tipo <> 'repo'`, [proyectoId, id])
+}
+
+/** Marca las fuentes que ya han pasado por el filtro. */
+export async function marcarFiltradas(proyectoId: string, ids: string[]): Promise<void> {
+  if (!ids.length) return
+  await ensureNormasTables()
+  await query(`UPDATE retencion_norma_fuentes SET filtrada_at = NOW() WHERE proyecto_id = $1 AND id::text = ANY($2::text[])`, [proyectoId, ids])
 }
 
 export async function setFuenteIncluida(proyectoId: string, id: string, incluida: boolean): Promise<void> {
@@ -247,7 +270,7 @@ function toUnif(r: Row): UnifRun {
     stats: (r.stats as UnifStats | null) ?? null,
     usage: (r.usage as UnifRun['usage']) ?? null,
     error: (r.error as string | null) ?? null,
-    modo: r.modo === 'todas' ? 'todas' : 'fuentes',
+    modo: r.modo === 'todas' ? 'todas' : r.modo === 'cambios' ? 'cambios' : 'fuentes',
     started_at: iso(r.started_at) as string,
     finished_at: iso(r.finished_at),
   }

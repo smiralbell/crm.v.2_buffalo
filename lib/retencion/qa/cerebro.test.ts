@@ -198,13 +198,22 @@ describe('examen del cerebro', () => {
       { id: '2', pregunta: '¿Qué CRM usa el cliente?', esperada: 'Holded', origen: 'auto', cita: null },
     ]
     const chat: ChatFn = async (m, o) => {
-      const texto = JSON.stringify(m)
-      if (o?.json) return { text: JSON.stringify({ resultado: texto.includes('Holded') ? 'no' : 'si', motivo: 'ok' }), usage: uso }
-      return { text: texto.includes('horario') ? 'De 9 a 18' : 'No consta', usage: uso }
+      const texto = JSON.stringify(m.filter((x) => x.role === 'user'))
+      if (o?.json) return { text: JSON.stringify({ resultado: texto.includes('Holded') && !texto.includes('Usan Holded') ? 'no' : 'si', motivo: 'ok' }), usage: uso }
+      return { text: texto.includes('horario') ? 'De 9 a 18' : texto.includes('Usan Holded') ? 'Usan Holded' : 'No consta', usage: uso }
     }
     const r = await examinarCerebro({ brain, preguntas, anterior: 100, chat })
-    expect(r).toMatchObject({ nota: 50, aciertos: 1, fallos: 1, total: 2, anterior: 100 })
+    expect(r).toMatchObject({ nota: 50, aciertos: 1, fallos: 1, total: 2, anterior: 100, rag: null })
     expect(r.items.find((i) => i.id === '2')?.respuesta).toBe('No consta')
+
+    // Con la base de conocimiento del cliente, lo que no está en el cerebro se le pregunta a ella
+    const rag = {
+      herramienta: 'consultar_rag',
+      preguntar: async (p: string) => (p.includes('CRM') ? 'Usan Holded.' : null),
+      uso: () => ({ herramienta: 'consultar_rag', consultas: 2, contestadas: 1 }),
+    }
+    const conRag = await examinarCerebro({ brain, preguntas, anterior: 50, chat, rag })
+    expect(conRag).toMatchObject({ nota: 100, rag: { consultas: 2, contestadas: 1 } })
   })
 })
 
