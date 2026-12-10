@@ -9,6 +9,7 @@ import { listNormas } from '@/lib/retencion/qa/store'
 import { countFuentes } from '@/lib/retencion/vigilancia/normas-store'
 import { isRunning } from '@/lib/retencion/run-control'
 import { dailyPdf, sendTestDigest, weeklyPdf } from '@/lib/retencion/vigilancia/delivery'
+import { aclararNorma, deshacerCorreccion, marcarCorrecta } from '@/lib/retencion/vigilancia/correcciones'
 import { isAllowedWhatsAppNumber } from '@/lib/whatsapp-agent/config'
 import { findTeamMemberByPhone } from '@/lib/team-agent/identity'
 import { sinDatosPersonales } from '@/lib/retencion/vigilancia/privacidad'
@@ -67,12 +68,27 @@ const postSchema = z.object({
   budget_usd: z.number().min(0.01).max(1000).optional(),
 })
 
+/** «Esto estaba bien», deshacerlo o escribir en la norma cuándo no es fallo */
+const correccionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('corregir'),
+    run_id: z.string().regex(/^\d+$/),
+    fuente: z.string().min(1).max(80),
+    conv_id: z.string().min(1).max(200),
+    explicacion: z.string().max(600).optional(),
+  }),
+  z.object({ action: z.literal('deshacer_correccion'), correccion_id: z.string().regex(/^\d+$/) }),
+  z.object({ action: z.literal('aclarar_norma'), codigo: z.string().min(1).max(40), aclaracion: z.string().trim().min(5, 'Explica en una frase cuándo no es fallo.').max(300) }),
+])
+const ACCIONES_CORRECCION = ['corregir', 'deshacer_correccion', 'aclarar_norma']
+
 /**
  * Vigilancia del cliente.
  * GET: configuración, días revisados, informes semanales (?run=ID → sus conversaciones; ?pdf=dia:ID|semana:ID → el PDF).
  * ?modelos=1 → los modelos de OpenRouter con su precio (para elegir cuál lee las conversaciones).
  * PATCH: activar / tope / modelo / segunda lectura · PUT: cuándo se manda el parte (programa: cada día, días concretos o cada N días, y la hora; vale para todos los clientes) · POST {action}: run (day hoy|ayer|fecha), stop, map (volver a detectar el MCP),
- * weekly, wa_test (manda ya el último parte a los números del nodo WhatsApp), test (prueba con las últimas `limit` conversaciones y el `model` indicado; no cuenta para el semáforo ni el parte).
+ * weekly, wa_test (manda ya el último parte a los números del nodo WhatsApp), test (prueba con las últimas `limit` conversaciones y el `model` indicado; no cuenta para el semáforo ni el parte),
+ * corregir {run_id, fuente, conv_id, explicacion} («esto estaba bien»: rehace las cifras y el auditor aprende), deshacer_correccion {correccion_id}, aclarar_norma {codigo, aclaracion}.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -161,6 +177,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const ancla = body.parte_modo === 'cada_n' && (cur.parte_modo !== 'cada_n' || (body.parte_cada != null && body.parte_cada !== cur.parte_cada)) ? { parte_ancla: todayMadrid() } : {}
       await savePrograma({ ...body, ...ancla })
       return respond()
+    }
+
+    if (req.method === 'POST' && ACCIONES_CORRECCION.includes(String(req.body?.action))) {
+      const body = correccionSchema.parse(req.body)
+      if (body.action === 'corregir') {
+        const r = await marcarCorrecta({
+          proyectoId,
+          runId: body.run_id,
+          fuente: body.fuente,
+          convId: body.conv_id,
+          explicacion: body.explicacion,
+          autor: user.name || user.email,
+        })
+        semanaCache.delete(proyectoId)
+        return respond(200, { conv: r.conv, sugerencias: r.sugerencias })
+      }
+      if (body.action === 'deshacer_correccion') {
+        const r = await deshacerCorreccion(proyectoId, body.correccion_id)
+        semanaCache.delete(proyectoId)
+        return respond(200, { conv: r.conv })
+      }
+      return respond(200, { aclarada: await aclararNorma(proyectoId, body.codigo, body.aclaracion) })
     }
 
     if (req.method === 'POST') {

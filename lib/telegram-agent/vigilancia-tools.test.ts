@@ -6,12 +6,24 @@ const m = vi.hoisted(() => ({
   statusLines: vi.fn(),
   getPrograma: vi.fn(),
   savePrograma: vi.fn(),
+  listVigRuns: vi.fn(),
+  listConvReviews: vi.fn(),
+  marcarCorrecta: vi.fn(),
+  deshacerCorreccion: vi.fn(),
+  aclararNorma: vi.fn(),
 }))
 
 vi.mock('@/lib/retencion/vigilancia/delivery', () => ({ findVigProject: m.findVigProject, pdfForProject: m.pdfForProject, statusLines: m.statusLines }))
-vi.mock('@/lib/retencion/vigilancia/store', () => ({ getPrograma: m.getPrograma, savePrograma: m.savePrograma, listVigRuns: vi.fn(async () => []) }))
+vi.mock('@/lib/retencion/vigilancia/store', () => ({ getPrograma: m.getPrograma, savePrograma: m.savePrograma, listVigRuns: m.listVigRuns, listConvReviews: m.listConvReviews }))
+vi.mock('@/lib/retencion/vigilancia/correcciones', () => ({ marcarCorrecta: m.marcarCorrecta, deshacerCorreccion: m.deshacerCorreccion, aclararNorma: m.aclararNorma }))
 vi.mock('@/lib/retencion/vigilancia/weekly', () => ({ experienciaSemana: vi.fn() }))
-vi.mock('@/lib/retencion/vigilancia/consulta', () => ({ consultarCasos: vi.fn(), FILTROS: ['problemas'], resumenRevision: vi.fn() }))
+vi.mock('@/lib/retencion/vigilancia/consulta', () => ({
+  consultarCasos: vi.fn(),
+  FILTROS: ['problemas'],
+  resumenRevision: (r: { day: string }) => ({ dia: r.day }),
+  elegirRevision: (runs: unknown[]) => runs[0] || null,
+  coincide: (c: { contacto: { nombre: string; telefono: string } }, q: string) => c.contacto.telefono.includes(q) || c.contacto.nombre.toLowerCase().includes(q.toLowerCase()),
+}))
 
 import { DEFAULT_PROGRAMA, normalizaPrograma } from '@/lib/retencion/vigilancia/programa'
 import { runVigilanciaTool, VIGILANCIA_TOOLS } from './vigilancia-tools'
@@ -113,5 +125,39 @@ describe('cambiar el horario del parte desde WhatsApp', () => {
     const r = (await runVigilanciaTool('vigilancia_programa', { accion: 'cambiar' }, [])) as { ok: boolean }
     expect(r.ok).toBe(false)
     expect(m.savePrograma).not.toHaveBeenCalled()
+  })
+})
+
+describe('«eso estaba bien» desde WhatsApp', () => {
+  const caso = (nombre: string, telefono: string) => ({ fuente: 'conversaciones', conv_id: telefono, veredicto: 'incumple', contacto: { nombre, telefono }, correccion: null })
+  const run = { id: '7', day: '2026-12-09', status: 'ok' }
+
+  beforeEach(() => {
+    m.listVigRuns.mockResolvedValue([run])
+    m.listConvReviews.mockResolvedValue([caso('Ana López', '34600000001'), caso('Ana Pérez', '34600000002'), caso('Luis', '34600000003')])
+    m.marcarCorrecta.mockResolvedValue({ run, sugerencias: [{ codigo: 'N-1', regla: 'Se presenta', aclaracion: 'ya se presentó' }] })
+  })
+
+  it('marca a quien dice el socio, con su motivo, y propone aclarar la norma', async () => {
+    const r = (await runVigilanciaTool('vigilancia_corregir', { cliente: 'vicente', personas: ['34600000003'], motivo: 'ya se presentó' }, [], { autor: 'Sergi' })) as Record<string, unknown>
+    expect(m.marcarCorrecta).toHaveBeenCalledWith(expect.objectContaining({ proyectoId: 'a', runId: '7', convId: '34600000003', explicacion: 'ya se presentó', autor: 'Sergi' }))
+    expect(r.marcadas_como_correctas).toEqual(['Luis'])
+    expect(r.normas_para_aclarar).toHaveLength(1)
+  })
+
+  it('si el nombre vale para dos personas, no toca nada y pregunta cuál', async () => {
+    const r = (await runVigilanciaTool('vigilancia_corregir', { cliente: 'vicente', personas: ['ana'] }, [])) as { ok: boolean; ambiguas: { opciones: string[] }[] }
+    expect(r.ok).toBe(false)
+    expect(r.ambiguas[0].opciones).toHaveLength(2)
+    expect(m.marcarCorrecta).not.toHaveBeenCalled()
+  })
+
+  it('un aviso programado (sin un socio delante) no puede corregir ni tocar normas', async () => {
+    for (const nombre of ['vigilancia_corregir', 'vigilancia_aclarar_norma']) {
+      const r = (await runVigilanciaTool(nombre, { cliente: 'vicente', personas: ['Luis'], norma: 'N-1', aclaracion: 'x' }, [], { programado: true })) as { ok: boolean }
+      expect(r.ok).toBe(false)
+    }
+    expect(m.marcarCorrecta).not.toHaveBeenCalled()
+    expect(m.aclararNorma).not.toHaveBeenCalled()
   })
 })

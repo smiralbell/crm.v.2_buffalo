@@ -9,6 +9,9 @@ const m = vi.hoisted(() => ({
   runWeekly: vi.fn(),
   latestRunForDay: vi.fn(),
   saveMessage: vi.fn(),
+  send: vi.fn(),
+  getVigConfig: vi.fn(),
+  socios: new Set<string>(),
 }))
 
 vi.mock('@/lib/db', () => ({ query: m.query }))
@@ -16,14 +19,14 @@ vi.mock('@/lib/retencion/qa/store', () => ({ listNormas: vi.fn(async () => []) }
 vi.mock('@/lib/ops-alerts', () => ({ crmPublicBaseUrl: () => 'https://crm.test', telegramChatIds: () => [] }))
 vi.mock('@/lib/notifications/notify', () => ({ notify: m.notify }))
 vi.mock('@/lib/telegram-agent/store', () => ({ saveMessage: m.saveMessage }))
+vi.mock('@/lib/whatsapp-agent/evolution-api', () => ({ sendWhatsAppText: m.send }))
 vi.mock('@/lib/whatsapp-agent/config', () => ({
-  isAllowedWhatsAppNumber: () => false,
-  allowedWhatsAppNumbers: () => new Set<string>(),
-  isWhatsAppAgentEnabled: () => false,
+  isAllowedWhatsAppNumber: (p: string) => m.socios.has(p),
+  allowedWhatsAppNumbers: () => m.socios,
+  isWhatsAppAgentEnabled: () => m.socios.size > 0,
   waChatId: (p: string) => Number(p),
 }))
 vi.mock('./pdf', () => ({ renderDailyPdf: vi.fn(), renderWeeklyPdf: vi.fn() }))
-vi.mock('./experiencia', () => ({ parteExperiencia: () => [] }))
 vi.mock('./weekly', () => ({ experienciaSemana: vi.fn(async () => null), lastWeekStart: () => '2026-11-30', runWeekly: m.runWeekly }))
 vi.mock('./runner', () => ({
   closeOrphans: vi.fn(async () => undefined),
@@ -35,7 +38,7 @@ vi.mock('./runner', () => ({
 vi.mock('./store', () => ({
   claimDigest: m.claimDigest,
   getPrograma: m.getPrograma,
-  getVigConfig: vi.fn(async () => ({ wa_socios: true, wa_numeros: [] })),
+  getVigConfig: m.getVigConfig,
   getVigRun: vi.fn(),
   getWeekly: vi.fn(),
   hasWeeklyFor: vi.fn(async () => true),
@@ -62,6 +65,10 @@ beforeEach(() => {
   m.claimDigest.mockResolvedValue(true)
   m.latestRunForDay.mockResolvedValue(revisado)
   m.getPrograma.mockResolvedValue(DEFAULT_PROGRAMA)
+  m.getVigConfig.mockResolvedValue({ wa_socios: true, wa_numeros: [] })
+  m.saveMessage.mockResolvedValue(undefined)
+  m.send.mockResolvedValue(undefined)
+  m.socios.clear()
 })
 
 describe('el parte sale cuando toca', () => {
@@ -122,8 +129,39 @@ describe('el parte sale cuando toca', () => {
   it('el mensaje dice cómo pedir el informe', async () => {
     await runDueVigilancia(madrid('2026-12-09T08:30:00'))
     const text: string = m.notify.mock.calls[0][0].text
-    expect(text).toContain('«informe»')
+    expect(text).toContain('«informe Vicente»')
     expect(text).toContain('Vicente')
+  })
+
+  it('cada empresa va en su propio mensaje', async () => {
+    const { listEnabledProjects } = await import('./store')
+    vi.mocked(listEnabledProjects).mockResolvedValueOnce([
+      { proyecto_id: 'p1', name: 'Vicente' },
+      { proyecto_id: 'p2', name: 'PREICO Jurídicos' },
+    ])
+    await runDueVigilancia(madrid('2026-12-09T08:30:00'))
+    expect(m.notify).toHaveBeenCalledTimes(2)
+    const [uno, dos] = m.notify.mock.calls.map((c) => c[0])
+    expect(uno.subject).toBe('Vicente')
+    expect(dos.subject).toBe('PREICO Jurídicos')
+    expect(dos.text).not.toContain('Vicente')
+    expect(uno.dedupeKey).not.toBe(dos.dedupeKey)
+  })
+
+  it('a un socio que además está en los números del cliente no le llega dos veces', async () => {
+    m.socios.add('34600000001')
+    m.getVigConfig.mockResolvedValue({ wa_socios: true, wa_numeros: ['34600000001', '34611111111'] })
+    await runDueVigilancia(madrid('2026-12-09T08:30:00'))
+    expect(m.notify).toHaveBeenCalledTimes(1)
+    expect(m.send.mock.calls.map((c) => c[0])).toEqual(['34611111111'])
+  })
+
+  it('si el cliente no va a los socios, su número sí lo recibe', async () => {
+    m.socios.add('34600000001')
+    m.getVigConfig.mockResolvedValue({ wa_socios: false, wa_numeros: ['34600000001'] })
+    await runDueVigilancia(madrid('2026-12-09T08:30:00'))
+    expect(m.notify).not.toHaveBeenCalled()
+    expect(m.send.mock.calls.map((c) => c[0])).toEqual(['34600000001'])
   })
 
   it('si pasan varios días entre un parte y otro, trae cómo salió cada uno', async () => {

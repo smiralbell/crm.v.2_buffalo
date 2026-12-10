@@ -129,7 +129,7 @@ export const EVENTS: EventDef[] = [
   {
     key: 'vigilancia_diaria',
     nombre: 'Vigilancia de los clientes',
-    descripcion: 'Cada mañana: el semáforo de cada cliente con cuántas conversaciones se han leído y qué ha fallado, y las cinco respuestas sobre cómo lo vivieron las personas',
+    descripcion: 'Cada mañana, un mensaje corto por empresa: cómo fue el día, qué es lo que más falla, qué hacer y cómo se fue la gente',
     audience: 'socios',
     filtros: [],
   },

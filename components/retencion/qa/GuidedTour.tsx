@@ -149,7 +149,7 @@ export default function GuidedTour({
               <span className={s.stepNum}><ShieldCheck className="h-4 w-4" /></span>
               <div>
                 <p className="text-sm font-semibold text-gray-900">Vigilancia</p>
-                <p className="text-sm text-gray-500">Cada día lee las conversaciones nuevas contra las normas y, si algo falla, propone la mejora. Mientras corre, cada nodo se enciende en su paso con su porcentaje. En cada día ves cuántos contactos hubo y cuántos se revisaron y, en cada caso, quién es, qué norma falló y la frase. En el nodo WhatsApp eliges cuándo se manda el parte (cada día, solo algunos días de la semana o cada varios días, y a qué hora) y a quién llega (las normas y las cinco respuestas): a los socios, a otros números o a los dos. Los socios pueden preguntarle al agente «¿cuáles son las dudosas?», pedir «informe» (el PDF de todos los clientes) o «informe» y el cliente, y hasta cambiarle el horario («mándame el parte a las 9»).</p>
+                <p className="text-sm text-gray-500">Cada día lee las conversaciones nuevas contra las normas y, si algo falla, propone la mejora. Mientras corre, cada nodo se enciende en su paso con su porcentaje. En cada día ves cuántos contactos hubo y cuántos se revisaron y, en cada caso, quién es, qué norma falló y la frase. En el nodo WhatsApp eliges cuándo se manda el parte (cada día, solo algunos días de la semana o cada varios días, y a qué hora) y a quién llega: a los socios, a otros números o a los dos. Llega un mensaje corto por empresa: cómo fue el día, qué es lo que más falla, qué hacer y cómo se fue la gente. Los socios pueden preguntarle al agente «¿cuáles son las dudosas?», pedir «informe» (el PDF de todos los clientes) o «informe» y el cliente, y hasta cambiarle el horario («mándame el parte a las 9»).</p>
               </div>
             </div>
             <div className={s.stepRow}>
@@ -157,6 +157,7 @@ export default function GuidedTour({
               <div>
                 <p className="text-sm font-semibold text-gray-900">Ayer, hoy, pruebas e historial</p>
                 <p className="text-sm text-gray-500">«Revisar ayer» lee el día entero (es lo que hace solo a las 5:30 y lo que cuenta para el parte). «Revisar hoy» lee lo que lleva el día hasta ahora, para verlo en directo, y no sustituye al de ayer. Al terminar una revisión a mano o una prueba, el resultado también sale por WhatsApp (marcado como tal; se apaga en el nodo WhatsApp). En «Historial», al elegir una ejecución antigua, los nodos enseñan lo que dio cada uno entonces: qué contó el recuento de cada fuente (conversaciones, mensajes, llamadas), con qué normas se revisó y qué se mandó por WhatsApp. Si el día no sale verde, «Estado del día» propone qué hacer.</p>
+                <p className="text-sm text-gray-500">¿Algo marcado como fallo estaba bien? En «Estado del día», pulsa «Está bien, no es un fallo» en esa conversación y di por qué. Se rehacen las cifras, la IA lo tiene en cuenta en las siguientes revisiones y te ofrece escribir la excepción en la norma. También vale por WhatsApp: «fallos» y el cliente, y luego «la 2 está bien porque…». Se puede deshacer.</p>
               </div>
             </div>
             <div className={s.stepRow}>

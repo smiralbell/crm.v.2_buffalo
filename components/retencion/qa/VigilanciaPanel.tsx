@@ -10,6 +10,8 @@ import { ESTADO_LABEL, type ConvReview, type Estado, type TicketAbierto, type Vi
 import { experienciaLine } from '@/lib/retencion/vigilancia/experiencia'
 import { opcionesDeMejora } from '@/lib/retencion/vigilancia/acciones'
 import CincoPreguntas, { type Semana } from './CincoPreguntas'
+import { AvisoCorreccion, CorregirConv, type AccionesCorreccion } from './Correccion'
+import type { SugerenciaNorma } from '@/lib/retencion/vigilancia/correcciones'
 import { DIAS_LETRA, DIAS_NOMBRE, type VigPrograma } from '@/lib/retencion/vigilancia/programa'
 
 type Data = {
@@ -508,6 +510,28 @@ function QueHacer({ run, convs }: { run: VigRun; convs: ConvReview[] | null }) {
   )
 }
 
+/** Ejemplo de cómo llega el mensaje de un cliente */
+const EJEMPLO_WA = `🟠 Clínica Ejemplo
+Lunes 30 de noviembre
+
+Hay cosas que mirar. La IA atendió a 31 personas:
+✅ 28 bien
+❌ 2 con algún fallo
+🤔 1 que no tengo claras
+
+Lo que más falla
+1. Da el precio antes de preguntar qué necesita → 2 personas
+
+Qué hacer
+• Que pregunte primero qué tratamiento busca
+
+Cómo se fue la gente
+• Consiguió lo que buscaba el 74 %
+• 9 acabaron hablando con alguien del equipo
+
+👉 «fallos Clínica» te los enseño uno a uno. Si alguno está bien, dímelo y aprendo.
+📄 «informe Clínica» te mando el PDF.`
+
 const ORIGEN_WA: Record<'parte' | 'manual' | 'prueba', string> = { parte: 'El parte de la mañana', manual: 'Al terminar una revisión a mano', prueba: 'Al terminar una prueba' }
 
 /** Lo que listó el recuento en una ejecución: cuántas de cada fuente (conversaciones, llamadas…) y qué quedó sin contar. */
@@ -657,7 +681,7 @@ function Cifras({ items }: { items: { n: string | number; t: string; cls?: strin
 }
 
 /** Cada conversación revisada, con su veredicto, la cita que lo prueba y la mejora; con filtro por veredicto. */
-function ConvList({ convs, filtro, onFiltro, empty }: { convs: ConvReview[] | null; filtro: Filtro; onFiltro: (f: Filtro) => void; empty: string }) {
+function ConvList({ convs, filtro, onFiltro, empty, acciones }: { convs: ConvReview[] | null; filtro: Filtro; onFiltro: (f: Filtro) => void; empty: string; acciones?: AccionesCorreccion }) {
   const visibles = (convs || []).filter((c) => filtro === 'todas' || c.veredicto === filtro)
   return (
     <>
@@ -671,6 +695,7 @@ function ConvList({ convs, filtro, onFiltro, empty }: { convs: ConvReview[] | nu
           ))}
         </div>
       </div>
+      {acciones && <AvisoCorreccion acciones={acciones} />}
       {convs === null ? (
         <p className="flex items-center gap-2 text-sm text-gray-500">
           <Loader2 className="h-4 w-4 animate-spin" /> Cargando…
@@ -686,6 +711,7 @@ function ConvList({ convs, filtro, onFiltro, empty }: { convs: ConvReview[] | nu
                 </span>
                 <span className="flex shrink-0 gap-1">
                   <span className={`${s.tag} ${VEREDICTO[c.veredicto].cls}`}>{VEREDICTO[c.veredicto].t}</span>
+                  {c.correccion && <span className={s.tag}>Corregida</span>}
                   {c.nota && <span className={s.tag}>{c.nota}/5</span>}
                 </span>
               </span>
@@ -706,6 +732,7 @@ function ConvList({ convs, filtro, onFiltro, empty }: { convs: ConvReview[] | nu
               {c.verificacion && <span className={s.liSub}>{c.verificacion}</span>}
               {c.experiencia && experienciaLine(c.experiencia) && <span className={s.liSub}>Experiencia: {experienciaLine(c.experiencia)}</span>}
               {c.mejora && <span className={s.liSub}>Mejora: {c.mejora}</span>}
+              {acciones && <CorregirConv conv={c} acciones={acciones} />}
             </div>
           ))}
         </div>
@@ -753,6 +780,8 @@ export default function VigilanciaPanel({
   const [weekId, setWeekId] = useState<string | null>(null)
   const [convs, setConvs] = useState<ConvReview[] | null>(null)
   const [filtro, setFiltro] = useState<Filtro>('todas')
+  /** Lo último que se marcó como correcto */
+  const [avisoCorr, setAvisoCorr] = useState<AccionesCorreccion['aviso']>(null)
   const [testModel, setTestModel] = useState<string | null>(null)
   const [testLimit, setTestLimit] = useState(200)
   const [testId, setTestId] = useState<string | null>(null)
@@ -791,7 +820,7 @@ export default function VigilanciaPanel({
       const d = await readJson<any>(res)
       if (d.config) setData(d as Data)
       if (!res.ok) throw new Error(d.error || 'Error')
-      return d as Data & { run_id?: string; weekly_id?: string; wa_enviados?: number; wa_fallos?: { numero: string; error: string }[] }
+      return d as Data & { run_id?: string; weekly_id?: string; wa_enviados?: number; wa_fallos?: { numero: string; error: string }[]; conv?: ConvReview; sugerencias?: SugerenciaNorma[] }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error')
       return null
@@ -822,6 +851,7 @@ export default function VigilanciaPanel({
     if (!viewing || viewing.status === 'running') return
     let cancelled = false
     setConvs(null)
+    setAvisoCorr(null)
     fetch(`${api}?run=${viewing.id}`)
       .then((r) => readJson<any>(r))
       .then((d) => !cancelled && setConvs((d.convs as ConvReview[]) || []))
@@ -830,6 +860,31 @@ export default function VigilanciaPanel({
       cancelled = true
     }
   }, [api, viewing?.id, viewing?.status]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ponerConv = (c: ConvReview) => setConvs((prev) => prev?.map((x) => (x.fuente === c.fuente && x.conv_id === c.conv_id ? c : x)) ?? prev)
+
+  /** «Esto estaba bien»: solo administradores (las cifras del día cambian y el auditor aprende) */
+  const correccion: AccionesCorreccion | undefined = isAdmin
+    ? {
+        ocupado: busy === 'correccion',
+        aviso: avisoCorr,
+        onCorregir: async (c, explicacion) => {
+          if (!viewing) return
+          const d = await call('correccion', 'POST', { action: 'corregir', run_id: viewing.id, fuente: c.fuente, conv_id: c.conv_id, explicacion })
+          if (!d?.conv?.correccion) return
+          ponerConv(d.conv)
+          setAvisoCorr({ id: d.conv.correccion.id, nombre: c.contacto?.nombre || c.conv_id, sugerencias: d.sugerencias || [] })
+        },
+        onDeshacer: async (id) => {
+          const d = await call('correccion', 'POST', { action: 'deshacer_correccion', correccion_id: id })
+          if (!d?.conv) return
+          ponerConv(d.conv)
+          setAvisoCorr((a) => (a?.id === id ? null : a))
+        },
+        onAclarar: async (codigo, aclaracion) => Boolean(await call('correccion', 'POST', { action: 'aclarar_norma', codigo, aclaracion })),
+        onCerrarAviso: () => setAvisoCorr(null),
+      }
+    : undefined
 
   const run = async (day: string) => {
     const d = await call('run', 'POST', { action: 'run', day })
@@ -1354,7 +1409,7 @@ export default function VigilanciaPanel({
                     )}
                   </div>
                 )}
-                {shown && shown.status === 'stopped' && convs?.length ? <ConvList convs={convs} filtro={filtro} onFiltro={setFiltro} empty="" /> : null}
+                {shown && shown.status === 'stopped' && convs?.length ? <ConvList convs={convs} acciones={correccion} filtro={filtro} onFiltro={setFiltro} empty="" /> : null}
                 {shown && shown.status === 'ok' && shown.estado && (
                   <>
                     <div className="flex items-start gap-3 rounded-2xl border border-gray-100 bg-white p-4">
@@ -1425,7 +1480,7 @@ export default function VigilanciaPanel({
                         {shown.coverage.motivo}
                       </p>
                     )}
-                    <ConvList convs={convs} filtro={filtro} onFiltro={setFiltro} empty="No hubo conversaciones en el día." />
+                    <ConvList convs={convs} acciones={correccion} filtro={filtro} onFiltro={setFiltro} empty="No hubo conversaciones en el día." />
                   </>
                 )}
               </>
@@ -1566,11 +1621,11 @@ export default function VigilanciaPanel({
                   </label>
                 )}
                 <p className="text-sm text-gray-600">
-                  A la hora elegida arriba, los socios (si está activado) reciben un solo mensaje con el semáforo de todos los clientes con vigilancia. Los números de arriba reciben solo la línea de este cliente. Así queda:
+                  A la hora elegida arriba llega <b className="text-gray-800">un mensaje por empresa</b>, corto, a los socios (si está activado) y a los números de arriba. A nadie le llega dos veces. Así se ve:
                 </p>
-                <pre className="whitespace-pre-wrap rounded-2xl bg-gray-50 p-3 text-[12px] leading-relaxed text-gray-700">
-                  {`Vigilancia · lunes 30 nov\n\n🟢 Vicente: 47 de 47 contactos revisados · 0 incumplen · 0 dudosas · 6 normas · 91% resueltas · 4 a una persona\n🟠 Clínica: 31 de 31 contactos revisados · 2 incumplen · 1 dudosa · 6 normas · 74% resueltas · 9 a una persona\n\nPregúntame lo que quieras: «dudosas Vicente», «qué ha incumplido Clínica» o «qué pasó con» un nombre.\nCon «informe» te mando el PDF de todos los clientes, o «informe Vicente» el de uno.`}
-                </pre>
+                <div className="whitespace-pre-wrap rounded-3xl rounded-tl-md bg-emerald-50 p-4 text-[13px] leading-relaxed text-gray-800">
+                  {EJEMPLO_WA}
+                </div>
                 <p className="text-[13px] text-gray-500">
                   El PDF solo se manda si se pide por WhatsApp: «informe» manda el del día de todos los clientes, «informe {'<cliente>'}» el de uno (con una ficha por caso y todos los contactos; también «el informe de ayer») y «mejoras {'<cliente>'}» el de la semana. También se les puede pedir por WhatsApp que cambien el horario («mándame el parte a las 9»). Los socios pueden además preguntar por cualquier caso (quién, qué pasó, qué norma y la frase). Preguntar y pedir el PDF solo funciona desde el móvil de un socio, porque llevan nombres y DNI; los números añadidos aquí solo reciben el parte, sin datos personales. El mensaje de los socios se ajusta en Avisos («Vigilancia de los clientes»).
                 </p>
@@ -1742,7 +1797,7 @@ export default function VigilanciaPanel({
                     {testShown.coverage?.recortado && (
                       <p className="text-[13px] text-gray-500">Había {testShown.coverage.encontradas} en los últimos 90 días: se han leído las {testShown.coverage.total} más recientes.</p>
                     )}
-                    <ConvList convs={convs} filtro={filtro} onFiltro={setFiltro} empty="No había conversaciones que leer." />
+                    <ConvList convs={convs} acciones={correccion} filtro={filtro} onFiltro={setFiltro} empty="No había conversaciones que leer." />
                   </>
                 )}
                 {!tests.length && <p className="text-sm text-gray-500">Todavía no has hecho ninguna prueba.</p>}

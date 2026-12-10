@@ -11,6 +11,7 @@ import { referenciasText } from './normas-filtro'
 import { listRefs } from './normas-store'
 import { phoneOf, reviewFrom } from './census-parse'
 import { applyVerification, COMPLETAR_PROMPT, parseReview, parseVerify, REVIEW_PROMPT, reviewConversation, reviewPrefix, verifyInput, VERIFY_PROMPT } from './review'
+import { aplicarCorrecciones, aprendidoTexto, listCorrecciones, type Correccion } from './correcciones'
 import { semaforo } from './semaforo'
 import { readSenalesLog, type SenalesLog } from './senales'
 import {
@@ -112,7 +113,17 @@ export function gravedadDe(codes: string[], normas: Norma[]): Gravedad {
   return g || 'media'
 }
 
-type ReviewCtx = { prefix: string; normas: Norma[]; model: string; verificar: boolean; fichas: Record<string, Ficha>; senales: SenalesLog }
+type ReviewCtx = {
+  /** Lo corregido por la dirección: como texto para el auditor y caso a caso */
+  aprendido?: string
+  correcciones?: Correccion[]
+  prefix: string
+  normas: Norma[]
+  model: string
+  verificar: boolean
+  fichas: Record<string, Ficha>
+  senales: SenalesLog
+}
 
 /** Margen para la respuesta: los modelos nuevos «piensan» antes y eso también sale de aquí (solo se paga lo que usan). */
 const REVIEW_TOKENS = 8000
@@ -222,7 +233,7 @@ async function reviewOne(
       key,
       [
         { role: 'system', content: VERIFY_PROMPT },
-        { role: 'user', content: verifyInput(ctx.normas, rv.normas, rv.evidencia ?? null, rv.motivo, head, read.text) },
+        { role: 'user', content: verifyInput(ctx.normas, rv.normas, rv.evidencia ?? null, rv.motivo, head, read.text, ctx.aprendido) },
       ],
       { model: ctx.model, maxTokens: VERIFY_TOKENS },
       meter
@@ -232,7 +243,8 @@ async function reviewOne(
     })
     rv = applyVerification(rv, parseVerify(v))
   }
-  return rv
+  // Lo que la dirección ya dio por bueno de esta misma conversación no se vuelve a contar
+  return aplicarCorrecciones(rv, ctx.correcciones || [], new Map(ctx.normas.map((n) => [n.code.toLowerCase(), n.gravedad])))
 }
 
 /* ───────────── incidencias y tickets del día ───────────── */
@@ -395,9 +407,12 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     const descartados: Descartado['descartado'][] = []
     partial = () => summarizeRun(census, descartados, reviews, normas, ops, desde, hasta)
     const fichas = census.items.length && mapping ? await raceStop(key, findFichas(conns, mapping).catch(() => ({}))) : {}
-    const prefix = reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs))
+    // Lo que la dirección ha corregido en revisiones anteriores: el auditor aprende de ello
+    const correcciones = await listCorrecciones(proyectoId).catch(() => [])
+    const aprendido = aprendidoTexto(correcciones, normas)
+    const prefix = reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs), aprendido)
     const senales = census.items.length ? await raceStop(key, readSenalesLog(conns, desde, hasta).catch(() => new Map())) : new Map()
-    const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas, senales }
+    const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas, senales, aprendido, correcciones }
     let next = 0
     let budgetHit = false
     const beat = (detalle?: string) =>

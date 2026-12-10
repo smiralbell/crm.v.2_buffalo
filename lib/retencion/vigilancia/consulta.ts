@@ -88,6 +88,7 @@ export function caso(c: ConvReview) {
       : c.normas,
     cita: c.hallazgos?.length ? undefined : c.evidencia || undefined,
     comprobacion: c.verificacion || undefined,
+    corregida: c.correccion ? `Marcada como correcta por ${c.correccion.autor}${c.correccion.explicacion ? `: ${c.correccion.explicacion}` : ''}` : undefined,
     que_cambiar: c.mejora || undefined,
     experiencia: c.experiencia ? experienciaLine(c.experiencia) : undefined,
   }
@@ -164,8 +165,8 @@ export async function consultarCasos(proyectoId: string, opts: { filtro?: Filtro
     cinco_preguntas: preguntasTexto(preguntas(summarizeExperiencia(convs))),
     filtro,
     total_casos: casos.length,
-    casos: casos.slice(0, DETALLE_MAX).map((c) => ({ ...caso(c), por_que_esta_en_la_lista: pregunta && c.experiencia ? porQue(pregunta, c.experiencia) : undefined })),
-    resto: casos.length > DETALLE_MAX ? casos.slice(DETALLE_MAX, 120).map(casoCorto) : undefined,
+    casos: casos.slice(0, DETALLE_MAX).map((c, i) => ({ n: i + 1, ...caso(c), por_que_esta_en_la_lista: pregunta && c.experiencia ? porQue(pregunta, c.experiencia) : undefined })),
+    resto: casos.length > DETALLE_MAX ? casos.slice(DETALLE_MAX, 120).map((c, i) => ({ n: DETALLE_MAX + i + 1, ...casoCorto(c) })) : undefined,
     tickets_sin_resolver_ahora: tickets.slice(0, 10).map((t) => ({ titulo: t.titulo, estado: t.estado === 'in_progress' ? 'en curso' : 'abierto' })),
     nota: AVISO_TERCEROS,
   }

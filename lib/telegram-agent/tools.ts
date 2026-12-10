@@ -221,7 +221,7 @@ export function orchestratorTools(): ToolSchema[] {
     ...AGENT_TOOLS,
     ...notificationTools('socio'),
     ...TASK_TOOLS,
-    // Vigilancia de los clientes: semáforo y PDF bajo pedido («informe Vicente»)
+    // Vigilancia de los clientes: semáforo, casos, PDF bajo pedido («informe Vicente») y corregir lo mal marcado
     ...VIGILANCIA_TOOLS,
     ...SECRETARIA_TOOLS.filter((t) => DIRECT_ACTIONS.has(t.function.name)),
   ]
@@ -441,7 +441,7 @@ async function runTool(name: string, args: Record<string, unknown>, ctx: AgentCo
   })
   if (notification !== undefined) return notification
 
-  if (VIGILANCIA_TOOL_NAMES.has(name)) return runVigilanciaTool(name, args, ctx.documents)
+  if (VIGILANCIA_TOOL_NAMES.has(name)) return runVigilanciaTool(name, args, ctx.documents, { autor: ctx.userName, programado: ctx.scheduled })
 
   if (MCP_TOOL_NAMES.has(name)) return runMcpTool(name, args)
 

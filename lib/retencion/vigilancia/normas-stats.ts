@@ -20,6 +20,8 @@ export type ConvStatRow = {
   verificacion: string | null
   hallazgos: Hallazgo[] | null
   at: string | null
+  /** Normas que la dirección dio por mal marcadas en esta conversación */
+  corregidas?: string[] | null
 }
 
 export type NormaStats = {
@@ -28,7 +30,7 @@ export type NormaStats = {
   avisos: number
   /** El fallo se confirmó (veredicto «incumple»). */
   confirmados: number
-  /** Un segundo auditor no lo confirmó: falsa alarma. */
+  /** Falsa alarma: no lo confirmó un segundo auditor, o la dirección dijo que estaba bien. */
   falsas_alarmas: number
   /** El resto: dudas sin resolver. */
   dudas: number
@@ -64,6 +66,15 @@ export function statsDesdeFilas(rows: ConvStatRow[], dias = STATS_DIAS): StatsPr
       if (falsa) s.falsas_alarmas++
       else if (r.veredicto === 'incumple') s.confirmados++
       else s.dudas++
+      if (r.at && (!s.ultimo || r.at > s.ultimo)) s.ultimo = r.at
+    }
+    for (const corregida of r.corregidas || []) {
+      const code = corregida.trim()
+      if (!code || vistos.has(code)) continue
+      vistos.add(code)
+      const s = (porNorma[code] ||= { code, avisos: 0, confirmados: 0, falsas_alarmas: 0, dudas: 0, ultimo: null })
+      s.avisos++
+      s.falsas_alarmas++
       if (r.at && (!s.ultimo || r.at > s.ultimo)) s.ultimo = r.at
     }
   }
@@ -108,8 +119,8 @@ export function datosParaIA(stats: NormaStats | undefined, revisadas: number): s
 /** Conversaciones revisadas de los últimos días, una sola vez cada una (la última revisión manda). */
 export async function listConvStatRows(proyectoId: string, dias = STATS_DIAS): Promise<ConvStatRow[]> {
   await ensureVigTables()
-  const { rows } = await query<{ veredicto: string; verificacion: string | null; hallazgos: Hallazgo[] | null; at: Date | string | null }>(
-    `SELECT DISTINCT ON (c.fuente, c.conv_id) c.veredicto, c.verificacion, c.hallazgos, COALESCE(c.at, r.started_at) AS at
+  const { rows } = await query<{ veredicto: string; verificacion: string | null; hallazgos: Hallazgo[] | null; at: Date | string | null; corregidas: string[] | null }>(
+    `SELECT DISTINCT ON (c.fuente, c.conv_id) c.veredicto, c.verificacion, c.hallazgos, COALESCE(c.at, r.started_at) AS at, c.correccion->'codigos' AS corregidas
        FROM retencion_vig_convs c
        JOIN retencion_vig_runs r ON r.id = c.run_id
       WHERE c.proyecto_id = $1
@@ -125,6 +136,7 @@ export async function listConvStatRows(proyectoId: string, dias = STATS_DIAS): P
     verificacion: r.verificacion,
     hallazgos: Array.isArray(r.hallazgos) ? r.hallazgos : null,
     at: r.at ? new Date(r.at).toISOString() : null,
+    corregidas: Array.isArray(r.corregidas) ? r.corregidas : null,
   }))
 }
 

@@ -31,7 +31,7 @@ export default function RetencionProyectoDetailPage() {
   const [activeTab, setActiveTab] = useState<Tab>('incidencias')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [proyecto, setProyecto] = useState<ProyectoRow | null>(null)
+  const [proyecto, setProyecto] = useState<(ProyectoRow & { empresa?: string | null }) | null>(null)
   const [webhookOpen, setWebhookOpen] = useState(false)
   const [connectionOpen, setConnectionOpen] = useState(false)
 
@@ -68,6 +68,8 @@ export default function RetencionProyectoDetailPage() {
   }
 
   const sistema = activeTab === 'sistema'
+  /** Al cliente se le llama por su empresa; el título del proyecto queda de ayuda al pasar el ratón */
+  const titulo = proyecto?.empresa || proyecto?.name || ''
 
   return (
     <Layout>
@@ -81,8 +83,8 @@ export default function RetencionProyectoDetailPage() {
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
-            <div className="absolute left-10 top-1/2 -translate-y-1/2 hidden sm:block max-w-[220px] truncate text-sm font-medium text-gray-600">
-              {proyecto.name}
+            <div className="absolute left-10 top-1/2 -translate-y-1/2 hidden sm:block max-w-[220px] truncate text-sm font-semibold text-gray-900" title={proyecto.name}>
+              {titulo}
             </div>
             {TABS.map((tab) => {
               const isActive = activeTab === tab.id
@@ -143,7 +145,7 @@ export default function RetencionProyectoDetailPage() {
         {proyecto && activeTab === 'incidencias' && (
           <IncidentsPanel
             proyectoId={proyecto.id}
-            proyectoName={proyecto.name}
+            proyectoName={titulo}
             webhookOpen={webhookOpen}
             onWebhookOpenChange={setWebhookOpen}
           />
@@ -152,7 +154,7 @@ export default function RetencionProyectoDetailPage() {
         {proyecto && activeTab === 'tickets' && (
           <TicketsPanel
             proyectoId={proyecto.id}
-            proyectoName={proyecto.name}
+            proyectoName={titulo}
             connectionOpen={connectionOpen}
             onConnectionOpenChange={setConnectionOpen}
           />
@@ -160,11 +162,11 @@ export default function RetencionProyectoDetailPage() {
 
         {proyecto && activeTab === 'sistema' && (
           <div className="min-h-0 flex-1 pt-3">
-            <SistemaWorkspace proyectoId={proyecto.id} proyectoName={proyecto.name} onGoMcp={() => switchTab('mcp')} />
+            <SistemaWorkspace proyectoId={proyecto.id} proyectoName={titulo} onGoMcp={() => switchTab('mcp')} />
           </div>
         )}
 
-        {proyecto && activeTab === 'mcp' && <McpPanel proyectoId={proyecto.id} proyectoName={proyecto.name} />}
+        {proyecto && activeTab === 'mcp' && <McpPanel proyectoId={proyecto.id} proyectoName={titulo} />}
       </div>
     </Layout>
   )

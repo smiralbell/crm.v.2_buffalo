@@ -110,7 +110,7 @@ Tablas: `retencion_norma_fuentes`, `retencion_norma_unif` (con `modo`), `retenci
 - **Recuento con todas las fuentes:** una persona puede tener a la vez conversaciones, mensajes y llamadas. `detectMapping` (`census.ts`) elige una fuente por tipo (conversaciones, mensajes, llamadas…), prefiere la exacta a la aproximada pero **no descarta** las de otros tipos, y apunta en `mapping.sin_contar` las herramientas del MCP que parecen listar algo y no se cuentan. `runCensus` lista todas y el recuento por fuente queda en `coverage.por_fuente` y en `nodos.recuento` de la ejecución.
 - **Revisar ayer / Revisar hoy:** «ayer» revisa el día entero (0:00–24:00) y es lo que hace solo a las 5:30; es el que cuenta para el parte y el informe de la semana. «Hoy» revisa lo que lleva el día hasta ahora, sirve para verlo en directo y no cuenta como día entero (el automático lo vuelve a leer completo).
 - **El último nodo (WhatsApp) también se ejecuta tras una revisión a mano o una prueba:** `enviarResultadoDeEjecucion` (`delivery.ts`) manda el resultado, marcado como «revisión a mano» o «prueba con N conversaciones», a los socios y a los números del nodo. Se apaga con «Mandar también al terminar una revisión a mano o una prueba» (`wa_manual`). Siempre deja constancia en `nodos.whatsapp` (enviado, a quién, fallos o por qué se omitió).
-- **Qué hacer:** si el día no sale verde, el parte y la hoja del estado traen opciones concretas (`acciones.ts`, sin IA): la norma que más se incumple, dudosas por mirar, conversaciones sin leer, MCP sin contar…
+- **Qué hacer:** si el día no sale verde, la hoja del estado trae opciones concretas (`acciones.ts`, sin IA) y el parte, las dos mejoras principales.
 - **Historial como en n8n:** en Vigilancia, Cerebro y Normas, elegir una ejecución antigua enciende el mapa con lo que dio cada nodo entonces. Vigilancia guarda `retencion_vig_runs.nodos` (recuento por fuente, normas usadas, WhatsApp); Cerebro guarda `retencion_qa_spider_runs` (últimos 30 rastreos con el estado de cada nodo; el registro línea a línea, los últimos 10); Normas usa `retencion_norma_unif` (pasos, estadísticas y puntos de cada ejecución). Las ejecuciones anteriores a este cambio no tienen desglose por nodo y lo dicen.
 - **Informe PDF solo a petición:** nunca se genera ni se manda solo; el PDF sale cuando se pide por WhatsApp («informe»), para no gastar tokens.
 
@@ -129,7 +129,7 @@ Se contestan en la misma lectura que las normas, pero no cambian el semáforo. L
 - **Todo categorizado:** en cada pregunta los grupos suman las conversaciones analizadas. Quien no escribió ni habló (solo recibió un recordatorio o una plantilla) va en «no contestó» y no cuenta en los porcentajes sobre la persona; si la IA deja algo sin clasificar se le vuelve a pedir, y si aun así falta sale como «sin clasificar».
 - **Ninguna sin revisar:** lo que falla se reintenta en dos rondas. Los teléfonos que el MCP dice que no existen (avisos vacíos de WhatsApp) no son conversaciones: se cuentan aparte. El día se revisa siempre entero, y una revisión lanzada a media jornada se repite a las 05:30 del día siguiente.
 - Los avisos que comparan usan los últimos 7 días revisados frente a los 7 anteriores. Salen en la pantalla, en el informe semanal, en su PDF y en el parte de WhatsApp de cada mañana.
-- **Parte de WhatsApp (a la hora elegida, 08:30 por defecto):** por cada cliente, la línea de las normas y debajo las cinco respuestas del día revisado (`parteExperiencia`); la que esté en aviso con los últimos 7 días va marcada con ⚠️ y el motivo. Si un socio tiene ese aviso en formato corto, en resumen o en horas de silencio, le llega recortado.
+- **Parte de WhatsApp (a la hora elegida, 08:30 por defecto):** un mensaje por empresa (ver «Mensajes y nombres»). Las cinco respuestas completas están en la pantalla, el informe semanal y su PDF. Si un socio tiene ese aviso en formato corto, en resumen o en horas de silencio, le llega recortado.
 - Lo que se sabe sin IA (equipo, transferencias y registro) no depende del modelo. Las señales del registro solo existen si el MCP del cliente tiene `buscar_eventos`.
 - Las revisiones anteriores a este cambio no tienen satisfacción numérica, motivos ni señales: hay que volver a revisar el día.
 
@@ -190,3 +190,20 @@ Todos los flujos de Sistema se pueden parar con el botón **Parar** mientras cor
 - Planificador: `lib/retencion/watch-scheduler.ts` llama cada minuto a `runDueQa` (tareas, repositorio e informes).
 - Tablas: `prisma/CREATE_RETENCION_QA.sql` (también se crean solas).
 - Tests: `lib/retencion/qa/qa.test.ts`.
+
+## Mensajes y nombres
+
+- **Cada cliente se llama por su empresa** (`lib/retencion/empresa.ts`: `contacts.empresa` del lead del proyecto o de su contacto; sin empresa en la ficha, el título del proyecto). Se usa en la lista y la ficha de Retención, en WhatsApp, en los PDF y cuando el agente busca un cliente (que entiende también el título del proyecto).
+- **Un mensaje por empresa** (`mensaje.ts`, sin IA): cómo fue en cuatro cifras, las tres normas que más fallan escritas con palabras, qué hacer y cómo se fue la gente. El pie dice cómo pedir el detalle («fallos <empresa>») y el PDF.
+- **Sin duplicados:** un socio que además está en los números de un cliente recibe el mensaje una sola vez. En la cola de avisos, `vigilancia_diaria` no se junta en un resumen salvo que la persona lo tenga en modo resumen.
+
+## «Esto estaba bien»: corregir y aprender
+
+Cuando la revisión marca un fallo o una duda que en realidad estaba bien (`correcciones.ts`):
+
+1. **Se corrige:** en Estado del día → botón «Está bien, no es un fallo» (solo administradores), o por WhatsApp («fallos PREICO» → «la 2 y la 3 están bien porque…», herramienta `vigilancia_corregir`, solo socios). La conversación pasa a correcta y se rehacen las cifras y el semáforo de ese día. Se puede deshacer.
+2. **El auditor aprende:** las siguientes revisiones (y la segunda lectura) reciben los casos corregidos de las normas activas con su porqué (hasta 4 por norma y 30 en total). Además, si vuelve a marcar la misma frase de la misma conversación, no se cuenta.
+3. **La norma mejora (opcional):** se ofrece escribir «No es fallo si: …» en «cómo comprobarla» de la norma (`vigilancia_aclarar_norma` por WhatsApp, solo con el sí del socio). No cambia lo que la norma exige ni su código.
+4. **Se ve en Normas:** cada corrección cuenta como falsa alarma en la estadística de esa norma; una norma con muchas está mal escrita.
+
+Datos: `retencion_vig_correcciones` (qué se quitó, por qué, quién; `anulada_at` si se deshizo) y `retencion_vig_convs.correccion`.

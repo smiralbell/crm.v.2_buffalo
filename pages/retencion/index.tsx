@@ -8,6 +8,7 @@ interface RetencionRow {
   id: string
   lead_id: number | null
   name: string
+  empresa: string | null
   config_ref: string | null
   status: string
   service_type: string
@@ -109,7 +110,7 @@ export default function RetencionPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50/80">
-                    <th className="text-left font-medium text-gray-500 px-5 py-3">Cliente</th>
+                    <th className="text-left font-medium text-gray-500 px-5 py-3">Empresa</th>
                     <th className="text-left font-medium text-gray-500 px-5 py-3">Proyecto</th>
                     {isAdmin && (
                       <>
@@ -123,7 +124,9 @@ export default function RetencionPage() {
                 </thead>
                 <tbody>
                   {rows.map((row) => {
-                    const clientName = row.contact?.nombre || row.contact?.email || row.name
+                    // De título, la empresa (así se reconoce al cliente); debajo, con quién se habla
+                    const empresa = row.empresa || row.contact?.empresa || row.contact?.nombre || row.name
+                    const persona = row.contact?.nombre && row.contact.nombre !== empresa ? row.contact.nombre : null
                     return (
                       <tr
                         key={row.id}
@@ -136,16 +139,14 @@ export default function RetencionPage() {
                         className="cursor-pointer border-b border-gray-50 hover:bg-gray-50 transition-colors focus:outline-none focus-visible:bg-gray-50"
                       >
                         <td className="px-5 py-4">
-                          <div className="font-medium text-gray-900">{clientName}</div>
-                          {row.contact?.empresa && row.contact.empresa !== clientName && (
-                            <div className="text-xs text-gray-400 mt-0.5">{row.contact.empresa}</div>
-                          )}
+                          <div className="text-[15px] font-semibold text-gray-900">{empresa}</div>
+                          {persona && <div className="text-xs text-gray-400 mt-0.5">{persona}</div>}
                           {row.contact?.email && (
                             <div className="text-xs text-gray-400 mt-0.5">{row.contact.email}</div>
                           )}
                         </td>
                         <td className="px-5 py-4">
-                          <div className="text-gray-900">{row.name}</div>
+                          <div className="text-gray-600">{row.name}</div>
                           {row.config_ref && (
                             <div className="text-[11px] font-mono text-gray-400 mt-0.5">{row.config_ref}</div>
                           )}

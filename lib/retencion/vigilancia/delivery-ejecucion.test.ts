@@ -21,7 +21,6 @@ vi.mock('@/lib/whatsapp-agent/config', () => ({
   waChatId: (p: string) => Number(p),
 }))
 vi.mock('./pdf', () => ({ renderDailyPdf: vi.fn(), renderWeeklyPdf: vi.fn() }))
-vi.mock('./experiencia', () => ({ parteExperiencia: () => [] }))
 vi.mock('./weekly', () => ({ experienciaSemana: vi.fn(async () => null), lastWeekStart: () => '2026-11-30', runWeekly: vi.fn() }))
 vi.mock('./runner', () => ({ closeOrphans: vi.fn(), dayBounds: vi.fn(), runVigilancia: vi.fn(), todayMadrid: () => '2026-12-09', yesterdayMadrid: () => '2026-12-08' }))
 vi.mock('./store', () => ({
@@ -72,7 +71,7 @@ describe('el último nodo (WhatsApp) también se ejecuta al terminar una revisi�
     expect(m.send).toHaveBeenCalledTimes(1)
     const [tel, texto] = m.send.mock.calls[0]
     expect(tel).toBe('34600000001')
-    expect(texto).toContain('(revisión a mano)')
+    expect(texto).toContain('revisión a mano')
     expect(m.setRunNodos.mock.calls[0][1].whatsapp).toMatchObject({ origen: 'manual', destinos: ['Socios'] })
   })
 
@@ -122,7 +121,7 @@ describe('el último nodo (WhatsApp) también se ejecuta al terminar una revisi�
   it('si algo va mal, el mensaje trae «Qué hacer»', async () => {
     m.getVigRun.mockResolvedValue(run({ estado: 'naranja', metrics: { incumplen: 0, dudosas: 2, normas_comprobadas: 3 } }))
     await enviarResultadoDeEjecucion('r1')
-    expect(m.send.mock.calls[0][1]).toContain('Qué hacer:')
-    expect(m.send.mock.calls[0][1]).toContain('2 dudosas')
+    expect(m.send.mock.calls[0][1]).toContain('*Qué hacer*')
+    expect(m.send.mock.calls[0][1]).toContain('2 que no tengo claras')
   })
 })

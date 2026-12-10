@@ -22,3 +22,20 @@ CREATE TABLE IF NOT EXISTS retencion_vig_programa (
   datos JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- «Esto estaba bien»: lo que la dirección corrige de una revisión. El auditor aprende de ello y se puede deshacer.
+ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS correccion JSONB;
+CREATE TABLE IF NOT EXISTS retencion_vig_correcciones (
+  id BIGSERIAL PRIMARY KEY,
+  proyecto_id UUID NOT NULL,
+  run_id BIGINT NOT NULL,
+  fuente TEXT NOT NULL,
+  conv_id TEXT NOT NULL,
+  quitados JSONB NOT NULL DEFAULT '[]'::jsonb,
+  explicacion TEXT NOT NULL DEFAULT '',
+  autor TEXT NOT NULL DEFAULT '',
+  original JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  anulada_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS retencion_vig_correcciones_proyecto ON retencion_vig_correcciones (proyecto_id, created_at DESC);

@@ -265,6 +265,8 @@ export type ConvReview = {
   hallazgos?: Hallazgo[] | null
   contacto?: Contacto | null
   actividad?: Actividad | null
+  /** La dirección revisó un fallo y dijo que estaba bien (se puede deshacer) */
+  correccion?: { id: string; autor: string; explicacion: string; cuando: string; codigos: string[] } | null
 }
 
 export type TicketAbierto = { id: string; titulo: string; estado: string; prioridad: string; creado: string }

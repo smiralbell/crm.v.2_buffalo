@@ -269,7 +269,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const kpis = hasData ? kpisFromDb : buildDefaultKpiLayout(services)
 
     return res.status(200).json({
-      proyecto,
+      // `empresa` es el título que se enseña en Retención
+      proyecto: { ...proyecto, empresa: contact?.empresa?.trim() || null },
       contact,
       services,
       contract,

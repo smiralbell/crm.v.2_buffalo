@@ -364,6 +364,9 @@ async function deliverRows(rows: OutboxRow[]): Promise<void> {
   }
 }
 
+/** Avisos que se mandan cada uno en su mensaje aunque salgan varios a la vez. */
+const SUELTOS = new Set(['vigilancia_diaria'])
+
 /** Manda lo que ya toca: resúmenes, lo que esperaba a que acabase el silencio o la pausa. */
 export async function flushNotifications(): Promise<number> {
   await ensureNotificationTables()
@@ -383,7 +386,9 @@ export async function flushNotifications(): Promise<number> {
   )
   const groups = new Map<string, OutboxRow[]>()
   for (const row of r.rows.sort((a, b) => Number(a.id) - Number(b.id))) {
-    const k = `${row.owner_key}|${row.channel}`
+    // El parte de la vigilancia va uno por empresa: no se junta en un resumen (salvo que la persona pida resumen)
+    const suelto = SUELTOS.has(row.event) && !row.digest ? `|${row.id}` : ''
+    const k = `${row.owner_key}|${row.channel}${suelto}`
     groups.set(k, [...(groups.get(k) ?? []), row])
   }
   for (const rows of Array.from(groups.values())) await deliverRows(rows)

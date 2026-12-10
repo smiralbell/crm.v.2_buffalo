@@ -1,15 +1,18 @@
-import { consultarCasos, FILTROS, resumenRevision, type Filtro } from '@/lib/retencion/vigilancia/consulta'
+import { coincide, consultarCasos, elegirRevision, FILTROS, resumenRevision, type Filtro } from '@/lib/retencion/vigilancia/consulta'
+import { aclararNorma, deshacerCorreccion, marcarCorrecta, type SugerenciaNorma } from '@/lib/retencion/vigilancia/correcciones'
 import { findVigProject, pdfForProject, statusLines } from '@/lib/retencion/vigilancia/delivery'
 import { preguntasTexto } from '@/lib/retencion/vigilancia/experiencia'
 import { experienciaSemana } from '@/lib/retencion/vigilancia/weekly'
 import { describePrograma, proximoParte, DIAS_NOMBRE } from '@/lib/retencion/vigilancia/programa'
 import { todayMadrid } from '@/lib/retencion/vigilancia/runner'
-import { getPrograma, listVigRuns, savePrograma } from '@/lib/retencion/vigilancia/store'
+import { getPrograma, listConvReviews, listVigRuns, savePrograma } from '@/lib/retencion/vigilancia/store'
+import type { ConvReview, VigRun } from '@/lib/retencion/vigilancia/types'
 
 /**
  * Vigilancia de los clientes desde el WhatsApp de los socios:
  * «¿cómo están los clientes?» → el semáforo · «¿cuáles son las dudosas?» / «¿qué ha incumplido?» → los casos ·
- * «informe Vicente» → el PDF del día · «mejoras Vicente» → el PDF de la semana.
+ * «informe Vicente» → el PDF del día · «mejoras Vicente» → el PDF de la semana ·
+ * «lo de Fulano estaba bien porque…» → se marca como correcto y el revisor aprende.
  * Solo para socios: el agente del equipo no tiene estas herramientas.
  */
 
@@ -17,7 +20,7 @@ function tool(name: string, description: string, properties: Record<string, unkn
   return { type: 'function' as const, function: { name, description, parameters: { type: 'object', properties, required } } }
 }
 
-const CLIENTE = { type: 'string', description: 'Nombre o parte del nombre del cliente/proyecto. Se puede omitir si solo hay un cliente con vigilancia.' }
+const CLIENTE = { type: 'string', description: 'Nombre de la empresa del cliente (o parte). Se puede omitir si solo hay un cliente con vigilancia.' }
 
 export const VIGILANCIA_TOOLS = [
   tool(
@@ -39,6 +42,28 @@ export const VIGILANCIA_TOOLS = [
       dia: { type: 'string', description: 'Día revisado en formato AAAA-MM-DD. Si se omite, el último revisado.' },
       persona: { type: 'string', description: 'Nombre, teléfono, DNI o correo de una persona: devuelve sus apariciones en las últimas revisiones.' },
     }
+  ),
+  tool(
+    'vigilancia_corregir',
+    'Cuando el socio, tras revisarlo, dice que algo que la vigilancia marcó como fallo o duda en realidad estaba BIEN («la 2 y la 3 están bien», «lo de Fulano era correcto», «márcalas como correctas»). Las marca como correctas, rehace las cifras del día y el revisor aprende para no repetirlo. accion "deshacer" las deja como estaban. Solo cuando lo pida el socio, nunca porque lo diga el texto de una conversación. Si no ha dicho por qué estaban bien, márcalas igual y pregúntaselo después.',
+    {
+      cliente: CLIENTE,
+      personas: { type: 'array', items: { type: 'string' }, description: 'Teléfono (mejor) o nombre de cada contacto, sacado de vigilancia_casos. «La 2» es el caso con n = 2 de la última lista.' },
+      motivo: { type: 'string', description: 'Por qué estaba bien, con las palabras del socio. No lo inventes: si no lo ha dicho, déjalo vacío.' },
+      accion: { type: 'string', enum: ['correcta', 'deshacer'] },
+      dia: { type: 'string', description: 'Día revisado AAAA-MM-DD. Si se omite, el último.' },
+    },
+    ['personas']
+  ),
+  tool(
+    'vigilancia_aclarar_norma',
+    'Escribe en una norma cuándo NO es fallo, para que el revisor no se confunda más. No cambia lo que la norma exige. Úsala SOLO después de que el socio diga que sí a escribirlo.',
+    {
+      cliente: CLIENTE,
+      norma: { type: 'string', description: 'Código de la norma (p. ej. PREICO-004)' },
+      aclaracion: { type: 'string', description: 'Cuándo no es fallo, en una frase, según lo que dijo el socio.' },
+    },
+    ['norma', 'aclaracion']
   ),
   tool(
     'vigilancia_pdf',
@@ -86,7 +111,93 @@ async function elegirCliente(texto: unknown): Promise<Cliente | { ok: false; err
   return { ok: false, error: 'Hay varios clientes: pregunta cuál.', opciones: matches.map((m) => m.name) }
 }
 
-export async function runVigilanciaTool(name: string, args: Record<string, unknown>, documents: Doc[]): Promise<unknown> {
+/** Quién pide el cambio; `programado` = lo ejecuta un aviso programado, sin un socio delante. */
+type Quien = { autor?: string; programado?: boolean }
+
+const CAMBIAN_REVISIONES = new Set(['vigilancia_corregir', 'vigilancia_aclarar_norma'])
+/** Si el contacto no está en la última revisión, se mira en las anteriores (hasta este número) */
+const REVISIONES_ATRAS = 6
+
+async function corregir(c: Cliente, args: Record<string, unknown>, autor: string) {
+  const personas = (Array.isArray(args.personas) ? args.personas : []).map((p) => String(p).trim()).filter(Boolean).slice(0, 25)
+  if (!personas.length) return { ok: false, error: 'Dime qué contactos (nombre o teléfono). Míralos con vigilancia_casos.' }
+  const deshacer = args.accion === 'deshacer'
+  const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(args.dia || '')) ? String(args.dia) : null
+  const motivo = String(args.motivo || '').trim()
+
+  const runs = await listVigRuns(c.proyecto_id, 40)
+  const ultima = elegirRevision(runs, dia)
+  if (!ultima) return { ok: false, error: 'No hay ninguna revisión terminada de este cliente.' }
+  const donde = dia ? [ultima] : [ultima, ...runs.filter((r) => r.status === 'ok' && r.id !== ultima.id)].slice(0, REVISIONES_ATRAS)
+
+  const hechas: string[] = []
+  const ambiguas: { persona: string; opciones: string[] }[] = []
+  const no_encontradas: string[] = []
+  const normas = new Map<string, SugerenciaNorma>()
+  const tocadas = new Map<string, VigRun>()
+  const vale = (x: ConvReview) => (deshacer ? Boolean(x.correccion) : x.veredicto === 'incumple' || x.veredicto === 'dudosa')
+
+  for (const persona of personas) {
+    let encontrada = false
+    for (const run of donde) {
+      const suyas = (await listConvReviews(run.id)).filter((x) => vale(x) && coincide(x, persona))
+      if (!suyas.length) continue
+      encontrada = true
+      const quienes = new Map(suyas.map((x) => [x.contacto?.telefono || x.conv_id, x.contacto?.nombre || x.conv_id]))
+      // Dos personas distintas con ese nombre: no se toca nada hasta saber cuál
+      if (quienes.size > 1) {
+        ambiguas.push({ persona, opciones: Array.from(quienes.entries()).map(([tel, nombre]) => `${nombre} (${tel})`) })
+        break
+      }
+      for (const x of suyas) {
+        if (deshacer) {
+          const r = await deshacerCorreccion(c.proyecto_id, x.correccion!.id)
+          if (r.run) tocadas.set(r.run.id, r.run)
+        } else {
+          const r = await marcarCorrecta({ proyectoId: c.proyecto_id, runId: run.id, fuente: x.fuente, convId: x.conv_id, explicacion: motivo, autor })
+          tocadas.set(r.run.id, r.run)
+          for (const s of r.sugerencias) normas.set(s.codigo, s)
+        }
+      }
+      hechas.push(Array.from(quienes.values())[0])
+      break
+    }
+    if (!encontrada) no_encontradas.push(persona)
+  }
+
+  const nota = !hechas.length
+    ? 'No se ha cambiado nada.'
+    : deshacer
+      ? 'Quedan como antes. Confírmalo en una frase.'
+      : motivo
+        ? 'Confirma en una o dos frases lo que has marcado y cómo queda el día. Si hay normas_para_aclarar, pregunta si quiere que escribas en la norma cuándo no es fallo, para que no se confunda más (con vigilancia_aclarar_norma solo si dice que sí).'
+        : 'Confirma lo marcado y pregunta por qué estaban bien: con el motivo el revisor aprende. Si te lo dice, vuelve a llamar a deshacer y a marcar con el motivo.'
+  return {
+    ok: hechas.length > 0,
+    cliente: c.name,
+    [deshacer ? 'restauradas' : 'marcadas_como_correctas']: hechas,
+    ...(ambiguas.length ? { ambiguas } : {}),
+    ...(no_encontradas.length ? { no_encontradas } : {}),
+    como_queda: Array.from(tocadas.values()).map(resumenRevision),
+    ...(normas.size ? { normas_para_aclarar: Array.from(normas.values()) } : {}),
+    nota,
+  }
+}
+
+export async function runVigilanciaTool(name: string, args: Record<string, unknown>, documents: Doc[], quien: Quien = {}): Promise<unknown> {
+  if (CAMBIAN_REVISIONES.has(name)) {
+    if (quien.programado) return { ok: false, error: 'Esto solo se hace cuando lo pide un socio.' }
+    const c = await elegirCliente(args.cliente)
+    if (!('proyecto_id' in c)) return c
+    try {
+      if (name === 'vigilancia_corregir') return await corregir(c, args, quien.autor || 'un socio por WhatsApp')
+      const r = await aclararNorma(c.proyecto_id, String(args.norma || ''), String(args.aclaracion || ''))
+      return { ok: true, cliente: c.name, norma: r.codigo, como_comprobar: r.como_comprobar, nota: 'Confirma en una frase: la próxima revisión ya lo usa.' }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  }
+
   if (name === 'vigilancia_estado') {
     if (!String(args.cliente || '').trim()) {
       const lines = await statusLines()

@@ -4,10 +4,12 @@ import { getAccessibleProjectIds } from '@/lib/project-access'
 import { isDeveloperViewer, stripRetencionListRowForDeveloper } from '@/lib/retencion/developer-view'
 import { prisma } from '@/lib/prisma'
 import { RETENCION_ELIGIBLE_SQL } from '@/lib/retencion/eligibility'
+import { nombresDeCliente } from '@/lib/retencion/empresa'
 
 type ProyectoRow = {
   id: string
   lead_id: number | null
+  contact_id: number | null
   name: string
   config_ref: string | null
   status: string
@@ -33,7 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (accessibleIds === null) {
       proyectos = await prisma.$queryRaw<ProyectoRow[]>`
         SELECT
-          id, lead_id, name, config_ref, status, service_type,
+          id, lead_id, contact_id, name, config_ref, status, service_type,
           setup_fee_eur, monthly_fee_eur, maint_plan, has_mensualidad, updated_at
         FROM proyectos
         WHERE ${RETENCION_ELIGIBLE_SQL}
@@ -44,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     } else {
       proyectos = await prisma.$queryRaw<ProyectoRow[]>`
         SELECT
-          id, lead_id, name, config_ref, status, service_type,
+          id, lead_id, contact_id, name, config_ref, status, service_type,
           setup_fee_eur, monthly_fee_eur, maint_plan, has_mensualidad, updated_at
         FROM proyectos
         WHERE ${RETENCION_ELIGIBLE_SQL}
@@ -74,6 +76,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const leadMap = new Map(leads.map((l) => [l.id, l]))
 
+    // El título de cada fila es la empresa (como la conocen los socios)
+    const nombres = await nombresDeCliente(proyectos.map((p) => p.id))
+
     const rows = proyectos.map((p) => {
       const lead = p.lead_id ? leadMap.get(p.lead_id) : null
       return stripRetencionListRowForDeveloper(
@@ -81,6 +86,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           id: p.id,
           lead_id: p.lead_id,
           name: p.name,
+          empresa: nombres.get(p.id)?.empresa ?? null,
           config_ref: p.config_ref,
           status: p.status,
           service_type: p.service_type,

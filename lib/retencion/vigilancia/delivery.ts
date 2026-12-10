@@ -1,12 +1,12 @@
 import { query } from '@/lib/db'
-import { isAllowedWhatsAppNumber } from '@/lib/whatsapp-agent/config'
+import { isAllowedWhatsAppNumber, isWhatsAppAgentEnabled } from '@/lib/whatsapp-agent/config'
 import { listNormas } from '@/lib/retencion/qa/store'
 import { crmPublicBaseUrl } from '@/lib/ops-alerts'
+import { nombreDeCliente } from '@/lib/retencion/empresa'
 import { elegirRevision } from './consulta'
 import { renderDailyPdf, renderWeeklyPdf, type PdfFile } from './pdf'
 import { digestLine } from './semaforo'
-import { opcionesDeMejora } from './acciones'
-import { parteExperiencia } from './experiencia'
+import { aTelegram, mensajeParte, pieParte } from './mensaje'
 import {
   claimDigest,
   getPrograma,
@@ -25,8 +25,8 @@ import {
 } from './store'
 import { closeOrphans, dayBounds, runVigilancia, todayMadrid, yesterdayMadrid } from './runner'
 import { describePrograma, diasEntre, horaAMinutos, parteToca } from './programa'
-import { experienciaSemana, lastWeekStart, runWeekly } from './weekly'
-import type { VigRun, ExperienciaMetrics } from './types'
+import { lastWeekStart, runWeekly } from './weekly'
+import type { VigRun } from './types'
 
 const TZ = 'Europe/Madrid'
 const ESTADO_EMOJI = { verde: '🟢', naranja: '🟠', rojo: '🔴', gris: '⚪' } as const
@@ -35,18 +35,13 @@ const ESTADO_EMOJI = { verde: '🟢', naranja: '🟠', rojo: '🔴', gris: '⚪'
 
 const generado = () => new Date().toLocaleDateString('es-ES', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' })
 
-async function proyectoName(proyectoId: string): Promise<string> {
-  const { rows } = await query<{ name: string }>(`SELECT name FROM proyectos WHERE id = $1`, [proyectoId]).catch(() => ({ rows: [] as { name: string }[] }))
-  return rows[0]?.name || 'Cliente'
-}
-
 /** El informe del día, siempre (verde, naranja, rojo o gris), con la prueba de lo revisado. */
 export async function dailyPdf(runId: string): Promise<PdfFile | null> {
   const run = await getVigRun(runId)
   if (!run || run.status === 'running') return null
   const [convs, proyecto, normas, tickets] = await Promise.all([
     listConvReviews(runId),
-    proyectoName(run.proyecto_id),
+    nombreDeCliente(run.proyecto_id),
     listNormas(run.proyecto_id).catch(() => []),
     openTickets(run.proyecto_id),
   ])
@@ -57,12 +52,12 @@ export async function dailyPdf(runId: string): Promise<PdfFile | null> {
 export async function weeklyPdf(id: string): Promise<PdfFile | null> {
   const w = await getWeekly(id)
   if (!w || w.status === 'running') return null
-  return renderWeeklyPdf({ weekly: w, proyecto: await proyectoName(w.proyecto_id), generado: generado() })
+  return renderWeeklyPdf({ weekly: w, proyecto: await nombreDeCliente(w.proyecto_id), generado: generado() })
 }
 
 /* ───────────── para el agente de WhatsApp ───────────── */
 
-/** Busca un proyecto con vigilancia por nombre (o parte del nombre). */
+/** Busca un cliente con vigilancia por el nombre de la empresa o del proyecto (o parte). */
 export async function findVigProject(nombre: string): Promise<{ proyecto_id: string; name: string }[]> {
   const all = await listEnabledProjects()
   const q = nombre
@@ -76,7 +71,10 @@ export async function findVigProject(nombre: string): Promise<{ proyecto_id: str
       .normalize('NFD')
       .replace(/[̀-ͯ]/g, '')
       .toLowerCase()
-  return all.filter((p) => norm(p.name).includes(q) || q.split(/\s+/).every((w) => norm(p.name).includes(w)))
+  const todo = (p: (typeof all)[number]) => norm(`${p.name} ${p.proyecto || ''}`)
+  // Primero por la empresa, que es como se les llama; si nada, también por el título del proyecto
+  const porEmpresa = all.filter((p) => norm(p.name).includes(q))
+  return porEmpresa.length ? porEmpresa : all.filter((p) => todo(p).includes(q) || q.split(/\s+/).every((w) => todo(p).includes(w)))
 }
 
 /** El PDF que pide un socio: el del último día revisado o el de la última semana. */
@@ -98,8 +96,7 @@ export async function pdfForProject(
   if (!run) return { error: 'Todavía no hay ninguna revisión terminada de este cliente.' }
   const f = await dailyPdf(run.id)
   if (!f) return { error: 'No se pudo generar el PDF.' }
-  const line = digestLine(f.proyecto, run.estado || 'gris', run.coverage, run.metrics, run.razones)
-  return { buffer: f.buffer, filename: f.filename, caption: `${f.title} · ${f.proyecto}\n\n${line}`.slice(0, 1000) }
+  return { buffer: f.buffer, filename: f.filename, caption: (await parteDe(f.proyecto, run.day, run)).slice(0, 1000) }
 }
 
 /** Estado del último día revisado de cada cliente (para preguntas tipo «¿cómo está todo?»). */
@@ -120,23 +117,13 @@ function lineFor(name: string, run: VigRun | null): string {
   return digestLine(name, run.estado, run.coverage, run.metrics, run.razones)
 }
 
-const cabecera = (m: ExperienciaMetrics) =>
-  m.sin_respuesta != null ? `Cómo lo vivieron (${m.analizadas} conversaciones: ${m.participan} contestaron y ${m.sin_respuesta} no):` : 'Cómo lo vivieron:'
-
-/** El parte de un cliente: lo de las normas y, debajo, las cinco respuestas sobre la experiencia. */
-async function parteDe(proyectoId: string, name: string, run: VigRun | null): Promise<string> {
-  const normas = lineFor(name, run)
-  // Si algo va mal, opciones de mejora (sacadas de lo ya revisado, sin gastar IA)
-  const que =
-    run && (run.status === 'error' || (run.status === 'ok' && run.estado !== 'verde'))
-      ? opcionesDeMejora(run, run.status === 'ok' ? await listConvReviews(run.id).catch(() => []) : [], 3)
-      : []
-  const final = (l: string[]) => [...l, ...(que.length ? ['Qué hacer:', ...que.map((x) => `• ${x}`)] : [])].join('\n')
-  if (!run || run.status !== 'ok' || !run.coverage?.total) return final([normas])
-  const semana = await experienciaSemana(proyectoId, run.day).catch(() => null)
-  const cinco = parteExperiencia(run.metrics?.experiencia, semana?.preguntas)
-  return final([normas, ...(cinco.length ? [cabecera(run.metrics!.experiencia!), ...cinco] : ['Cómo lo vivieron: sin datos en esta revisión.'])])
+/** El mensaje de un cliente (sin el pie): cómo fue, qué falla y cómo se fue la gente. */
+async function parteDe(name: string, day: string, run: VigRun | null, extra: { marca?: string; huecos?: string | null } = {}): Promise<string> {
+  const convs = run?.status === 'ok' ? await listConvReviews(run.id).catch(() => []) : []
+  return mensajeParte({ empresa: name, day, run, convs, ...extra })
 }
+
+const enlaceDe = (proyectoId: string) => `${crmPublicBaseUrl()}/retencion/proyectos/${proyectoId}?tab=sistema`
 
 /* ───────────── programación ───────────── */
 
@@ -219,53 +206,53 @@ async function diasSinParte(proyectoId: string, previo: string | null, yesterday
   return dias.length ? `Días desde el último parte: ${dias.join(' · ')}` : null
 }
 
-/** Arma el parte y lo manda: a los números de cada cliente y a los socios (por sus reglas de avisos). */
+/**
+ * Arma el parte y lo manda: UN mensaje por empresa, a los socios (según sus reglas de avisos) y a los números
+ * elegidos de cada cliente. A un socio que además está en esos números no le llega dos veces.
+ */
 async function enviarParte(o: { projects: { proyecto_id: string; name: string }[]; yesterday: string; previo: string | null; semanalHoy: boolean }): Promise<void> {
   const { projects, yesterday } = o
-  const fecha = new Date(`${yesterday}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' })
-  const lines: string[] = []
+  const { notify } = await import('@/lib/notifications/notify')
   const paraSocios: string[] = []
   for (const p of projects) {
-    const hueco = await diasSinParte(p.proyecto_id, o.previo, yesterday).catch(() => null)
-    const line = [hueco, await parteDe(p.proyecto_id, p.name, await latestRunForDay(p.proyecto_id, yesterday))].filter(Boolean).join('\n')
+    const run = await latestRunForDay(p.proyecto_id, yesterday)
     const cfg = await getVigConfig(p.proyecto_id)
-    const delDia = await latestRunForDay(p.proyecto_id, yesterday)
-    if (delDia && (cfg.wa_socios || cfg.wa_numeros.length)) {
+    if (!cfg.wa_socios && !cfg.wa_numeros.length) continue
+    const huecos = await diasSinParte(p.proyecto_id, o.previo, yesterday).catch(() => null)
+    const cuerpo = await parteDe(p.name, yesterday, run, { huecos })
+    const enlace = enlaceDe(p.proyecto_id)
+    const conPie = (puedePreguntar: boolean) => [cuerpo, pieParte({ empresa: p.name, run, puedePreguntar, enlace: puedePreguntar ? enlace : null, semanal: o.semanalHoy })].filter(Boolean).join('\n\n')
+    if (run) {
       // Se apunta en la ejecución lo que salió por el nodo WhatsApp (para verlo desde el Historial)
-      await setRunNodos(delDia.id, {
+      await setRunNodos(run.id, {
         whatsapp: {
           cuando: new Date().toISOString(),
           origen: 'parte',
           destinos: [...(cfg.wa_socios ? ['Socios'] : []), ...cfg.wa_numeros.map((x) => `+${x}`)],
-          texto: [`Vigilancia · ${p.name} · ${fecha}`, '', line].join('\n'),
+          texto: conPie(cfg.wa_socios),
         },
       }).catch(() => undefined)
     }
     if (cfg.wa_socios) {
-      lines.push(line)
-      paraSocios.push(p.name)
+      const text = conPie(true)
+      await notify({
+        event: 'vigilancia_diaria',
+        subject: p.name,
+        text,
+        telegramHtml: aTelegram(text),
+        url: `/retencion/proyectos/${p.proyecto_id}?tab=sistema`,
+        dedupeKey: `vigilancia-${yesterday}-${p.proyecto_id}`,
+      })
+      paraSocios.push(text)
     }
-    if (cfg.wa_numeros.length) {
-      const cuerpo = [`Vigilancia · ${p.name} · ${fecha}`, '', line].join('\n')
-      await sendToNumbers(cfg.wa_numeros, cuerpo, `Con «informe ${p.name.split(/\s+/)[0]}» te mando el PDF.`)
-      await recordarParte(cfg.wa_numeros.filter(isAllowedWhatsAppNumber), cuerpo, false)
+    // Los socios ya lo reciben por sus avisos: a ellos no se les manda otra vez por la lista de números
+    const otros = cfg.wa_numeros.filter((x) => !(cfg.wa_socios && isWhatsAppAgentEnabled() && isAllowedWhatsAppNumber(x)))
+    if (otros.length) {
+      await sendToNumbers(otros, cuerpo, pieParte({ empresa: p.name, run, puedePreguntar: true, semanal: o.semanalHoy }))
+      await recordarParte(otros.filter(isAllowedWhatsAppNumber), conPie(true), false)
     }
   }
-  if (!lines.length) return
-  const example = paraSocios[0]?.split(/\s+/)[0] || 'cliente'
-  const text = [
-    `Vigilancia · ${fecha}`,
-    '',
-    lines.join('\n\n'),
-    '',
-    `Pregúntame lo que quieras: «dudosas ${example}», «qué ha incumplido ${example}» o «qué pasó con» un nombre.`,
-    `Con «informe» te mando el PDF de todos los clientes, o «informe ${example}» el de uno.`,
-    ...(o.semanalHoy ? [`Ya está el informe de la semana: escribe «mejoras ${example}».`] : []),
-    `${crmPublicBaseUrl()}/retencion`,
-  ].join('\n')
-  const { notify } = await import('@/lib/notifications/notify')
-  await notify({ event: 'vigilancia_diaria', subject: '[CRM] Vigilancia de los clientes', text, url: '/retencion', dedupeKey: `vigilancia-${yesterday}` })
-  await recordarParte([], text, true)
+  if (paraSocios.length) await recordarParte([], paraSocios.join('\n\n———\n\n'), true)
 }
 
 /**
@@ -275,7 +262,7 @@ async function enviarParte(o: { projects: { proyecto_id: string; name: string }[
 async function recordarParte(telefonos: string[], text: string, aSocios: boolean): Promise<void> {
   try {
     const { saveMessage } = await import('@/lib/telegram-agent/store')
-    const { allowedWhatsAppNumbers, isWhatsAppAgentEnabled, waChatId } = await import('@/lib/whatsapp-agent/config')
+    const { allowedWhatsAppNumbers, waChatId } = await import('@/lib/whatsapp-agent/config')
     const { telegramChatIds } = await import('@/lib/ops-alerts')
     const nota = `${text}\n[parte de la vigilancia enviado automáticamente]`
     const chats = new Set<number>()
@@ -329,12 +316,13 @@ export async function enviarResultadoDeEjecucion(runId: string): Promise<void> {
     return
   }
 
-  const name = await proyectoName(run.proyecto_id)
-  const fecha = new Date(`${run.day}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' })
+  const name = await nombreDeCliente(run.proyecto_id)
   const marca = origen === 'prueba' ? `prueba con ${run.coverage?.total ?? '?'} conversaciones` : 'revisión a mano'
-  const texto = [`Vigilancia · ${name} · ${fecha} (${marca})`, '', await parteDe(run.proyecto_id, name, run)].join('\n')
+  const cuerpo = await parteDe(name, run.day, run, { marca })
+  const pie = pieParte({ empresa: name, run, puedePreguntar: true })
+  const texto = [cuerpo, pie].filter(Boolean).join('\n\n')
 
-  const { allowedWhatsAppNumbers, isWhatsAppAgentEnabled } = await import('@/lib/whatsapp-agent/config')
+  const { allowedWhatsAppNumbers } = await import('@/lib/whatsapp-agent/config')
   const socios = cfg.wa_socios && isWhatsAppAgentEnabled() ? Array.from(allowedWhatsAppNumbers()) : []
   const telefonos = Array.from(new Set([...socios, ...cfg.wa_numeros]))
   const destinos = [...(cfg.wa_socios ? ['Socios'] : []), ...cfg.wa_numeros.map((x) => `+${x}`)]
@@ -343,7 +331,7 @@ export async function enviarResultadoDeEjecucion(runId: string): Promise<void> {
     return
   }
 
-  const r = await sendToNumbers(telefonos, texto)
+  const r = await sendToNumbers(telefonos, cuerpo, pie)
   await recordarParte(r.enviados.filter(isAllowedWhatsAppNumber), texto, false)
   await nota({ cuando, origen, destinos, texto, ...(r.fallos.length ? { fallos: r.fallos } : {}) })
 }
@@ -352,11 +340,11 @@ export async function enviarResultadoDeEjecucion(runId: string): Promise<void> {
 export async function sendTestDigest(proyectoId: string): Promise<{ enviados: number; fallos: { numero: string; error: string }[] }> {
   const cfg = await getVigConfig(proyectoId)
   if (!cfg.wa_numeros.length) throw new Error('Añade al menos un número.')
-  const { rows } = await query<{ name: string }>(`SELECT COALESCE(name, 'Proyecto') AS name FROM proyectos WHERE id = $1`, [proyectoId])
-  const name = rows[0]?.name || 'Proyecto'
-  const run = (await listVigRuns(proyectoId, 30)).find((r) => r.trigger !== 'prueba' && r.status !== 'running')
-  const cuerpo = [`Vigilancia · ${name} (mensaje de prueba)`, '', await parteDe(proyectoId, name, run || null)].join('\n')
-  const r = await sendToNumbers(cfg.wa_numeros, cuerpo, `Con «informe ${name.split(/\s+/)[0]}» te mando el PDF.`)
-  await recordarParte(r.enviados.filter(isAllowedWhatsAppNumber), cuerpo, false)
+  const name = await nombreDeCliente(proyectoId)
+  const run = (await listVigRuns(proyectoId, 30)).find((r) => r.trigger !== 'prueba' && r.status !== 'running') || null
+  const cuerpo = await parteDe(name, run?.day || yesterdayMadrid(), run, { marca: 'mensaje de prueba' })
+  const pie = pieParte({ empresa: name, run, puedePreguntar: true })
+  const r = await sendToNumbers(cfg.wa_numeros, cuerpo, pie)
+  await recordarParte(r.enviados.filter(isAllowedWhatsAppNumber), [cuerpo, pie].join('\n\n'), false)
   return { enviados: r.enviados.length, fallos: r.fallos }
 }

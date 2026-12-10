@@ -1,5 +1,6 @@
 import { normalizaPrograma, type VigPrograma } from './programa'
 import { query } from '@/lib/db'
+import { nombresDeCliente } from '@/lib/retencion/empresa'
 import type { BrainUsage } from '@/lib/retencion/qa/types'
 import {
   cleanPhones,
@@ -96,6 +97,23 @@ export function ensureVigTables(): Promise<void> {
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS hallazgos JSONB`)
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS contacto JSONB`)
       await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS actividad JSONB`)
+      // Lo que la dirección ha corregido («esto estaba bien»): se enseña en la conversación y el auditor aprende de ello
+      await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS correccion JSONB`)
+      await query(`
+        CREATE TABLE IF NOT EXISTS retencion_vig_correcciones (
+          id          BIGSERIAL PRIMARY KEY,
+          proyecto_id UUID NOT NULL,
+          run_id      BIGINT NOT NULL,
+          fuente      TEXT NOT NULL,
+          conv_id     TEXT NOT NULL,
+          quitados    JSONB NOT NULL DEFAULT '[]'::jsonb,
+          explicacion TEXT NOT NULL DEFAULT '',
+          autor       TEXT NOT NULL DEFAULT '',
+          original    JSONB NOT NULL,
+          created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          anulada_at  TIMESTAMPTZ
+        )`)
+      await query(`CREATE INDEX IF NOT EXISTS retencion_vig_correcciones_proyecto ON retencion_vig_correcciones (proyecto_id, created_at DESC)`)
       // A quién va el parte de WhatsApp: los socios (por defecto) y/o otros números
       await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_socios BOOLEAN NOT NULL DEFAULT TRUE`)
       await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_numeros JSONB NOT NULL DEFAULT '[]'::jsonb`)
@@ -169,15 +187,15 @@ export async function saveVigConfig(proyectoId: string, patch: Partial<VigConfig
   return next
 }
 
-export async function listEnabledProjects(): Promise<{ proyecto_id: string; name: string }[]> {
+/** Los clientes con la vigilancia activada. `name` es la empresa; `proyecto`, el título del proyecto. */
+export async function listEnabledProjects(): Promise<{ proyecto_id: string; name: string; proyecto?: string }[]> {
   await ensureVigTables()
-  const { rows } = await query<{ proyecto_id: string; name: string }>(
-    `SELECT c.proyecto_id::text, COALESCE(p.name, 'Proyecto') AS name
-       FROM retencion_vig_config c LEFT JOIN proyectos p ON p.id = c.proyecto_id
-      WHERE c.enabled = TRUE
-      ORDER BY p.name`
-  )
-  return rows
+  const { rows } = await query<{ proyecto_id: string }>(`SELECT proyecto_id::text AS proyecto_id FROM retencion_vig_config WHERE enabled = TRUE`)
+  const ids = rows.map((r) => r.proyecto_id)
+  const nombres = await nombresDeCliente(ids)
+  return ids
+    .map((id) => ({ proyecto_id: id, name: nombres.get(id)?.name || 'Proyecto', proyecto: nombres.get(id)?.proyecto }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
 }
 
 /* ───────────── ejecuciones del día ───────────── */
@@ -359,6 +377,7 @@ function toConv(r: RunRow): ConvReview {
     hallazgos: (r.hallazgos as ConvReview['hallazgos']) ?? null,
     contacto: (r.contacto as ConvReview['contacto']) ?? null,
     actividad: (r.actividad as ConvReview['actividad']) ?? null,
+    correccion: (r.correccion as ConvReview['correccion']) ?? null,
   }
 }
 
