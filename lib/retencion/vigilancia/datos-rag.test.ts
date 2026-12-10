@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { herramientaRag } from '@/lib/retencion/qa/rag'
+import { herramientaRag, textoRag } from '@/lib/retencion/qa/rag'
 import { aplicarContraste, parseDatos, sinDatosPersonales } from './datos-rag'
 import type { ConvReview } from './types'
 
@@ -20,6 +20,29 @@ describe('qué herramienta es la base de conocimiento', () => {
     expect(herramientaRag([{ name: 'listar_documentos_conocimiento', inputSchema: { properties: { pagina: { type: 'number' } } } }])).toBeNull()
     expect(herramientaRag([{ name: 'consultar_rag', inputSchema: esquema('pregunta', ['pregunta', 'cliente']) }])).toBeNull()
     expect(herramientaRag([{ name: 'ver_fragmento', inputSchema: esquema('query') }])).toBeNull()
+  })
+})
+
+describe('lo que contesta la base de conocimiento', () => {
+  it('la respuesta va primero aunque venga detrás de muchos fragmentos largos', () => {
+    const resultado = JSON.stringify({
+      aviso: 'Datos confidenciales.',
+      datos: {
+        pregunta: '¿Cuánto cuesta?',
+        fragmentos: Array.from({ length: 10 }, (_, i) => ({ id: `f${i}`, texto: `Texto del fragmento ${i}. ${'x'.repeat(800)}`, metadata: { source: 'blob' } })),
+        respuesta_sistema_rag: 'La primera consulta cuesta 90 €.',
+      },
+    })
+    const t = textoRag(resultado)
+    expect(t.startsWith('Respuesta: La primera consulta cuesta 90 €.')).toBe(true)
+    expect(t).toContain('Texto del fragmento 0')
+    expect(t).not.toContain('blob')
+    expect(t.length).toBeLessThanOrEqual(4_000)
+  })
+
+  it('si no es JSON o no trae respuesta ni fragmentos, se queda como viene', () => {
+    expect(textoRag('Abrimos de 9 a 18.')).toBe('Abrimos de 9 a 18.')
+    expect(textoRag('{"resultados":0}')).toBe('{"resultados":0}')
   })
 })
 

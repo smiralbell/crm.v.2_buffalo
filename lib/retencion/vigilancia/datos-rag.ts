@@ -54,7 +54,7 @@ export function parseDatos(j: Record<string, unknown>, conversacion: string): Da
 }
 
 export function contrasteInput(datos: DatoAfirmado[], respuestas: string[]): string {
-  return datos.map((d, i) => `DATO ${i + 1}: ${d.dato}\nPregunta: ${d.pregunta}\nLa base de conocimiento contesta: ${respuestas[i].slice(0, 2_000)}`).join('\n\n')
+  return datos.map((d, i) => `DATO ${i + 1}: ${d.dato}\nPregunta: ${d.pregunta}\nLa base de conocimiento contesta: ${respuestas[i].slice(0, 4_000)}`).join('\n\n')
 }
 
 /** Apunta en la revisión lo que no cuadra con la base de conocimiento. */

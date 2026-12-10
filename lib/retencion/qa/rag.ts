@@ -48,6 +48,37 @@ export function herramientaRag(tools: Herramienta[]): { tool: string; arg: strin
   return mejor ? { tool: mejor.tool, arg: mejor.arg } : null
 }
 
+/**
+ * Lo útil de lo que contesta la herramienta. Suele venir en JSON, con los fragmentos encontrados (y sus
+ * metadatos) delante y la respuesta al final: se pone la respuesta primero y de los fragmentos solo el texto,
+ * para que el recorte no se lleve lo importante.
+ */
+export function textoRag(resultado: string, max = MAX_RESPUESTA): string {
+  const crudo = resultado.trim()
+  let json: unknown
+  try {
+    json = JSON.parse(crudo)
+  } catch {
+    return crudo.slice(0, max)
+  }
+  const respuestas: string[] = []
+  const fragmentos: string[] = []
+  const mirar = (x: unknown) => {
+    if (Array.isArray(x)) return x.forEach(mirar)
+    if (!x || typeof x !== 'object') return
+    for (const [clave, v] of Object.entries(x)) {
+      if (typeof v === 'string') {
+        if (!v.trim()) continue
+        if (/^(respuesta|answer|response)/i.test(clave)) respuestas.push(`Respuesta: ${v.trim()}`)
+        else if (/^(texto|text|content|contenido)$/i.test(clave)) fragmentos.push(`Fragmento: ${v.trim()}`)
+      } else if (clave !== 'metadata') mirar(v)
+    }
+  }
+  mirar(json)
+  const partes = [...respuestas, ...fragmentos]
+  return (partes.length ? partes.join('\n\n') : crudo).slice(0, max)
+}
+
 export function crearRag(conn: McpConnection, h: { tool: string; arg: string }, max = 200): Rag {
   const vistas = new Map<string, Promise<string | null>>()
   let consultas = 0
@@ -65,7 +96,7 @@ export function crearRag(conn: McpConnection, h: { tool: string; arg: string }, 
         .then((r) => {
           if (!r.ok || r.esError || !r.resultado.trim()) return null
           contestadas++
-          return r.resultado.trim().slice(0, MAX_RESPUESTA)
+          return textoRag(r.resultado)
         })
         .catch(() => null)
       vistas.set(clave, p)
