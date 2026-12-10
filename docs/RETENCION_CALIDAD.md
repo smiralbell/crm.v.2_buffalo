@@ -48,8 +48,8 @@ En pantalla sale primero el resumen. Debajo, «Todo el sistema» despliega cada 
 - **Repositorio:** compara el último commit leído con el actual y lee solo los archivos que cambiaron (y una lista de los commits nuevos). Si cambia el repositorio o la rama, o no se puede comparar, se lee entero.
 - **CRM y MCP:** se guarda una huella de cada bloque; solo va a la IA lo que tiene otro contenido.
 - Lo que el cerebro sabía de un archivo o bloque que cambió o se borró se quita antes de juntar, para no dejar información vieja. Lo demás se conserva.
-- Si no hay nada nuevo, termina sin gastar IA y el cerebro sigue en la misma versión.
-- «Rastrear todo» (botón de arriba; también en la hoja de la Araña) lo vuelve a leer todo desde cero.
+- Si no hay nada nuevo, el cerebro sigue en la misma versión y solo se repite el examen (unos céntimos): la nota es siempre la de la última ejecución.
+- «Rastrear todo» (botón de arriba; también en la hoja de la Araña) lo vuelve a leer todo desde cero y **no deja nada de lo anterior**: cerebro, documentos, preguntas automáticas, propuestas de normas sin decidir y avisos de normas desactualizadas se sustituyen. Se quedan las normas aprobadas, las propuestas ya decididas y las preguntas escritas a mano.
 - Si GitHub no puede comparar (más de 300 archivos o 250 commits de diferencia) o hubo renombrados, lo que haga falta se lee entero para no perder nada.
 - El estado se guarda en `retencion_qa_brain.spider_state` (repositorio y rama, último commit y huellas).
 
@@ -62,11 +62,12 @@ El rastreo corre en segundo plano y guarda el progreso con un latido cada 10 seg
 - **Cobertura (`brain.cobertura`):** archivos relevantes y leídos, los que quedaron fuera por el tope o recortados, los que fallaron, trozos partidos, consultas al MCP, datos comprobados y huecos cerrados. Se ve en el nodo Cerebro.
 - **Orden por módulos:** los archivos de una misma carpeta se leen en el mismo trozo; la síntesis recibe el detalle y lo que el cerebro ya sabía.
 - **Huecos (segunda pasada):** la IA mira los archivos aún sin leer (lo que quedó fuera por el tope y los tests) y elige hasta 15 que puedan contestar los huecos; se leen, se extraen y el cerebro se vuelve a sintetizar. Lo que siga abierto son preguntas para el cliente.
-- **Prueba:** el cerebro se examina. Se generan preguntas desde los documentos (cada una con su cita comprobada; se guardan en `retencion_qa_preguntas`, y las que escribe un administrador no se borran nunca), una IA contesta usando solo el cerebro y otra juzga: bien, a medias (medio punto) o mal. La nota va de 0 a 100 y se compara con la anterior. «Examinar ahora» repite el examen sin volver a rastrear.
+- **Prueba:** el cerebro se examina. Se generan preguntas desde los documentos (cada una con su cita comprobada; se guardan en `retencion_qa_preguntas`, y las que escribe un administrador no se borran nunca), una IA contesta usando solo el cerebro y otra juzga: bien, a medias (medio punto) o mal. La nota va de 0 a 100 y se compara con la anterior. Se examina en **cada** rastreo, haya cambios o no. «Examinar ahora» repite el examen sin volver a rastrear.
+- **Datos del negocio (`conocimiento`):** importes, porcentajes, requisitos, plazos, zonas… El lector tiene la orden de copiarlos tal cual y el examen los ve enteros (`cerebroParaExamen` hasta 120 mil caracteres; si no cabe, recorta antes cómo funciona por dentro que los datos). Antes solo veía 400 caracteres de cada uno y la nota salía muy baja.
 
 ### Rastreo diario automático
 
-Cada proyecto con cerebro lo repasa solo una vez al día, a la hora elegida (por defecto 4:00, hora de Madrid; se cambia o se apaga en la hoja de la Araña). El planificador (`watch-scheduler`) lo comprueba cada minuto y va de proyecto en proyecto. Hace siempre «solo lo nuevo»: si no hay commits ni bloques cambiados no gasta IA. Las fechas y horas no cuentan como cambio. Nunca hace una primera lectura sola (eso se lanza a mano). Intenta una vez al día; el resultado queda en `auto_last_result`.
+Cada proyecto con cerebro lo repasa solo una vez al día, a la hora elegida (por defecto 4:00, hora de Madrid; se cambia o se apaga en la hoja de la Araña). El planificador (`watch-scheduler`) lo comprueba cada minuto y va de proyecto en proyecto. Hace siempre «solo lo nuevo»: si no hay commits ni bloques cambiados, no vuelve a leer nada y solo repite el examen. Las fechas y horas no cuentan como cambio. Nunca hace una primera lectura sola (eso se lanza a mano). Intenta una vez al día; el resultado queda en `auto_last_result`.
 
 Las normas propuestas por el cerebro van a la bandeja del flujo de cambios.
 
@@ -96,7 +97,11 @@ Mapa: **A mano**, **Propuestas** y **Desde tareas** → **Filtro** → **Normas*
 
 Lo que llega a Vigilancia: cada norma activa va al auditor con su contexto y cómo comprobarla (`normasText` en `review.ts`), y también al segundo auditor que intenta refutar un fallo.
 
-Tablas: `retencion_norma_fuentes`, `retencion_norma_unif` (con `modo`), `retencion_norma_refs`; las normas viven en `retencion_qa_rules` (columnas `contexto`, `como_comprobar`, estado `activa` | `sustituida` | `retirada`). Tablas nuevas: `retencion_norma_pruebas` y `retencion_qa_norma_avisos`. API: `/api/retencion/proyectos/[id]/normas-fuentes` (`unificar` con `modo` `fuentes` | `todas`; decisiones `norma`, `referencia`, `descartada`, `retirada`).
+Tablas: `retencion_norma_fuentes`, `retencion_norma_unif` (con `modo`), `retencion_norma_refs`; las normas viven en `retencion_qa_rules` (columnas `contexto`, `como_comprobar`, estado `activa` | `sustituida` | `retirada` | `vaciada`).
+
+**Vaciar todas las normas:** en el nodo Normas, debajo de la lista, con doble confirmación. Salen las normas (pasan a `vaciada`), las referencias, las propuestas sin decidir, los puntos del filtro por decidir y los avisos; los textos y tareas que metió el equipo se quedan. Cómo estaba todo se guarda en `retencion_norma_vaciados` y «Deshacer» lo devuelve. Solo administradores (`vaciar` / `deshacer_vaciado` de `flujo-cambios`). Código: `lib/retencion/vigilancia/normas-vaciar.ts`.
+
+Tablas nuevas: `retencion_norma_pruebas` y `retencion_qa_norma_avisos`. API: `/api/retencion/proyectos/[id]/normas-fuentes` (`unificar` con `modo` `fuentes` | `todas`; decisiones `norma`, `referencia`, `descartada`, `retirada`).
 
 ## Vigilancia: contactos, informe y preguntas por WhatsApp
 

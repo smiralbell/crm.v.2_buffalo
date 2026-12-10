@@ -5,7 +5,7 @@ import { listAutoCandidates, noteAutoAttempt } from './store'
 /**
  * Rastreo automático diario del cerebro. Cada día, a la hora elegida (por defecto las 04:00, hora de Madrid), mira
  * si ha cambiado algo desde la última versión (commits nuevos del repositorio y bloques del CRM o del MCP con otro
- * contenido) y, si hay cambios, lee solo lo nuevo. Si no hay nada nuevo, termina sin gastar IA. Nunca hace una
+ * contenido) y, si hay cambios, lee solo lo nuevo. Si no hay nada nuevo, solo repite el examen del cerebro. Nunca hace una
  * primera lectura (eso se lanza a mano) ni lee todo de nuevo salvo que la vez anterior quedara a medias.
  */
 

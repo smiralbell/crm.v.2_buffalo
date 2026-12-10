@@ -14,11 +14,12 @@ import {
   mergeFacts,
   ordenarPorModulo,
   synthInput,
+  upgradeBrain,
   verifyFacts,
   type SourceBlock,
 } from './brain-format'
 import { cerrarHuecos } from './huecos'
-import { avisarNormasDesactualizadas } from './norma-avisos'
+import { avisarNormasDesactualizadas, cerrarAvisosAbiertos } from './norma-avisos'
 import { extraerTrozo } from './extract'
 import { changedBlocks, emptyState, factsOrNull, parseState, pruneFacts, repoRef } from './incremental'
 import { charsToTokens, estimateCost, modelPricing, qaChat, qaModel, type ChatUsage } from './llm'
@@ -38,12 +39,14 @@ import {
   listNormas,
   listPreguntas,
   markSpiderStopped,
+  quitarPropuestasViejas,
   replaceAutoPreguntas,
+  saveBrainPrueba,
   saveSpiderProgress,
   setAutoResult,
   type BrainDoc,
 } from './store'
-import { computeProgress, initialPhases, type Brain, type BrainEstimate, type BrainFacts, type BrainPhase, type BrainPhaseId, type BrainUsage, type Cobertura } from './types'
+import { computeProgress, initialPhases, type Brain, type BrainEstimate, type BrainFacts, type BrainPhase, type BrainPhaseId, type BrainUsage, type Cobertura, type PruebaResultado } from './types'
 
 /**
  * La araña: recorre CRM, repositorio y MCP del proyecto, lee TODO por trozos con un modelo barato y
@@ -172,6 +175,58 @@ class UsageMeter {
 }
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/**
+ * La fase «prueba»: examina el cerebro con las preguntas de control y pone la nota. Se hace en CADA
+ * rastreo, haya cambios o no. `renovar` vuelve a escribir las preguntas automáticas desde los documentos
+ * (las escritas a mano no se tocan). Devuelve null si no se pudo examinar.
+ */
+async function examinar(args: {
+  proyectoId: string
+  brain: Brain
+  anterior?: number | null
+  renovar: boolean
+  fuentes: () => Promise<BrainDoc[]>
+  pr: Progress
+  meter: UsageMeter
+  log: SpiderLog
+}): Promise<PruebaResultado | null> {
+  const { proyectoId, brain, pr, meter, log } = args
+  await pr.start('prueba', 'Preparando las preguntas')
+  try {
+    let preguntas = await listPreguntas(proyectoId)
+    if (args.renovar || !preguntas.some((p) => p.origen === 'auto')) {
+      await pr.step(0.05, 'Escribiendo preguntas de control a partir de los documentos')
+      const docs = await args.fuentes()
+      const nuevas = await generarPreguntas({ docs: docs.map((d) => ({ ruta: d.ruta, contenido: d.contenido })), signal: pr.signal, onUsage: meter.add })
+      if (nuevas.length || args.renovar) {
+        await replaceAutoPreguntas(proyectoId, nuevas)
+        preguntas = await listPreguntas(proyectoId)
+      }
+      if (nuevas.length) log.info('prueba', `${nuevas.length} preguntas de control, cada una con una frase de la fuente que la respalda`)
+      else log.aviso('prueba', 'No se pudieron preparar preguntas automáticas.')
+    }
+    if (!preguntas.length) {
+      await pr.end('prueba', 'skipped', 'Sin preguntas todavía: añade alguna a mano')
+      return null
+    }
+    const res = await examinarCerebro({
+      brain,
+      preguntas,
+      anterior: args.anterior !== undefined ? args.anterior : (brain.prueba?.nota ?? null),
+      signal: pr.signal,
+      onUsage: meter.add,
+      onStep: (h, t) => pr.step(0.1 + (h / t) * 0.9, `Pregunta ${h} de ${t}`),
+    })
+    for (const it of res.items.filter((x) => x.resultado !== 'si')) log.aviso('prueba', `${it.resultado === 'no' ? 'Falla' : 'A medias'}: ${it.pregunta} — ${it.motivo}`)
+    await pr.end('prueba', 'done', `Nota ${res.nota}/100 · ${res.aciertos} bien, ${res.parciales} a medias, ${res.fallos} mal${res.anterior != null ? ` (antes ${res.anterior})` : ''}`)
+    return res
+  } catch (e) {
+    pr.rethrowStop(e)
+    await pr.end('prueba', 'error', errMsg(e))
+    return null
+  }
+}
 
 export type SpiderMode = 'auto' | 'completo'
 export type SpiderTrigger = 'manual' | 'auto'
@@ -627,10 +682,16 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     state.reintentar = Array.from(new Set(reintentar))
     await pr.end('ia', 'done', `Nada nuevo que leer: el cerebro sigue en la versión ${row.version}`)
     await pr.end('huecos', 'skipped', 'Sin cambios: no hay nada que cerrar')
-    await pr.end('prueba', 'skipped', 'Sin cambios: el examen sigue siendo el de la versión anterior')
+    // Aunque no haya nada nuevo, se vuelve a examinar: la nota es siempre la de la última ejecución.
+    const actual = upgradeBrain(row.brain)
+    const res = actual
+      ? await examinar({ proyectoId, brain: actual, renovar: false, fuentes: () => listBrainDocsContent(proyectoId, 70_000), pr, meter, log })
+      : null
+    if (!actual) await pr.end('prueba', 'skipped', 'No hay cerebro que examinar')
     const ok = await finishSpiderUnchanged(proyectoId, seq, pr.phases, meter.u, state)
     if (!ok) log.aviso('general', 'Este rastreo ya no era el vigente: no se ha guardado nada.')
-    return `Sin cambios: el cerebro sigue en la versión ${row.version}`
+    else if (res) await saveBrainPrueba(proyectoId, res)
+    return `Sin cambios: el cerebro sigue en la versión ${row.version}${res ? ` · nota ${res.nota}/100` : ''}`
   }
   const ordenadas = ordenarPorModulo(toRead)
   const chunks = chunkSources(ordenadas, CHUNK_CHARS)
@@ -782,8 +843,10 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
   if (fallidosTodos.length) brain.huecos.unshift(`No se pudo leer ${fallidosTodos.length === 1 ? 'una fuente' : `${fallidosTodos.length} fuentes`} (${fallidosTodos.slice(0, 3).join(', ')}${fallidosTodos.length > 3 ? '…' : ''}). El próximo rastreo lo vuelve a intentar solo.`)
 
   // Normas que deduce el cerebro: a la bandeja, para que las apruebe una persona
+  const propuestasDeAhora: string[] = []
   for (const n of brain.normas_propuestas) {
     const refN = createHash('sha1').update(n.regla.toLowerCase().replace(/\s+/g, ' ')).digest('hex').slice(0, 16)
+    propuestasDeAhora.push(refN)
     const added = await addInbox(proyectoId, {
       origen: 'cerebro',
       origen_ref: refN,
@@ -796,39 +859,19 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
   if (normasNuevas) log.ok('ia', `${normasNuevas} normas nuevas propuestas (esperan en Normas → Propuestas para pasar al filtro)`)
 
   /* 6 · Prueba: el cerebro se examina */
-  await pr.start('prueba', 'Preparando las preguntas')
-  try {
-    let preguntas = await listPreguntas(proyectoId)
-    // Las preguntas automáticas se sacan de los documentos: la primera vez y en cada lectura completa.
-    if (!incremental || !preguntas.some((p) => p.origen === 'auto')) {
-      await pr.step(0.05, 'Escribiendo preguntas de control a partir de los documentos')
-      const fuentes = incremental ? [...(await listBrainDocsContent(proyectoId, 70_000)), ...docs] : docs
-      const nuevas = await generarPreguntas({ docs: fuentes.map((d) => ({ ruta: d.ruta, contenido: d.contenido })), signal: pr.signal, onUsage: meter.add })
-      if (nuevas.length) {
-        await replaceAutoPreguntas(proyectoId, nuevas)
-        preguntas = await listPreguntas(proyectoId)
-        log.info('prueba', `${nuevas.length} preguntas de control, cada una con una frase de la fuente que la respalda`)
-      } else log.aviso('prueba', 'No se pudieron preparar preguntas automáticas.')
-    }
-    if (!preguntas.length) await pr.end('prueba', 'skipped', 'Sin preguntas todavía: añade alguna a mano')
-    else {
-      const anterior = (row.brain as { prueba?: { nota?: number } } | null)?.prueba?.nota ?? null
-      const res = await examinarCerebro({
-        brain,
-        preguntas,
-        anterior: typeof anterior === 'number' ? anterior : null,
-        signal: pr.signal,
-        onUsage: meter.add,
-        onStep: (h, t) => pr.step(0.1 + (h / t) * 0.9, `Pregunta ${h} de ${t}`),
-      })
-      brain.prueba = res
-      for (const it of res.items.filter((x) => x.resultado !== 'si')) log.aviso('prueba', `${it.resultado === 'no' ? 'Falla' : 'A medias'}: ${it.pregunta} — ${it.motivo}`)
-      await pr.end('prueba', 'done', `Nota ${res.nota}/100 · ${res.aciertos} bien, ${res.parciales} a medias, ${res.fallos} mal${res.anterior != null ? ` (antes ${res.anterior})` : ''}`)
-    }
-  } catch (e) {
-    pr.rethrowStop(e)
-    await pr.end('prueba', 'error', errMsg(e))
-  }
+  const anterior = upgradeBrain(row.brain)?.prueba?.nota ?? null
+  const examen = await examinar({
+    proyectoId,
+    brain,
+    anterior,
+    // Al leerlo todo desde cero, las preguntas automáticas también son nuevas.
+    renovar: !incremental,
+    fuentes: async () => (incremental ? [...(await listBrainDocsContent(proyectoId, 70_000)), ...docs] : docs),
+    pr,
+    meter,
+    log,
+  })
+  if (examen) brain.prueba = examen
 
   /* Cobertura: lo que se leyó y lo que no, a la vista */
   const ver = contarVerificacion(brain)
@@ -870,6 +913,16 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     return 'Parado'
   }
   log.ok('general', `Cerebro guardado · versión ${row.version + 1} · coste ${meter.u.cost_usd == null ? 'sin dato' : `${meter.u.cost_usd.toFixed(4)} $`}`)
+  // Leído todo desde cero: no queda nada de lo anterior sin decidir. Las normas ya aprobadas no se tocan.
+  if (!incremental && row.brain) {
+    const [propuestas, avisosViejos] = await Promise.all([
+      quitarPropuestasViejas(proyectoId, propuestasDeAhora).catch(() => 0),
+      cerrarAvisosAbiertos(proyectoId)
+        .then((ids) => ids.length)
+        .catch(() => 0),
+    ])
+    if (propuestas || avisosViejos) log.info('general', `Fuera lo del cerebro anterior: ${propuestas} propuestas sin decidir y ${avisosViejos} avisos de normas desactualizadas`)
+  }
   // Si el sistema cambió, las normas que ese cambio deja viejas quedan marcadas «posiblemente desactualizadas»
   const aviso = await avisarNormasDesactualizadas(proyectoId, row.brain, brain, row.version + 1)
   if (aviso.avisos) log.aviso('general', `${aviso.avisos} ${aviso.avisos === 1 ? 'norma queda' : 'normas quedan'} posiblemente desactualizada${aviso.avisos === 1 ? '' : 's'} por ${aviso.cambios} ${aviso.cambios === 1 ? 'cambio' : 'cambios'} en el sistema. Míralas en Normas.`)

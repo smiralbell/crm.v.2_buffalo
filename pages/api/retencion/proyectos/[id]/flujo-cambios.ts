@@ -7,6 +7,7 @@ import { assertRetencionEligible } from '@/lib/retencion/eligibility'
 import { classifyChange, notifyInbox, scanRepo, scanTareas } from '@/lib/retencion/qa/flow1'
 import { decideInbox, getFlow1Public, reactivateNorma, retireNorma, saveFlow1Config } from '@/lib/retencion/qa/store'
 import type { InboxItem } from '@/lib/retencion/qa/types'
+import { VaciarError, deshacerVaciado, ultimoVaciado, vaciarNormas } from '@/lib/retencion/vigilancia/normas-vaciar'
 
 const whatsappSchema = z.object({
   enabled: z.boolean(),
@@ -28,11 +29,15 @@ const postSchema = z.discriminatedUnion('action', [
   /** Quita una norma sin borrarla (se puede reactivar) */
   z.object({ action: z.literal('retirar'), code: z.string().trim().min(1).max(40) }),
   z.object({ action: z.literal('reactivar'), code: z.string().trim().min(1).max(40) }),
+  /** Deja las normas a cero (con doble confirmación en la pantalla; se puede deshacer) */
+  z.object({ action: z.literal('vaciar'), confirmacion: z.literal('VACIAR') }),
+  z.object({ action: z.literal('deshacer_vaciado'), id: z.string().regex(/^\d+$/) }),
 ])
 
 /**
  * Flujo 1 · pruebas de cambios.
- * GET: configuración, normas y bandeja · PATCH: configuración · POST: mejora manual, decidir o revisar ahora.
+ * GET: configuración, normas, bandeja y el último vaciado · PATCH: configuración
+ * POST: mejora manual, decidir, retirar, vaciar (o deshacerlo) y revisar ahora.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -43,7 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const eligible = await assertRetencionEligible(proyectoId)
     if (!eligible.ok) return res.status(eligible.status).json({ error: eligible.error })
 
-    if (req.method === 'GET') return res.status(200).json({ flow: await getFlow1Public(proyectoId) })
+    if (req.method === 'GET') return res.status(200).json({ flow: await getFlow1Public(proyectoId), vaciado: await ultimoVaciado(proyectoId).catch(() => null) })
 
     if (user.role !== 'admin') return res.status(403).json({ error: 'Solo administradores' })
 
@@ -72,6 +77,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const ok = body.action === 'retirar' ? await retireNorma(proyectoId, body.code) : await reactivateNorma(proyectoId, body.code)
         if (!ok) return res.status(409).json({ error: body.action === 'retirar' ? 'Esa norma no está activa' : 'Esa norma ya está activa' })
         return res.status(200).json({ flow: await getFlow1Public(proyectoId) })
+      }
+      if (body.action === 'vaciar' || body.action === 'deshacer_vaciado') {
+        try {
+          if (body.action === 'vaciar') await vaciarNormas(proyectoId, user.name || user.email || 'Administrador')
+          else await deshacerVaciado(proyectoId, body.id)
+        } catch (e) {
+          if (e instanceof VaciarError) return res.status(409).json({ error: e.message })
+          throw e
+        }
+        return res.status(200).json({ flow: await getFlow1Public(proyectoId), vaciado: await ultimoVaciado(proyectoId) })
       }
       const flow = await getFlow1Public(proyectoId)
       const out: { tareas?: number; repo?: string } = {}

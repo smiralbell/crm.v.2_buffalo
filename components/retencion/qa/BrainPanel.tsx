@@ -280,7 +280,7 @@ export default function BrainPanel({
               className={s.btn}
               disabled={starting}
               onClick={() => {
-                if (window.confirm('¿Leerlo todo otra vez desde cero? Cuesta bastante más que rastrear solo lo nuevo (mira la estimación en el nodo Araña).')) void start(true)
+                if (window.confirm('¿Leerlo todo otra vez desde cero? El cerebro, sus documentos, las preguntas automáticas y las propuestas sin decidir se sustituyen por los nuevos. Tus normas aprobadas y tus preguntas se quedan. Cuesta bastante más que rastrear solo lo nuevo.')) void start(true)
               }}
             >
               <RotateCw className="h-3.5 w-3.5" />
@@ -493,7 +493,7 @@ export default function BrainPanel({
                     <>
                       {brain && (
                         <p className="rounded-2xl bg-emerald-50 px-3 py-2 text-[13px] text-emerald-900">
-                          <b>Volver a rastrear</b> lee solo lo nuevo desde la versión {b?.version}: los commits nuevos del repositorio (solo los archivos que cambiaron) y lo que haya cambiado en el CRM o en el MCP. Lo demás se conserva y se junta con lo nuevo. Si no hay nada nuevo, no gasta IA.
+                          <b>Volver a rastrear</b> lee solo lo nuevo desde la versión {b?.version}: los commits nuevos del repositorio (solo los archivos que cambiaron) y lo que haya cambiado en el CRM o en el MCP. Lo demás se conserva y se junta con lo nuevo. Si no hay nada nuevo, solo vuelve a hacer el examen.
                         </p>
                       )}
                       <button

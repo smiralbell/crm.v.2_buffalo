@@ -40,6 +40,7 @@ Reglas:
 - HERRAMIENTAS: efecto_real = true si hace algo en el mundo (envía correos o WhatsApp, crea citas, da de alta en un CRM, transfiere llamadas, cobra…).
 - FLUJOS: procesos de negocio de principio a fin (cualificación, derivación, cita, seguimiento…) con sus pasos.
 - MODELOS: modelos de IA, voces y servicios de transcripción (tipo llm, voz u otro).
+- CONOCIMIENTO: los datos del negocio con los que el agente contesta al cliente. Es lo que más se pierde y lo que más se pregunta: productos y servicios, requisitos, importes mínimos y máximos, porcentajes, precios y comisiones, plazos, zonas y localidades, documentación que se pide, horarios, direcciones y preguntas frecuentes. Una entrada por tema (p. ej. «Préstamo para particulares») y en "detalle" TODAS las cifras, condiciones y listas copiadas tal cual, aunque estén dentro de un prompt o del código. Nunca escribas «tiene varios requisitos» o «cubre varias zonas»: escríbelos uno a uno.
 - NORMAS: reglas de comportamiento concretas y comprobables (qué debe o no debe hacer, decir o enviar el agente), una por línea, con la condición incluida.
 - "fuentes": rutas de archivo, MCP o sistema de donde sale cada cosa. Usa la ruta tal cual aparece en la cabecera «--- ruta ---» del trozo.
 - "cita": una frase LITERAL (máximo 160 caracteres) copiada tal cual de la fuente que respalda lo más importante de ese elemento. Se comprobará contra el original: no la inventes, no la traduzcas ni la resumas. Si no hay una frase clara, déjala vacía.
@@ -179,7 +180,8 @@ function base(o: Record<string, unknown>) {
   const v: BrainItemBase['verificado'] = raw === 'si' ? 'si' : raw === 'parcial' ? 'parcial' : raw === 'no' ? 'no' : undefined
   return {
     nombre: str(o.nombre, 200),
-    detalle: str(o.detalle, DETAIL_MAX),
+    // El mismo tope que al juntar trozos: al releer un cerebro guardado no se le corta nada.
+    detalle: str(o.detalle, DETAIL_MAX * 3),
     fuentes: strArr(o.fuentes, 12, 200),
     ...(cita ? { cita } : {}),
     ...(v ? { verificado: v } : {}),

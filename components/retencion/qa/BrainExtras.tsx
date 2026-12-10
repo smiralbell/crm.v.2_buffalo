@@ -178,7 +178,7 @@ export function AutoCard({ auto, isAdmin, onChange }: { auto: AutoConfig; isAdmi
       </div>
       <p className="text-[13px] text-gray-600">
         {auto.enabled
-          ? `Cada día a las ${String(auto.hour).padStart(2, '0')}:00 (hora de Madrid) el cerebro compara el repositorio, el CRM y el MCP con su última versión y lee solo lo que cambió. Si no hay nada nuevo, no gasta IA.`
+          ? `Cada día a las ${String(auto.hour).padStart(2, '0')}:00 (hora de Madrid) el cerebro compara el repositorio, el CRM y el MCP con su última versión y lee solo lo que cambió. Haya cambios o no, el cerebro se vuelve a examinar y actualiza su nota (cuesta céntimos).`
           : 'Apagado: el cerebro solo se actualiza cuando tú lanzas el rastreo.'}
       </p>
       {auto.enabled && (
@@ -306,7 +306,7 @@ export function PruebaSheet({
   return (
     <>
       <p className="text-sm text-gray-600">
-        Tras cada rastreo el cerebro se examina: una IA contesta preguntas usando <b>solo</b> lo que el cerebro tiene guardado y otra compara con la respuesta correcta. Es la forma de saber si el cerebro sirve. Las preguntas se sacan de los propios documentos (con una frase literal de la fuente) y tú puedes añadir las tuyas.
+        En cada rastreo, haya cambios o no, el cerebro se examina: una IA contesta preguntas usando <b>solo</b> lo que el cerebro tiene guardado y otra compara con la respuesta correcta. Es la forma de saber si el cerebro sirve. Las preguntas se sacan de los propios documentos (con una frase literal de la fuente) y tú puedes añadir las tuyas.
       </p>
 
       {prueba ? (

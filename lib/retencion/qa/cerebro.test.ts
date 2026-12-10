@@ -169,6 +169,27 @@ describe('examen del cerebro', () => {
     expect(notaDe([])).toMatchObject({ nota: 0 })
   })
 
+  it('los datos del negocio llegan enteros al examen, aunque estén al final de un detalle largo', () => {
+    const detalle = `${'Condiciones generales. '.repeat(150)}El importe mínimo para particulares es 3.000 €.`
+    const brain = buildBrain(normalizeFacts({ conocimiento: [{ nombre: 'Préstamo para particulares', detalle }] }), {})
+    expect(detalle.length).toBeGreaterThan(3_000)
+    expect(cerebroParaExamen(brain)).toContain('3.000 €')
+  })
+
+  it('si no cabe todo, recorta antes cómo funciona por dentro que los datos', () => {
+    const brain = buildBrain(
+      normalizeFacts({
+        flujos: Array.from({ length: 20 }, (_, i) => ({ nombre: `Flujo ${i}`, detalle: 'x'.repeat(4_000) })),
+        conocimiento: [{ nombre: 'Taxi', detalle: `${'y'.repeat(5_000)} Se estudia hasta el 80 %.` }],
+      }),
+      {}
+    )
+    const texto = cerebroParaExamen(brain, 40_000)
+    expect(texto.length).toBeLessThanOrEqual(40_000)
+    expect(texto).toContain('hasta el 80 %')
+    expect(texto).toContain('Flujo 19')
+  })
+
   it('el cerebro se examina solo con lo que tiene guardado', async () => {
     const brain = buildBrain(emptyFacts(), { resumen: 'Atiende por WhatsApp de 9 a 18.', identidad: { negocio: 'Clínica Sol' } })
     expect(cerebroParaExamen(brain)).toContain('Atiende por WhatsApp')

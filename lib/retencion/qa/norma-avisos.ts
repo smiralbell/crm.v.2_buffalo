@@ -214,6 +214,19 @@ export async function ignorarAviso(proyectoId: string, id: string): Promise<bool
   return (r.rowCount ?? 0) > 0
 }
 
+/** Cierra todos los avisos abiertos (al leer el sistema desde cero o al vaciar las normas). Devuelve cuáles. */
+export async function cerrarAvisosAbiertos(proyectoId: string): Promise<string[]> {
+  await ensureAvisos()
+  const r = await query<{ id: string }>(`UPDATE retencion_qa_norma_avisos SET estado = 'ignorado' WHERE proyecto_id = $1 AND estado = 'abierto' RETURNING id::text`, [proyectoId])
+  return r.rows.map((x) => x.id)
+}
+
+export async function reabrirAvisos(proyectoId: string, ids: string[]): Promise<void> {
+  if (!ids.length) return
+  await ensureAvisos()
+  await query(`UPDATE retencion_qa_norma_avisos SET estado = 'abierto' WHERE proyecto_id = $1 AND id = ANY($2::bigint[])`, [proyectoId, ids])
+}
+
 async function guardarAvisos(proyectoId: string, version: number, avisos: ReturnType<typeof parseAvisos>, normas: Norma[]): Promise<void> {
   await ensureAvisos()
   for (const a of avisos) {

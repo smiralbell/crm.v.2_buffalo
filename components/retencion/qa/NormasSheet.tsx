@@ -3,6 +3,8 @@ import { Loader2 } from 'lucide-react'
 import s from './qa.module.css'
 import { readJson } from './http'
 import { AvisoCambio, SaludLinea, type useNormasSalud } from './NormaSalud'
+import VaciarNormas from './VaciarNormas'
+import type { Vaciado } from '@/lib/retencion/vigilancia/normas-vaciar'
 import type { Flow1Public, InboxItem } from '@/lib/retencion/qa/types'
 
 const ORIGEN: Record<InboxItem['origen'], string> = {
@@ -24,16 +26,20 @@ export default function NormasSheet({
   proyectoId,
   isAdmin,
   salud,
+  onCambio,
 }: {
   proyectoId: string
   isAdmin: boolean
   /** Números reales y avisos de cambio de cada norma */
   salud: ReturnType<typeof useNormasSalud>
+  /** Al vaciar o recuperar, para que el mapa se ponga al día */
+  onCambio?: () => void
 }) {
   const [flow, setFlow] = useState<Flow1Public | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState('')
   const [verInactivas, setVerInactivas] = useState(false)
+  const [vaciado, setVaciado] = useState<Vaciado | null>(null)
 
   const api = `/api/retencion/proyectos/${proyectoId}/flujo-cambios`
 
@@ -43,6 +49,7 @@ export default function NormasSheet({
       const d = await readJson<any>(res)
       if (!res.ok) throw new Error(d.error || 'Error al cargar')
       setFlow(d.flow as Flow1Public)
+      setVaciado((d.vaciado as Vaciado | null) ?? null)
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error')
     }
@@ -61,8 +68,12 @@ export default function NormasSheet({
       if (!res.ok) throw new Error(d.error || 'Error')
       if (d.flow) setFlow(d.flow as Flow1Public)
       else await load()
+      if (d.vaciado !== undefined) setVaciado((d.vaciado as Vaciado | null) ?? null)
+      onCambio?.()
+      return true
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error')
+      return false
     } finally {
       setBusy(null)
     }
@@ -136,6 +147,16 @@ export default function NormasSheet({
         <button type="button" className="self-start text-[13px] text-gray-500 underline-offset-2 hover:underline" onClick={() => setVerInactivas((v) => !v)}>
           {verInactivas ? 'Ocultar las retiradas y sustituidas' : `Ver las retiradas y sustituidas (${otras.length})`}
         </button>
+      )}
+      {isAdmin && (
+        <VaciarNormas
+          activas={activas.length}
+          hayAlgo={flow.normas.length > 0 || flow.inbox_pendientes > 0}
+          ultimo={vaciado}
+          busy={busy === 'vaciar'}
+          onVaciar={() => call('vaciar', { action: 'vaciar', confirmacion: 'VACIAR' })}
+          onDeshacer={(id) => call('vaciar', { action: 'deshacer_vaciado', id })}
+        />
       )}
     </>
   )

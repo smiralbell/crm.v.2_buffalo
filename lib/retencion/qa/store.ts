@@ -584,6 +584,19 @@ export async function replaceAutoPreguntas(proyectoId: string, list: { pregunta:
   for (const p of list) await addPregunta(proyectoId, { ...p, origen: 'auto' })
 }
 
+/**
+ * Tras leer el sistema desde cero: se quitan las propuestas de normas del cerebro anterior que nadie había
+ * decidido y que el nuevo ya no dice. Las aprobadas, descartadas o pasadas al filtro no se tocan.
+ */
+export async function quitarPropuestasViejas(proyectoId: string, vigentes: string[]): Promise<number> {
+  await ensureQaTables()
+  const { rowCount } = await query(
+    `DELETE FROM retencion_qa_inbox WHERE proyecto_id = $1 AND origen = 'cerebro' AND estado = 'pendiente' AND NOT (COALESCE(origen_ref, '') = ANY($2::text[]))`,
+    [proyectoId, vigentes]
+  )
+  return rowCount ?? 0
+}
+
 export type BrainDoc = { fuente: string; ruta: string; contenido: string }
 
 /**
@@ -743,7 +756,8 @@ function toNorma(r: RuleRow): Norma {
 export async function listNormas(proyectoId: string): Promise<Norma[]> {
   await ensureQaTables()
   const { rows } = await query<RuleRow>(
-    `SELECT * FROM retencion_qa_rules WHERE proyecto_id = $1 ORDER BY estado ASC, code ASC`,
+    // Las vaciadas no se enseñan ni cuentan (se pueden recuperar deshaciendo el vaciado).
+    `SELECT * FROM retencion_qa_rules WHERE proyecto_id = $1 AND estado <> 'vaciada' ORDER BY estado ASC, code ASC`,
     [proyectoId]
   )
   return rows.map(toNorma)
@@ -776,7 +790,7 @@ function toInbox(r: InboxRow): InboxItem {
 export async function listInbox(proyectoId: string): Promise<InboxItem[]> {
   await ensureQaTables()
   const { rows } = await query<InboxRow>(
-    `SELECT * FROM retencion_qa_inbox WHERE proyecto_id = $1
+    `SELECT * FROM retencion_qa_inbox WHERE proyecto_id = $1 AND estado <> 'vaciada'
      ORDER BY (estado = 'pendiente') DESC, created_at DESC LIMIT 200`,
     [proyectoId]
   )

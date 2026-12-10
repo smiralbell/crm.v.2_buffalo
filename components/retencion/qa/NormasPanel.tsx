@@ -38,6 +38,7 @@ const PASOS_TUTORIAL: { t: string; d: string }[] = [
   { t: '7 · Avisos de «posiblemente desactualizada»', d: 'El cerebro se rastrea cada día. Si cambia algo del sistema (una herramienta nueva o quitada, otro flujo, otro horario) y eso afecta a una norma, se marca en ámbar con qué cambió y por qué. No se toca nada sola: la reescribes, la retiras o ignoras el aviso. Si cambias la norma, el aviso desaparece.' },
   { t: '8 · Historial', d: 'El botón «Historial» lista las últimas ejecuciones del filtro. Al elegir una, el mapa enseña lo que dio cada nodo entonces: cuántas fuentes entraron, qué hizo cada paso del filtro (con su coste) y qué normas y referencias salieron. «Volver al actual» te devuelve al estado de ahora.' },
   { t: '9 · Salidas: «Normas» y «Referencias»', d: 'Las normas activas llegan a Vigilancia con su contexto. Las referencias no se valoran: solo ayudan al auditor a entender el sistema (por ejemplo, a dónde llega un error). El nodo Normas solo enseña las ya aprobadas: lo nuevo nunca llega a él sin pasar por el filtro. Un cambio suelto se apunta en «A mano».' },
+  { t: '10 · Empezar de cero', d: 'En el nodo Normas, debajo de la lista, «Vaciar todas las normas» quita las normas, las referencias y las propuestas por decidir. Pide confirmación dos veces. Tus textos y tareas se quedan para volver a filtrarlos, y ahí mismo tienes «Deshacer».' },
 ]
 
 function Tutorial({ onClose }: { onClose: () => void }) {
@@ -417,7 +418,15 @@ export default function NormasPanel({
                 <p className="text-sm text-gray-600">
                   Aquí solo están las normas ya aprobadas: las que la vigilancia comprueba en cada conversación. Todo lo nuevo (lo que añades a mano, las tareas y lo que proponen el cerebro y Vigilancia) pasa antes por el filtro, y nada cuenta hasta que lo apruebas ahí.
                 </p>
-                <NormasSheet proyectoId={proyectoId} isAdmin={isAdmin} salud={salud} />
+                <NormasSheet
+                  proyectoId={proyectoId}
+                  isAdmin={isAdmin}
+                  salud={salud}
+                  onCambio={() => {
+                    void nf.load()
+                    void salud.reload()
+                  }}
+                />
               </>
             )}
             {replay && isNormasModo(sheet) && sheet !== 'filtro' && (

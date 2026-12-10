@@ -57,3 +57,14 @@ CREATE TABLE IF NOT EXISTS retencion_norma_pruebas (
   finished_at  TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS retencion_norma_pruebas_proyecto ON retencion_norma_pruebas (proyecto_id, started_at DESC);
+
+-- «Vaciar todas las normas»: cómo estaba todo antes de vaciar, para poder deshacerlo.
+CREATE TABLE IF NOT EXISTS retencion_norma_vaciados (
+  id           BIGSERIAL PRIMARY KEY,
+  proyecto_id  UUID NOT NULL,
+  datos        JSONB NOT NULL,
+  autor        TEXT,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deshecho_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS retencion_norma_vaciados_proyecto ON retencion_norma_vaciados (proyecto_id, created_at DESC);
