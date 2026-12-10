@@ -6,7 +6,8 @@ import { nombreDeCliente } from '@/lib/retencion/empresa'
 import { elegirRevision } from './consulta'
 import { renderDailyPdf, renderWeeklyPdf, type PdfFile } from './pdf'
 import { digestLine } from './semaforo'
-import { aTelegram, mensajeParte, pieParte } from './mensaje'
+import { aTelegram, avisoContradicciones, mensajeParte, pieParte } from './mensaje'
+import { contradiccionesPendientes } from './normas-store'
 import {
   claimDigest,
   getPrograma,
@@ -209,6 +210,7 @@ async function diasSinParte(proyectoId: string, previo: string | null, yesterday
 /**
  * Arma el parte y lo manda: UN mensaje por empresa, a los socios (según sus reglas de avisos) y a los números
  * elegidos de cada cliente. A un socio que además está en esos números no le llega dos veces.
+ * Si hay normas que se contradicen, los socios lo ven en ese mismo mensaje.
  */
 async function enviarParte(o: { projects: { proyecto_id: string; name: string }[]; yesterday: string; previo: string | null; semanalHoy: boolean }): Promise<void> {
   const { projects, yesterday } = o
@@ -221,7 +223,9 @@ async function enviarParte(o: { projects: { proyecto_id: string; name: string }[
     const huecos = await diasSinParte(p.proyecto_id, o.previo, yesterday).catch(() => null)
     const cuerpo = await parteDe(p.name, yesterday, run, { huecos })
     const enlace = enlaceDe(p.proyecto_id)
-    const conPie = (puedePreguntar: boolean) => [cuerpo, pieParte({ empresa: p.name, run, puedePreguntar, enlace: puedePreguntar ? enlace : null, semanal: o.semanalHoy })].filter(Boolean).join('\n\n')
+    const contradicciones = avisoContradicciones(await contradiccionesPendientes(p.proyecto_id).catch(() => []))
+    const conPie = (socio: boolean) =>
+      [cuerpo, socio ? contradicciones : '', pieParte({ empresa: p.name, run, puedePreguntar: socio, enlace: socio ? enlace : null, semanal: o.semanalHoy })].filter(Boolean).join('\n\n')
     if (run) {
       // Se apunta en la ejecución lo que salió por el nodo WhatsApp (para verlo desde el Historial)
       await setRunNodos(run.id, {
@@ -248,7 +252,8 @@ async function enviarParte(o: { projects: { proyecto_id: string; name: string }[
     // Los socios ya lo reciben por sus avisos: a ellos no se les manda otra vez por la lista de números
     const otros = cfg.wa_numeros.filter((x) => !(cfg.wa_socios && isWhatsAppAgentEnabled() && isAllowedWhatsAppNumber(x)))
     if (otros.length) {
-      await sendToNumbers(otros, cuerpo, pieParte({ empresa: p.name, run, puedePreguntar: true, semanal: o.semanalHoy }))
+      // La segunda parte (contradicciones y órdenes al agente) solo les llega a los números que son de socios
+      await sendToNumbers(otros, cuerpo, [contradicciones, pieParte({ empresa: p.name, run, puedePreguntar: true, semanal: o.semanalHoy })].filter(Boolean).join('\n\n'))
       await recordarParte(otros.filter(isAllowedWhatsAppNumber), conPie(true), false)
     }
   }

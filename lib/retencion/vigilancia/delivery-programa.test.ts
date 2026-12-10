@@ -11,10 +11,12 @@ const m = vi.hoisted(() => ({
   saveMessage: vi.fn(),
   send: vi.fn(),
   getVigConfig: vi.fn(),
+  contradicciones: vi.fn(),
   socios: new Set<string>(),
 }))
 
 vi.mock('@/lib/db', () => ({ query: m.query }))
+vi.mock('./normas-store', () => ({ contradiccionesPendientes: m.contradicciones }))
 vi.mock('@/lib/retencion/qa/store', () => ({ listNormas: vi.fn(async () => []) }))
 vi.mock('@/lib/ops-alerts', () => ({ crmPublicBaseUrl: () => 'https://crm.test', telegramChatIds: () => [] }))
 vi.mock('@/lib/notifications/notify', () => ({ notify: m.notify }))
@@ -68,6 +70,7 @@ beforeEach(() => {
   m.getVigConfig.mockResolvedValue({ wa_socios: true, wa_numeros: [] })
   m.saveMessage.mockResolvedValue(undefined)
   m.send.mockResolvedValue(undefined)
+  m.contradicciones.mockResolvedValue([])
   m.socios.clear()
 })
 
@@ -131,6 +134,34 @@ describe('el parte sale cuando toca', () => {
     const text: string = m.notify.mock.calls[0][0].text
     expect(text).toContain('«informe Vicente»')
     expect(text).toContain('Vicente')
+  })
+
+  it('si hay normas que se contradicen, los socios lo ven y el cliente no', async () => {
+    m.socios.add('34600000001')
+    m.getVigConfig.mockResolvedValue({ wa_socios: true, wa_numeros: ['34611111111'] })
+    m.contradicciones.mockResolvedValue(['Una pide tratar de usted y la otra tutear.'])
+    await runDueVigilancia(madrid('2026-12-09T08:30:00'))
+    expect(m.contradicciones).toHaveBeenCalledWith('p1')
+    const socios: string = m.notify.mock.calls[0][0].text
+    expect(socios).toContain('1 contradicción en las normas por decidir')
+    expect(socios).toContain('Una pide tratar de usted y la otra tutear.')
+    expect(m.send.mock.calls.map((c) => c[0])).toEqual(['34611111111'])
+    expect(m.send.mock.calls[0][1]).not.toContain('contradicción')
+  })
+
+  it('un socio que está en los números del cliente también recibe el aviso', async () => {
+    m.socios.add('34600000001')
+    m.getVigConfig.mockResolvedValue({ wa_socios: false, wa_numeros: ['34600000001'] })
+    m.contradicciones.mockResolvedValue(['Dos precios distintos para la consulta.'])
+    await runDueVigilancia(madrid('2026-12-09T08:30:00'))
+    expect(m.send.mock.calls[0][1]).toContain('Dos precios distintos para la consulta.')
+  })
+
+  it('si no se pueden leer las contradicciones, el parte sale igual', async () => {
+    m.contradicciones.mockRejectedValue(new Error('sin base de datos'))
+    await runDueVigilancia(madrid('2026-12-09T08:30:00'))
+    expect(m.notify).toHaveBeenCalledTimes(1)
+    expect(m.notify.mock.calls[0][0].text).not.toContain('contradicci')
   })
 
   it('cada empresa va en su propio mensaje', async () => {

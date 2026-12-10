@@ -154,6 +154,23 @@ export function mensajeParte(o: DatosMensaje): string {
   return montar()
 }
 
+/**
+ * Las normas que se contradicen y esperan que alguien decida (una explicación por punto). Es cosa nuestra,
+ * no del cliente: solo va a los socios.
+ */
+export function avisoContradicciones(explicaciones: string[]): string {
+  const total = explicaciones.length
+  if (!total) return ''
+  const distintas = Array.from(new Set(explicaciones.map((x) => x.trim()).filter(Boolean)))
+  const resto = distintas.length - 3
+  return [
+    `🚨 *${n(total, 'contradicción', 'contradicciones')} en las normas por decidir*`,
+    ...distintas.slice(0, 3).map((x) => `• ${recortar(x, 160)}`),
+    ...(resto > 0 ? [`• …y ${resto} más`] : []),
+    'Elige cuál vale en el CRM: Sistema → Configurar → Normas.',
+  ].join('\n')
+}
+
 /** El final del mensaje: cómo seguir. Las órdenes al agente solo van a quien puede contestarle. */
 export function pieParte(o: { empresa: string; run: VigRun | null; puedePreguntar: boolean; enlace?: string | null; semanal?: boolean }): string {
   const clave = o.empresa.split(/\s+/)[0]

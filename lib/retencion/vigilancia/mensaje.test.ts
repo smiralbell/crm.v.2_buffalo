@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ponerNombres } from '@/lib/retencion/empresa'
-import { aTelegram, mensajeParte, normasQueMasFallan, pieParte, recortar } from './mensaje'
+import { aTelegram, avisoContradicciones, mensajeParte, normasQueMasFallan, pieParte, recortar } from './mensaje'
 import type { ConvReview, VigRun } from './types'
 
 const conv = (p: Partial<ConvReview> = {}): ConvReview => ({
@@ -113,5 +113,19 @@ describe('el nombre de cada cliente', () => {
       { proyecto_id: 'b', proyecto: 'Chat', empresa: 'Elías' },
     ])
     expect(r.map((x) => x.name)).toEqual(['Elías (Voz)', 'Elías (Chat)'])
+  })
+})
+
+describe('aviso de normas que se contradicen', () => {
+  it('sin contradicciones no dice nada', () => {
+    expect(avisoContradicciones([])).toBe('')
+  })
+
+  it('dice cuántas hay, en qué chocan y dónde decidirlo, sin repetir la misma frase', () => {
+    const t = avisoContradicciones(['Usted contra tú.', 'Usted contra tú.', 'Dos precios.', 'Dos horarios.', 'Dos direcciones.'])
+    expect(t).toContain('5 contradicciones en las normas por decidir')
+    expect(t.match(/Usted contra tú/g)).toHaveLength(1)
+    expect(t).toContain('…y 1 más')
+    expect(t).toContain('Sistema → Configurar → Normas')
   })
 })

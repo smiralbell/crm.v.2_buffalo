@@ -1,5 +1,6 @@
 import { query } from '@/lib/db'
 import { ensureQaTables } from '@/lib/retencion/qa/store'
+import { conChoque } from './normas-choques'
 import { propuestasATextos } from './normas-filtro'
 import type { Fuente, Referencia, UnifItem, UnifModo, UnifRun, UnifStats } from './normas-filtro'
 
@@ -326,6 +327,17 @@ export async function getUnif(proyectoId: string, id: string): Promise<UnifRun |
   await ensureNormasTables()
   const { rows } = await query<Row>(`SELECT * FROM retencion_norma_unif WHERE proyecto_id = $1 AND id = $2`, [proyectoId, id])
   return rows[0] ? toUnif(rows[0]) : null
+}
+
+/** Lo que se contradice y espera que alguien decida: una explicación por punto del último filtrado terminado. */
+export async function contradiccionesPendientes(proyectoId: string): Promise<string[]> {
+  await ensureNormasTables()
+  const { rows } = await query<{ items: UnifItem[] }>(
+    `SELECT items FROM retencion_norma_unif WHERE proyecto_id = $1 AND status = 'ok' ORDER BY started_at DESC LIMIT 1`,
+    [proyectoId]
+  )
+  const items = rows[0]?.items
+  return conChoque(Array.isArray(items) ? items : []).map((i) => i.choques![0].explicacion)
 }
 
 export async function saveUnifItems(id: string, items: UnifItem[]): Promise<void> {
