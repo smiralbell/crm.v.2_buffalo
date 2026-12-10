@@ -12,7 +12,7 @@ import { buildPackage, testConnection } from '@/lib/blog/publish'
 import { ftpConfigured } from '@/lib/blog/ftp'
 import { articleHtml, indexHtml, type ImageResolver } from '@/lib/blog/render'
 import { findNews, proposeTopics } from '@/lib/blog/research'
-import { reshuffleWeek } from '@/lib/blog/schedule'
+import { moveToDate, reshuffleWeek } from '@/lib/blog/schedule'
 import { runChecks, slugify } from '@/lib/blog/seo'
 import * as store from '@/lib/blog/store'
 import type { BlogRules, BlogSettings, Post, RunLog, Slot, Topic } from '@/lib/blog/types'
@@ -310,6 +310,32 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         log(post, 'Aprobado', post.scheduledAt ? `Se publicará el ${new Date(post.scheduledAt).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })}` : undefined, by)
         await store.put('posts', post)
         return res.status(200).json({ post, message: post.scheduledAt ? 'Aprobado. Se publicará y subirá a la web solo en su fecha.' : 'Aprobado. Usa «Publicar ahora» si quieres que salga hoy.' })
+      }
+      if (c === 'reschedule' && req.method === 'POST') {
+        if (post.status === 'publicado') return res.status(400).json({ error: 'Ya está publicado: no se le puede cambiar la fecha.' })
+        if (post.status === 'rechazado') return res.status(400).json({ error: 'Está descartado. Pulsa «Recuperar» antes de programarlo.' })
+        if (isRunning(post.id)) return res.status(400).json({ error: 'La IA está trabajando en este artículo. Espera a que termine.' })
+        const approve = req.body.approve === true
+        if (approve && !post.body) return res.status(400).json({ error: 'El artículo todavía no tiene texto' })
+        try {
+          await moveToDate(post, String(req.body.date || ''), String(req.body.time || ''))
+        } catch (e) {
+          return res.status(400).json({ error: e instanceof Error ? e.message : 'No se pudo cambiar la fecha' })
+        }
+        if (approve) {
+          post.body = stripSergiPlaceholders(post.body)
+          post.status = 'aprobado'
+        }
+        const when = new Date(post.scheduledAt!).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+        log(post, approve ? 'Aprobado y programado' : 'Fecha cambiada', when, by)
+        await store.put('posts', post)
+        const message =
+          post.status !== 'aprobado'
+            ? `Fecha cambiada al ${when}. Falta aprobarlo para que se publique.`
+            : s.enabled
+              ? `Programado: se publicará solo el ${when}.`
+              : `Programado para el ${when}, pero el piloto automático está en pausa: actívalo en el Inicio del blog o no saldrá solo.`
+        return res.status(200).json({ post, message })
       }
       if (c === 'reject' && req.method === 'POST') {
         post.status = 'rechazado'

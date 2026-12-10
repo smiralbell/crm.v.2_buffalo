@@ -13,7 +13,7 @@
  * haya tiempo de investigar, redactar y revisar antes de la fecha.
  */
 import * as store from './store'
-import type { BlogSettings, Slot } from './types'
+import type { BlogSettings, Post, Slot } from './types'
 
 const DAY = 24 * 3600 * 1000
 
@@ -146,6 +146,42 @@ export async function slotOnDay(date: string, time = '10:00'): Promise<Slot> {
     locked: true,
   }
   await store.put('slots', slot)
+  return slot
+}
+
+/**
+ * Mueve un artículo al día y la hora que elija una persona (hora de Madrid).
+ * La fecha queda fijada: volver a sortear la semana no la cambia.
+ * - Si ese día hay un hueco libre, lo ocupa (y suelta el que tenía).
+ * - Si no, se lleva su propio hueco a la nueva fecha, o crea uno.
+ * No guarda el artículo: solo le pone `scheduledAt`.
+ */
+export async function moveToDate(post: Post, date: string, time: string, now = new Date()): Promise<Slot> {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+  const hour = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time)
+  if (!day || !hour) throw new Error('Elige un día y una hora válidos.')
+  const at = zonedToUtc(Number(day[1]), Number(day[2]), Number(day[3]), Number(hour[1]), Number(hour[2]), 'Europe/Madrid')
+  if (Number.isNaN(at.getTime()) || zonedDay(at.toISOString()) !== date) throw new Error('Elige un día y una hora válidos.')
+  if (at <= now) throw new Error('Esa fecha ya ha pasado. Elige un día y una hora futuros.')
+
+  const slots = (await store.list<Slot>('slots')).sort((a, b) => a.at.localeCompare(b.at))
+  const own = slots.filter((s) => s.postId === post.id)
+  const free = slots.find((s) => !s.postId && zonedDay(s.at) === date)
+  const slot: Slot = free || own[0] || { id: store.newId('slot-'), at: '', week: '', kind: 'normal' }
+
+  for (const old of own) {
+    if (old.id === slot.id) continue
+    // Un hueco pasado y vacío ya no sirve; uno futuro se queda libre para otro tema
+    if (new Date(old.at) <= now) await store.remove('slots', old.id)
+    else {
+      delete old.postId
+      await store.put('slots', old)
+    }
+  }
+
+  Object.assign(slot, { at: at.toISOString(), week: isoWeek(at), locked: true, postId: post.id })
+  await store.put('slots', slot)
+  post.scheduledAt = slot.at
   return slot
 }
 

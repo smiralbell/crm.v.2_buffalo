@@ -9,6 +9,8 @@ import { requireAuth } from '@/lib/auth'
 import type { Post, Theme } from '@/lib/blog/types'
 import { cn } from '@/lib/utils'
 import RichEditor from '@/components/blog/RichEditor'
+import CambiarFecha from '@/components/blog/CambiarFecha'
+import TutorialButton from '@/components/marketing/TutorialButton'
 import { CategorySelect } from '@/components/blog/Categories'
 import { api, Field, fmt, Info, inputCls, KIND_NAMES, Notice, Panel, Pill, registerThemes, Segmented, StatusPill, ThemePill } from '@/components/blog/shared'
 
@@ -21,6 +23,13 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
   }
   return { props: {} }
 }
+
+const TUTORIAL = [
+  { title: 'Revisa el artículo', body: <p>En el centro ves cómo quedará en la web. En «Escribir» puedes cambiar el texto y pulsar «Guardar». A la izquierda están las normas SEO: en verde las que cumple.</p> },
+  { title: 'Elige cuándo sale', body: <p>Pulsa «Cambiar fecha», pon el día y la hora de España y elige «Aprobar y programar». Con «Solo cambiar la fecha» se mueve en el calendario, pero no se publica hasta que lo apruebes.</p> },
+  { title: 'Aprobar o publicar ya', body: <p>«Aprobar» lo publica solo en la fecha que tiene puesta; si esa fecha ya pasó, sale en unos minutos, así que cámbiala antes. «Publicar ahora» lo saca en este momento.</p> },
+  { title: 'Piloto automático', body: <p>Los artículos aprobados solo salen por su cuenta con el piloto automático encendido. Se activa en el Inicio del blog.</p> },
+]
 
 /** Fases que se enseñan mientras la IA trabaja, con el evento del historial que marca cada una. */
 const PHASES: [string, string][] = [
@@ -146,6 +155,18 @@ export default function BlogPostPage() {
                   <Info>Lo dais por bueno. Se publica y se sube a la web solo, en su fecha del calendario. Si queréis que salga ya, usad «Publicar ahora».</Info>
                 </span>
               )}
+              {!live && post.status !== 'rechazado' && (
+                <CambiarFecha
+                  post={post}
+                  hasText={!!post.body}
+                  disabled={!!busy || working || dirty}
+                  onDone={(r) => {
+                    setPost(r.post)
+                    setErr('')
+                    setMsg(r.message)
+                  }}
+                />
+              )}
               {!live && post.body && post.status !== 'rechazado' && (
                 <Button size="sm" variant={post.status === 'aprobado' ? 'default' : 'outline'} className="rounded-xl" disabled={!!busy || working || dirty} onClick={() => confirm('¿Publicarlo ahora en buffaloia.com, sin esperar a su fecha?') && act('publish', '/publish')}>
                   {busy === 'publish' && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Publicar ahora
@@ -179,6 +200,7 @@ export default function BlogPostPage() {
                 <Button size="sm" variant="ghost" className="rounded-xl text-gray-500" disabled={!!busy || working} onClick={() => { const reason = prompt('¿Por qué lo descartas? (opcional)'); if (reason !== null) void act('reject', '/reject', { reason }) }}>Descartar</Button>
               ) : null}
               <Button size="sm" variant="ghost" className="rounded-xl text-gray-400" disabled={!!busy || working} onClick={() => confirm('¿Eliminar el artículo para siempre?') && act('delete', '/delete')}>Eliminar</Button>
+              <TutorialButton title="Cómo funciona un artículo" intro="Cuatro pasos para revisarlo y programarlo." steps={TUTORIAL} />
             </div>
           </div>
         </div>

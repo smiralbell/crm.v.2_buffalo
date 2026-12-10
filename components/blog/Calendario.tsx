@@ -4,6 +4,7 @@ import { CalendarPlus, ChevronLeft, ChevronRight, ListOrdered, Loader2, Lock, Ne
 import { Button } from '@/components/ui/button'
 import type { Slot } from '@/lib/blog/types'
 import { cn } from '@/lib/utils'
+import CambiarFecha from './CambiarFecha'
 import { api, fmt, Info, Notice, Pill, STATUS, StatusPill, THEME_COLOR, THEME_NAMES, ThemePill, time } from './shared'
 import type { PostLite, TabProps } from './types'
 
@@ -30,6 +31,7 @@ export default function Calendario({ state, reload, onNewArticle }: TabProps) {
   const [selected, setSelected] = useState<string | null>(null)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  const [ok, setOk] = useState('')
 
   const byId = useMemo(() => new Map(posts.map((p) => [p.id, p])), [posts])
 
@@ -61,6 +63,7 @@ export default function Calendario({ state, reload, onNewArticle }: TabProps) {
   const call = async (key: string, path: string, body: unknown = {}) => {
     setBusy(key)
     setErr('')
+    setOk('')
     try {
       await api(path, { body })
       await reload()
@@ -83,7 +86,7 @@ export default function Calendario({ state, reload, onNewArticle }: TabProps) {
           <Button variant="outline" size="icon" className="h-9 w-9 rounded-xl" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ChevronLeft className="h-4 w-4" /></Button>
           <div className="min-w-[200px] text-center">
             <p className="text-lg font-semibold capitalize text-gray-900">{month.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })}</p>
-            <p className="inline-flex items-center gap-1.5 text-xs text-gray-500">{monthCount} artículos este mes <Info side="bottom">Cada tarjeta es una fecha reservada: hora, color de su categoría y punto de su estado. Púlsala para abrir el artículo, fijar la fecha, pasarla a actualidad o quitarla. Al pasar el ratón por una semana aparece el botón para volver a sortear sus días y horas.</Info></p>
+            <p className="inline-flex items-center gap-1.5 text-xs text-gray-500">{monthCount} artículos este mes <Info side="bottom">Cada tarjeta es una fecha reservada: hora, color de su categoría y punto de su estado. Púlsala para abrir el artículo, cambiar su día y hora, fijar la fecha, pasarla a actualidad o quitarla. Al pasar el ratón por una semana aparece el botón para volver a sortear sus días y horas.</Info></p>
           </div>
           <Button variant="outline" size="icon" className="h-9 w-9 rounded-xl" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ChevronRight className="h-4 w-4" /></Button>
           <Button variant="ghost" size="sm" className="rounded-xl" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>Hoy</Button>
@@ -99,6 +102,7 @@ export default function Calendario({ state, reload, onNewArticle }: TabProps) {
         {settings.schedule.minPerWeek}-{settings.schedule.maxPerWeek} artículos por semana en días y horas aleatorios. Pulsa <b>+</b> en cualquier día para crear un artículo ahí, aunque el piloto esté en pausa. Los huecos vacíos se rellenan solos con el siguiente tema de la cola.
       </p>
       {err && <Notice tone="error">{err}</Notice>}
+      {ok && <Notice tone="ok">{ok}</Notice>}
       {monthCount === 0 && (
         <Notice>
           Este mes no tiene fechas reservadas{settings.schedule.startDate ? ` (el plan automático empieza el ${new Date(settings.schedule.startDate + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })})` : ''}.
@@ -227,6 +231,22 @@ export default function Calendario({ state, reload, onNewArticle }: TabProps) {
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {sel.post && <Link href={`/blog/${sel.post.id}`}><Button size="sm" className="rounded-xl">Abrir artículo</Button></Link>}
+            {sel.post && !['publicado', 'rechazado'].includes(sel.post.status) && (
+              <CambiarFecha
+                key={sel.post.id}
+                post={sel.post}
+                hasText={sel.post.words > 0}
+                disabled={!!busy}
+                onDone={(r) => {
+                  const at = new Date(r.post.scheduledAt!)
+                  setMonth(new Date(at.getFullYear(), at.getMonth(), 1))
+                  setSelected(null)
+                  setErr('')
+                  setOk(r.message)
+                  void reload()
+                }}
+              />
+            )}
             {sel.slot && (
               <>
                 {!sel.post && (

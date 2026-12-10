@@ -196,7 +196,7 @@ const CRM_NODES: MapNode[] = [
     id: 'm-blog', label: 'Blog', sub: 'artículos con IA', group: 'subs', ring: 2, parent: 'm-marketing',
     logo: { icon: Newspaper, color: BRAND.buffalo },
     what: 'Escribe, programa y publica artículos del blog con IA.',
-    data: ['Texto con OpenRouter, imágenes con OpenAI u OpenRouter', 'Publica por FTP en cdmon'],
+    data: ['Texto con OpenRouter, imágenes con OpenAI u OpenRouter', 'Cada artículo sale solo o en el día y la hora que elijas («Cambiar fecha»)', 'Publica por FTP en cdmon'],
     href: '/marketing?tab=blog', links: ['openrouter', 'openai', 'cdmon'],
   },
   {
