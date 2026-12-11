@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Check, ChevronDown, Eye, EyeOff, Filter, Loader2, RefreshCw, Search, Sparkles, Square, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChevronDown, Eye, EyeOff, Filter, Loader2, RefreshCw, Search, Sparkles, Square, Trash2 } from 'lucide-react'
 import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
 import { usd } from './BrainPanel'
 import CambiosRepoSheet from './CambiosRepoSheet'
 import CopiarRegistro from './CopiarRegistro'
-import ProbarNorma, { SaludLinea, type useNormasSalud } from './NormaSalud'
+import FiltroResultado from './FiltroResultado'
+import type { useNormasSalud } from './NormaSalud'
 import type { CambiosRepo } from '@/lib/retencion/vigilancia/cambios-sync'
-import { conChoque, esPuntoDeActiva } from '@/lib/retencion/vigilancia/normas-choques'
-import { UNIF_PASOS, type Eleccion, type Fuente, type Referencia, type UnifDecision, type UnifItem, type UnifPaso, type UnifRun, type UnifTipo } from '@/lib/retencion/vigilancia/normas-filtro'
+import { conChoque } from '@/lib/retencion/vigilancia/normas-choques'
+import { grupoDe } from '@/lib/retencion/vigilancia/normas-juez'
+import { UNIF_PASOS, type Fuente, type Referencia, type UnifPaso, type UnifRun } from '@/lib/retencion/vigilancia/normas-filtro'
 
 export type NormasFuentesData = {
   fuentes: Fuente[]
@@ -93,8 +95,8 @@ export function useNormasFuentes(proyectoId: string) {
     propuestasPasadas: fuentes.filter((f) => f.tipo === 'propuestas').length,
     usadas: data?.filtro.usadas ?? 0,
     fuera: (data?.filtro.repetidas.length ?? 0) + (data?.filtro.vacias.length ?? 0) + (data?.filtro.fuera.length ?? 0),
-    // Lo que ya está bien («sin cambios») no espera ninguna decisión
-    porDecidir: data?.unif?.status === 'ok' ? items.filter((i) => i.decision === 'pendiente' && (i.accion !== 'ya_existe' || i.choques?.length)).length : 0,
+    // Lo que el filtro no ha podido decidir solo
+    porDecidir: data?.unif?.status === 'ok' ? items.filter((i) => grupoDe(i) === 'preguntar').length : 0,
     referencias: data?.referencias.length ?? 0,
     normas: data?.normas_activas ?? 0,
   }
@@ -102,36 +104,13 @@ export function useNormasFuentes(proyectoId: string) {
   return { api, data, err, busy, running, post, load, resumen }
 }
 
-type Vista = UnifTipo | 'choques' | 'retirar' | 'sin_cambios' | 'decididas'
-
-const TIPO: Record<UnifTipo, { t: string; cls: string }> = {
-  norma: { t: 'Norma', cls: s.tagGreen },
-  referencia: { t: 'Referencia', cls: '' },
-  descartar: { t: 'Sobra', cls: s.tagAmber },
-}
-const DECISION: Record<Exclude<UnifDecision, 'pendiente'>, string> = {
-  norma: 'Es norma',
-  referencia: 'Guardada como referencia',
-  descartada: 'Descartada',
-  retirada: 'Norma retirada',
-}
-const VISTA_TITULO: Record<Vista, string> = { choques: 'Contradicciones', norma: 'Normas', referencia: 'Referencias', descartar: 'Sobran', retirar: 'Retirar', sin_cambios: 'Sin cambios', decididas: 'Decididas' }
-
-/** En qué pestaña cae un punto que espera decisión. */
-function vistaDe(i: UnifItem): Vista {
-  if (i.choques?.length) return 'choques'
-  if (i.accion === 'retirar') return 'retirar'
-  if (i.accion === 'ya_existe') return 'sin_cambios'
-  return i.tipo
-}
 const STATUS: Record<string, string> = { pending: 'pendiente', in_progress: 'en curso', done: 'hecha' }
 
 const miles = (n: number) => (n >= 1000 ? `${Math.round(n / 100) / 10} mil` : String(n))
 
 /**
  * Las hojas del flujo de normas. Entradas: texto a mano y tareas del proyecto. Filtro: primero sin IA
- * (vacías, repetidas, demasiado largas) y luego la IA lo unifica en normas comprobables, referencias
- * y lo que sobra. Nada es norma hasta que lo apruebas.
+ * (vacías, repetidas, demasiado largas) y luego la IA decide sola qué es norma; solo pregunta las dudas.
  */
 export default function NormasFuentesPanel({
   nf,
@@ -158,8 +137,6 @@ export default function NormasFuentesPanel({
   const [titulo, setTitulo] = useState('')
   const [texto, setTexto] = useState('')
   const [open, setOpen] = useState<string | null>(null)
-  const [vista, setVista] = useState<Vista>('norma')
-  const [edits, setEdits] = useState<Record<string, string>>({})
 
   const loadTareas = useCallback(async () => {
     try {
@@ -174,24 +151,6 @@ export default function NormasFuentesPanel({
   useEffect(() => {
     if (modo === 'tareas' && tareas === null) void loadTareas()
   }, [modo, tareas, loadTareas])
-
-  // Al llegar un resultado nuevo, se abre la primera pestaña que tenga algo por decidir
-  const ultima = data?.unif?.status === 'ok' ? data.unif : null
-  const ultimaId = ultima?.id
-  useEffect(() => {
-    if (!ultima) return
-    const pend = ultima.items.filter((i) => i.decision === 'pendiente')
-    const orden: Vista[] = ['choques', 'retirar', 'norma', 'referencia', 'sin_cambios', 'descartar']
-    const primera = orden.find((v) => pend.some((i) => vistaDe(i) === v))
-    if (primera) setVista(primera)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ultimaId])
-
-  // Si hay contradicciones, el filtro se abre directamente en ellas
-  const alerta = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (modo === 'filtro') alerta.current?.scrollIntoView({ block: 'center' })
-  }, [modo, ultimaId])
 
   const fuentes = useMemo(() => data?.fuentes || [], [data])
   const byId = useMemo(() => new Map(fuentes.map((f) => [f.id, f])), [fuentes])
@@ -212,17 +171,8 @@ export default function NormasFuentesPanel({
   }
 
   const unif = data.unif
-  const items = unif?.items || []
-  const count = (v: Vista) => (v === 'decididas' ? items.filter((i) => i.decision !== 'pendiente').length : items.filter((i) => i.decision === 'pendiente' && vistaDe(i) === v).length)
-  const visibles = items.filter((i) => (vista === 'decididas' ? i.decision !== 'pendiente' : i.decision === 'pendiente' && vistaDe(i) === vista))
-  const lanzar = (modoRev: 'fuentes' | 'todas') => {
-    setVista(modoRev === 'todas' ? 'retirar' : 'norma')
-    void post(`unificar-${modoRev}`, { action: 'unificar', modo: modoRev })
-  }
+  const lanzar = (modoRev: 'fuentes' | 'todas') => void post(`unificar-${modoRev}`, { action: 'unificar', modo: modoRev })
   const tareasFiltradas = (tareas || []).filter((t) => !q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase()))
-
-  const decide = (it: UnifItem, decision: Exclude<UnifDecision, 'pendiente'>) =>
-    post(`d-${it.id}`, { action: 'decidir', unif_id: unif!.id, item_id: it.id, decision, ...(edits[it.id] != null ? { regla: edits[it.id] } : {}) })
 
   const listaFuentes = (lista: Fuente[], vacio: string) =>
     lista.length ? (
@@ -415,7 +365,7 @@ export default function NormasFuentesPanel({
     return (
       <>
         <p className="text-sm text-gray-600">
-          Lee la carpeta de cambios del repositorio: cada archivo cuenta qué se cambió, cómo estaba antes y cómo está ahora. Los nuevos pasan por el filtro, así que lo que solo es de código no se convierte en norma, y si algo contradice una norma que ya tienes, te avisa.
+          Lee la carpeta de cambios del repositorio: cada archivo cuenta qué se cambió, cómo estaba antes y cómo está ahora. Los nuevos pasan por el filtro, que decide solo: lo que es de código no se convierte en norma, y si algo contradice una norma que ya tienes, te pregunta.
         </p>
         <CambiosRepoSheet
           proyectoId={proyectoId}
@@ -444,7 +394,7 @@ export default function NormasFuentesPanel({
     return (
       <>
         <p className="text-sm text-gray-600">
-          Aquí caen las normas que el <b className="text-gray-800">cerebro</b> propone al leer el sistema, las mejoras que saca <b className="text-gray-800">Vigilancia</b> y las de los tickets. Ninguna es norma todavía: al pulsar «Pasar al filtro» se juntan con lo demás, se quitan las repetidas y las que ya tienes, se mejoran con el contexto del proyecto y tú decides cada una en el filtro.
+          Aquí caen las normas que el <b className="text-gray-800">cerebro</b> propone al leer el sistema, las mejoras que saca <b className="text-gray-800">Vigilancia</b> y las de los tickets. Ninguna es norma todavía: al pulsar «Pasar al filtro» se juntan con lo demás, se quitan las repetidas y las que ya tienes, y la IA decide sola cuáles son norma. Solo te pregunta las dudas.
         </p>
         {isAdmin && total > 0 && (
           <button
@@ -502,7 +452,7 @@ export default function NormasFuentesPanel({
     return (
       <>
         <p className="text-sm text-gray-600">
-          Aquí van las cosas ciertas del sistema que NO se pueden comprobar leyendo una conversación (por ejemplo, a dónde llega un aviso de error o qué cambió en el código). No se valoran como norma: solo se le pasan a la IA al revisar cada conversación para que entienda el sistema y no acuse al agente de algo hecho a propósito. Se crean desde el filtro, al marcar un punto como «Referencia».
+          Aquí van las cosas ciertas del sistema que NO se pueden comprobar leyendo una conversación (por ejemplo, a dónde llega un aviso de error o qué cambió en el código). No se valoran como norma: solo se le pasan a la IA al revisar cada conversación para que entienda el sistema y no acuse al agente de algo hecho a propósito. Las crea el filtro solo.
         </p>
         {data.referencias.length ? (
           <div className={s.list}>
@@ -527,71 +477,79 @@ export default function NormasFuentesPanel({
             ))}
           </div>
         ) : (
-          <p className="text-sm text-gray-500">Todavía no hay referencias. Salen del filtro cuando marcas un punto como «Referencia».</p>
+          <p className="text-sm text-gray-500">Todavía no hay referencias. Las crea el filtro cuando algo no es norma pero ayuda a entender las conversaciones.</p>
         )}
         {err && <p className="text-sm text-red-700">{err}</p>}
       </>
     )
   }
 
-  /* ───── Filtro y unificación ───── */
+  /* ───── Filtro ───── */
+  const porLeer = fuentes.filter((f) => f.tipo !== 'repo' || !f.filtrada_at)
   return (
     <>
-      <p className="text-sm text-gray-600">
-        Junta las entradas (a mano, propuestas, tareas y cambios del repositorio), las parte en puntos de una sola idea y las deja listas para el auditor. <b className="text-gray-800">Sin IA:</b> quita lo vacío y lo repetido. <b className="text-gray-800">Con IA:</b> saca los puntos, une los que dicen lo mismo, compara con las normas que ya hay y, con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara y le añade su contexto y cómo comprobarla. Tú decides cada punto.
-      </p>
+      <p className="text-sm text-gray-600">La IA lee lo que has metido y decide sola qué es norma y qué no, comprobándolo dos veces. Solo te pregunta lo que no tiene claro.</p>
 
-      <div className="grid grid-cols-3 gap-2">
-        <div className={s.stat}>
-          <strong>{fuentes.filter((f) => f.tipo !== 'repo' || !f.filtrada_at).length}</strong>
-          <span>Fuentes</span>
-        </div>
-        <div className={s.stat}>
-          <strong>{nf.resumen.fuera}</strong>
-          <span>Quitadas sin IA</span>
-        </div>
-        <div className={s.stat}>
-          <strong>{data.filtro.usadas}</strong>
-          <span>Pasan a la IA</span>
-        </div>
-      </div>
-
-      {(data.filtro.repetidas.length > 0 || vacia.size > 0 || recortada.size > 0) && (
-        <p className="rounded-2xl bg-gray-100 px-3 py-2 text-[13px] text-gray-700">
-          {data.filtro.repetidas.length > 0 && `${data.filtro.repetidas.length} repetidas no se leerán (dicen lo mismo que otra). `}
-          {data.filtro.vacias.length > 0 && `${data.filtro.vacias.length} vacías. `}
-          {recortada.size > 0 && `${recortada.size} muy largas se leen recortadas. `}
-          {data.filtro.fuera.length > 0 && `${data.filtro.fuera.length} antiguas se quedan fuera por el tope total.`}
-        </p>
+      {running && unif?.progress && (
+        <>
+          <div className="flex flex-col gap-3 rounded-2xl bg-gray-900 p-4 text-white">
+            <div className="flex items-end justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-white/50">Filtrando</p>
+                <p className="truncate text-sm">{unif.progress.fase}</p>
+              </div>
+              <p className="text-2xl font-semibold tabular-nums">{usd(unif.progress.cost_usd ?? 0)}</p>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/15">
+              <div className="h-full rounded-full bg-emerald-400 transition-all duration-500" style={{ width: `${Math.round((unif.progress.done / Math.max(1, unif.progress.total)) * 100)}%` }} />
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                disabled={busy === 'parar'}
+                onClick={() => void post('parar', { action: 'parar' })}
+                className="inline-flex h-9 items-center gap-1.5 self-end rounded-full bg-white px-4 text-sm font-medium text-gray-900 disabled:opacity-50"
+              >
+                <Square className="h-3 w-3" /> Parar
+              </button>
+            )}
+          </div>
+          <PasosUnif pasos={unif.progress.pasos} />
+        </>
       )}
+      {unif && (unif.status === 'error' || unif.status === 'stopped') && <p className="text-sm text-amber-800">{unif.error || 'No terminó.'}</p>}
 
-      <p className={s.secTitle}>Lo que leerá la IA · {miles(data.filtro.caracteres)} caracteres</p>
-      {listaFuentes(
-        fuentes.filter((f) => f.tipo !== 'repo' || !f.filtrada_at),
-        'Todavía no hay nada nuevo que filtrar: añade texto a mano, tareas o busca cambios en el repositorio.'
+      {unif?.status === 'ok' && (
+        <FiltroResultado
+          key={unif.id}
+          proyectoId={proyectoId}
+          unif={unif}
+          titulos={new Map(fuentes.map((f) => [f.id, f.titulo]))}
+          salud={salud}
+          isAdmin={isAdmin}
+          busy={busy}
+          post={post}
+          onConfirmar={() => lanzar('fuentes')}
+        />
       )}
-
-      <p className={s.secTitle}>Cómo trabaja{unif?.modo === 'todas' ? ' (revisando también las normas activas)' : ''}{unif ? (running ? ' · en marcha' : unif.finished_at ? ` · última vez ${new Date(unif.finished_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '') : ''}</p>
-      <PasosUnif pasos={unif?.progress?.pasos} />
-      {isAdmin && unif && <CopiarRegistro proyectoId={proyectoId} ambito="normas" ejecucion={unif.id} />}
 
       {isAdmin && !running && (
         <div className="flex flex-col gap-2">
           <button
             type="button"
-            className={`${s.btn} ${s.btnDark} justify-center`}
+            className={`${s.btn} ${unif?.status === 'ok' ? '' : s.btnDark} justify-center`}
             disabled={!data.filtro.usadas || busy === 'unificar-fuentes'}
             onClick={() => lanzar('fuentes')}
           >
             {busy === 'unificar-fuentes' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-            {unif ? 'Volver a filtrar las fuentes' : 'Filtrar y unificar con IA'}
+            {unif ? 'Volver a filtrar' : 'Filtrar con IA'}
           </button>
           {data.normas_activas > 0 && (
             <button
               type="button"
               className={`${s.btn} justify-center`}
               disabled={busy === 'unificar-todas'}
-              title="Vuelve a leer también las normas que ya están activas: quita las repetidas o que no se pueden comprobar, y las mejora con el contexto del proyecto"
+              title="Vuelve a leer también las normas que ya están activas: mejora su explicación y te pregunta si alguna sobra"
               onClick={() => lanzar('todas')}
             >
               {busy === 'unificar-todas' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
@@ -600,253 +558,36 @@ export default function NormasFuentesPanel({
           )}
         </div>
       )}
-      {running && unif?.progress && (
-        <div className="flex flex-col gap-3 rounded-2xl bg-gray-900 p-4 text-white">
-          <div className="flex items-end justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-white/50">Unificando</p>
-              <p className="truncate text-sm">{unif.progress.fase}</p>
-            </div>
-            <p className="text-2xl font-semibold tabular-nums">{usd(unif.progress.cost_usd ?? 0)}</p>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-white/15">
-            <div className="h-full rounded-full bg-emerald-400 transition-all duration-500" style={{ width: `${Math.round((unif.progress.done / Math.max(1, unif.progress.total)) * 100)}%` }} />
-          </div>
-          {isAdmin && (
-            <button
-              type="button"
-              disabled={busy === 'parar'}
-              onClick={() => void post('parar', { action: 'parar' })}
-              className="inline-flex h-9 items-center gap-1.5 self-end rounded-full bg-white px-4 text-sm font-medium text-gray-900 disabled:opacity-50"
-            >
-              <Square className="h-3 w-3" /> Parar
-            </button>
-          )}
-        </div>
-      )}
-      {unif && (unif.status === 'error' || unif.status === 'stopped') && <p className="text-sm text-amber-800">{unif.error || 'No terminó.'}</p>}
 
-      {unif?.status === 'ok' && (
-        <>
-          <p className={s.secTitle}>Resultado</p>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className={ws.hudBtn} onClick={onGoNormas}>
+          Ver las normas · {data.normas_activas}
+        </button>
+        <button type="button" className={ws.hudBtn} onClick={() => onModo('referencias')}>
+          Ver las referencias · {data.referencias.length}
+        </button>
+      </div>
+
+      <details className="group rounded-2xl border border-gray-100 px-3 py-2.5">
+        <summary className="flex cursor-pointer list-none items-center justify-between text-[13px] font-medium text-gray-600 [&::-webkit-details-marker]:hidden">
+          Ver lo que ha leído y cómo ha trabajado
+          <ChevronDown className="h-4 w-4 text-gray-400 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-3 flex flex-col gap-3">
           <p className="text-[13px] text-gray-500">
-            {unif.stats
-              ? `${unif.stats.usadas ? `Leídas ${unif.stats.usadas} fuentes: ${unif.stats.extraidos} puntos. ` : ''}${unif.modo === 'todas' ? `Revisadas ${unif.stats.revisadas ?? 0} normas activas. ` : ''}${items.length} puntos sin repetir${unif.stats.enriquecidos ? `, ${unif.stats.enriquecidos} mejorados con el contexto del proyecto` : ''}.`
-              : ''}
-            {unif.usage ? ` Coste: ${usd(unif.usage.cost_usd)}.` : ''}
+            {porLeer.length} {porLeer.length === 1 ? 'fuente' : 'fuentes'} · {miles(data.filtro.caracteres)} caracteres
+            {nf.resumen.fuera ? ` · ${nf.resumen.fuera} quitadas sin IA` : ''}
+            {unif?.usage ? ` · la última vez costó ${usd(unif.usage.cost_usd)}` : ''}
+            {unif?.finished_at ? ` (${new Date(unif.finished_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })})` : ''}
           </p>
-          {count('choques') > 0 && (
-            <button ref={alerta} type="button" onClick={() => setVista('choques')} className="flex items-start gap-2.5 rounded-2xl bg-red-50 p-3 text-left ring-1 ring-red-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-              <span className="text-[13px] text-red-900">
-                <b>
-                  {count('choques')} {count('choques') === 1 ? 'contradicción por revisar' : 'contradicciones por revisar'}.
-                </b>{' '}
-                Hay normas que no se pueden cumplir a la vez. Decide cuál vale en cada una.
-              </span>
-            </button>
-          )}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(['choques', 'retirar', 'norma', 'referencia', 'sin_cambios', 'descartar', 'decididas'] as Vista[])
-              .filter((v) => v === vista || v === 'norma' || v === 'referencia' || v === 'descartar' || v === 'decididas' || count(v) > 0)
-              .map((v) => (
-                <button key={v} type="button" onClick={() => setVista(v)} className={`${s.tag} ${vista === v ? 'bg-gray-900 text-white' : v === 'choques' ? s.tagRed : ''}`}>
-                  {VISTA_TITULO[v]} · {count(v)}
-                </button>
-              ))}
-            {isAdmin && vista !== 'decididas' && vista !== 'choques' && count(vista) > 1 && (
-              <button
-                type="button"
-                className={ws.hudBtn}
-                disabled={busy === 'todas'}
-                onClick={() => {
-                  const decision = vista === 'norma' ? 'norma' : vista === 'referencia' ? 'referencia' : vista === 'retirar' ? 'retirada' : 'descartada'
-                  const msg =
-                    vista === 'norma'
-                      ? '¿Aprobar como normas todas las pendientes (menos las que ya existen)?'
-                      : vista === 'referencia'
-                        ? '¿Guardar todas como referencia?'
-                        : vista === 'retirar'
-                          ? '¿Retirar todas estas normas? No se borran: se pueden reactivar desde la lista de normas.'
-                          : vista === 'sin_cambios'
-                            ? '¿Marcar todas como revisadas, sin cambios?'
-                            : '¿Descartar todas las que sobran?'
-                  if (window.confirm(msg)) void post('todas', { action: 'decidir_todas', unif_id: unif.id, tipo: vista, decision })
-                }}
-              >
-                {busy === 'todas' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                {vista === 'norma' ? 'Aprobar todas' : vista === 'referencia' ? 'Guardar todas' : vista === 'retirar' ? 'Retirar todas' : vista === 'sin_cambios' ? 'Marcar revisadas' : 'Descartar todas'}
-              </button>
-            )}
-          </div>
-          {visibles.length ? (
-            <div className={s.list}>
-              {visibles.map((it) => (
-                <div key={it.id} className={s.li}>
-                  <span className="flex flex-wrap items-start justify-between gap-2">
-                    {edits[it.id] != null ? (
-                      <textarea
-                        value={edits[it.id]}
-                        onChange={(e) => setEdits((p) => ({ ...p, [it.id]: e.target.value }))}
-                        className="min-h-[60px] w-full rounded-xl border border-gray-200 p-2 text-sm"
-                      />
-                    ) : (
-                      <span className="min-w-[220px] flex-1 font-medium">{it.regla}</span>
-                    )}
-                    <span className="flex flex-wrap justify-end gap-1">
-                      <span className={`${s.tag} ${TIPO[it.tipo].cls}`}>{TIPO[it.tipo].t}</span>
-                      {it.accion === 'retirar' && <span className={`${s.tag} ${s.tagAmber}`}>quitar {it.norma}</span>}
-                      {it.tipo === 'norma' && it.accion === 'modificar' && <span className={`${s.tag} ${s.tagAmber}`}>mejora {it.norma}</span>}
-                      {it.tipo === 'norma' && it.accion === 'ya_existe' && <span className={s.tag}>{it.norma} sin cambios</span>}
-                      {it.tipo === 'norma' && <span className={`${s.tag} ${it.gravedad === 'alta' ? s.tagRed : ''}`}>{it.gravedad}</span>}
-                      {it.canal && it.canal !== 'todos' && <span className={s.tag}>{it.canal}</span>}
-                      {it.fecha && <span className={s.tag}>{it.fecha}</span>}
-                    </span>
-                  </span>
-                  {it.original && (
-                    <span className={s.liSub}>
-                      <b className="font-medium text-gray-600">Antes decía: </b>
-                      {it.original}
-                    </span>
-                  )}
-                  {it.contexto && (
-                    <span className={s.liSub}>
-                      <b className="font-medium text-gray-600">Por qué existe: </b>
-                      {it.contexto}
-                    </span>
-                  )}
-                  {it.como_comprobar && (
-                    <span className={s.liSub}>
-                      <b className="font-medium text-gray-600">Cómo se comprueba: </b>
-                      {it.como_comprobar}
-                    </span>
-                  )}
-                  {it.motivo && <span className={s.liSub}>{it.motivo}</span>}
-                  {it.norma && salud.data && it.accion !== 'nueva' && <SaludLinea salud={salud.data.normas[it.norma]} revisadas={salud.data.revisadas} dias={salud.data.dias} />}
-                  {it.decision === 'pendiente' && it.tipo === 'norma' && (it.accion === 'nueva' || it.accion === 'modificar') && (
-                    <ProbarNorma
-                      proyectoId={proyectoId}
-                      isAdmin={isAdmin}
-                      norma={{ regla: edits[it.id] ?? it.regla, contexto: it.contexto, como_comprobar: it.como_comprobar, gravedad: it.gravedad, code: it.norma }}
-                    />
-                  )}
-                  {it.fuentes.length > 0 && <span className={s.src}>{it.fuentes.map((f) => byId.get(f)?.titulo || f).join(' · ')}</span>}
-                  {it.decision === 'pendiente' && it.choques?.length ? (
-                    <Contradiccion item={it} isAdmin={isAdmin} busy={busy === `r-${it.id}`} onElegir={(eleccion) => void post(`r-${it.id}`, { action: 'resolver', unif_id: unif.id, item_id: it.id, eleccion, ...(edits[it.id] != null ? { regla: edits[it.id] } : {}) })} />
-                  ) : null}
-                  {it.decision !== 'pendiente' ? (
-                    <span className={`${s.tag} self-start`}>{it.resuelto ? `Contradicción resuelta · ${DECISION[it.decision].toLowerCase()}` : DECISION[it.decision]}</span>
-                  ) : it.choques?.length ? null : (
-                    isAdmin && (
-                      <span className="flex flex-wrap gap-1.5">
-                        {it.accion === 'retirar' ? (
-                          <>
-                            <button type="button" className={`${s.btn} ${s.btnDark}`} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'retirada')}>
-                              Retirar {it.norma}
-                            </button>
-                            <button type="button" className={s.btn} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'descartada')}>
-                              Dejarla como está
-                            </button>
-                          </>
-                        ) : it.accion === 'ya_existe' ? (
-                          <button type="button" className={s.btn} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'descartada')}>
-                            Vale, sin cambios
-                          </button>
-                        ) : (
-                          <>
-                            <button type="button" className={`${s.btn} ${s.btnDark}`} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'norma')}>
-                              {it.accion === 'modificar' ? `Aplicar la mejora de ${it.norma}` : 'Es norma'}
-                            </button>
-                            <button type="button" className={s.btn} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'referencia')}>
-                              Referencia
-                            </button>
-                            <button type="button" className={s.btn} disabled={busy === `d-${it.id}`} onClick={() => void decide(it, 'descartada')}>
-                              Descartar
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          className="text-[12px] text-gray-400 hover:text-gray-700"
-                          onClick={() =>
-                            setEdits((p) => {
-                              const n = { ...p }
-                              if (n[it.id] != null) delete n[it.id]
-                              else n[it.id] = it.regla
-                              return n
-                            })
-                          }
-                        >
-                          {edits[it.id] != null ? 'Dejar como estaba' : 'Editar el texto'}
-                        </button>
-                      </span>
-                    )
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-gray-500">Nada en este apartado.</p>
-          )}
-          <div className="flex flex-wrap gap-1.5">
-            <button type="button" className={ws.hudBtn} onClick={onGoNormas}>
-              Ver las normas · {data.normas_activas}
-            </button>
-            <button type="button" className={ws.hudBtn} onClick={() => onModo('referencias')}>
-              Ver las referencias · {data.referencias.length}
-            </button>
-          </div>
-        </>
-      )}
+          {listaFuentes(porLeer, 'Todavía no hay nada que filtrar: añade texto a mano, tareas o busca cambios en el repositorio.')}
+          {!running && <PasosUnif pasos={unif?.progress?.pasos} />}
+          {isAdmin && unif && <CopiarRegistro proyectoId={proyectoId} ambito="normas" ejecucion={unif.id} />}
+        </div>
+      </details>
 
       {err && <p className="text-sm text-red-700">{err}</p>}
     </>
-  )
-}
-
-/**
- * La alerta de un punto que no se puede cumplir a la vez que otra cosa. Se enseñan las dos versiones y
- * decide una persona; hasta entonces no se puede aprobar.
- */
-function Contradiccion({ item, isAdmin, busy, onElegir }: { item: UnifItem; isAdmin: boolean; busy: boolean; onElegir: (e: Eleccion) => void }) {
-  const choques = item.choques || []
-  const activa = esPuntoDeActiva(item.id)
-  const otras = choques.map((c) => c.norma || 'la otra').join(', ')
-  const contraNorma = choques.some((c) => c.norma)
-  return (
-    <span className="flex flex-col gap-2 rounded-2xl bg-red-50 p-3 ring-1 ring-red-200">
-      <span className="flex items-center gap-1.5 text-[13px] font-semibold text-red-800">
-        <AlertTriangle className="h-4 w-4 shrink-0" />
-        Contradicción: decide cuál vale
-      </span>
-      {choques.map((c) => (
-        <span key={c.norma || c.punto} className="flex flex-col gap-1">
-          <span className="text-[13px] text-red-900">{c.explicacion}</span>
-          <span className="rounded-xl bg-white px-3 py-2 text-[13px] text-gray-800 ring-1 ring-black/5">
-            <b className="font-semibold">{c.norma ? `Ya tienes (${c.norma}): ` : 'Otro punto nuevo: '}</b>
-            {c.texto}
-          </span>
-        </span>
-      ))}
-      <span className="rounded-xl bg-white px-3 py-2 text-[13px] text-gray-800 ring-1 ring-black/5">
-        <b className="font-semibold">{activa ? `Y también (${item.norma}): ` : `Lo nuevo${item.fecha ? ` (${item.fecha})` : ''}: `}</b>
-        {item.regla}
-      </span>
-      {isAdmin && (
-        <span className="flex flex-wrap items-center gap-1.5">
-          <button type="button" className={`${s.btn} ${s.btnDark}`} disabled={busy} onClick={() => onElegir('nueva')}>
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {activa ? `Vale ${item.norma}` : contraNorma ? 'Vale lo nuevo' : 'Vale esta'}
-          </button>
-          <button type="button" className={s.btn} disabled={busy} onClick={() => onElegir('anterior')}>
-            {activa ? `Vale ${otras}` : contraNorma ? 'Vale lo de antes' : 'Vale la otra'}
-          </button>
-          <button type="button" className={s.btn} disabled={busy} onClick={() => onElegir('las_dos')}>
-            No se contradicen
-          </button>
-        </span>
-      )}
-    </span>
   )
 }
 

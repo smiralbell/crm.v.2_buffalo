@@ -72,6 +72,18 @@ export type UnifItem = {
   choques?: Choque[]
   /** Qué se eligió al resolver la contradicción */
   resuelto?: Eleccion
+  /** Lo que dijeron los otros revisores (segunda opinión y, si no coincidían, desempate) */
+  juez?: { voto: 'si' | 'no' | 'duda'; desempate?: 'si' | 'no' | 'duda'; porque: string }
+  /** Por qué no se ha podido decidir solo y se pregunta */
+  duda?: string
+  /** Se decidió solo, sin que nadie pulsara nada */
+  auto?: boolean
+  /** Lo cambió una persona: en las siguientes pasadas se respeta */
+  corregido?: boolean
+  /** Para poder cambiar de opinión: la norma que se creó, la que sustituyó y la referencia que se guardó */
+  creada?: string
+  sustituida?: string
+  ref_id?: string
 }
 
 export type UnifStats = {
@@ -105,15 +117,16 @@ export type UnifRun = {
 export type Referencia = { id: string; texto: string; fuentes: string[]; created_at: string }
 
 /** Los pasos del filtro, para enseñar en pantalla cómo va y qué ha hecho cada uno. */
-export type UnifPasoId = 'filtro' | 'extraer' | 'unir' | 'enriquecer' | 'choques'
+export type UnifPasoId = 'filtro' | 'extraer' | 'unir' | 'enriquecer' | 'confirmar' | 'choques'
 export type UnifPaso = { id: UnifPasoId; estado: 'pendiente' | 'en_curso' | 'hecho' | 'aviso' | 'error'; detalle: string }
 
 export const UNIF_PASOS: { id: UnifPasoId; titulo: string; que: string }[] = [
   { id: 'filtro', titulo: 'Filtro sin IA', que: 'Quita lo vacío y lo repetido, recorta lo enorme y parte el texto en trozos.' },
-  { id: 'extraer', titulo: 'Sacar los puntos', que: 'La IA lee cada trozo y lo parte en puntos de una sola idea: norma, referencia o sobra.' },
-  { id: 'unir', titulo: 'Unir y comparar', que: 'Junta los puntos que dicen lo mismo, resuelve contradicciones (gana lo más reciente) y compara con las normas activas.' },
-  { id: 'enriquecer', titulo: 'Entender y mejorar', que: 'Con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara para el auditor y le añade su contexto y cómo comprobarla.' },
-  { id: 'choques', titulo: 'Buscar contradicciones', que: 'Compara cada norma nueva con las que ya tienes: si dicen cosas que no se pueden cumplir a la vez (tú y usted, dos precios…), salta una alerta para que decidas.' },
+  { id: 'extraer', titulo: 'Leer dos veces', que: 'La IA lee cada trozo y saca los puntos. Después otro lector repasa el texto por si se ha saltado alguna norma.' },
+  { id: 'unir', titulo: 'Unir lo repetido', que: 'Junta los puntos que dicen lo mismo (gana lo más reciente) y compara con las normas activas.' },
+  { id: 'enriquecer', titulo: 'Entender y mejorar', que: 'Con el cerebro del proyecto delante, reescribe cada norma clara y le añade su contexto y cómo comprobarla.' },
+  { id: 'confirmar', titulo: 'Confirmar qué es norma', que: 'Otro revisor juzga cada punto sin fiarse del primero. Si no coinciden, un tercero desempata.' },
+  { id: 'choques', titulo: 'Buscar contradicciones', que: 'Compara cada norma nueva con las que ya tienes: si no se pueden cumplir a la vez (tú y usted, dos precios…), te pregunta cuál vale.' },
 ]
 
 export function pasosIniciales(): UnifPaso[] {

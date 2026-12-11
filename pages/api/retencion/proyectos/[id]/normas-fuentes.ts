@@ -21,7 +21,7 @@ import {
   removeRef,
   setFuenteIncluida,
 } from '@/lib/retencion/vigilancia/normas-store'
-import { decideUnifItem, resolverChoque, runUnify, stopUnify } from '@/lib/retencion/vigilancia/normas-unify'
+import { cambiarDecision, decideUnifItem, resolverChoque, runUnify, stopUnify } from '@/lib/retencion/vigilancia/normas-unify'
 
 const decision = z.enum(['norma', 'referencia', 'descartada', 'retirada'])
 
@@ -42,13 +42,15 @@ const postSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pasar_propuestas') }),
   z.object({ action: z.literal('descartar_propuesta'), id: z.string().max(40) }),
   z.object({ action: z.literal('decidir'), unif_id: z.string().max(40), item_id: z.string().max(60), decision, regla: z.string().trim().max(600).optional() }),
-  z.object({ action: z.literal('decidir_todas'), unif_id: z.string().max(40), tipo: z.enum(['norma', 'referencia', 'descartar', 'retirar', 'sin_cambios']), decision }),
+  /** Cambiar de opinión sobre un punto (o responder a una duda): es norma o no lo es */
+  z.object({ action: z.literal('cambiar'), unif_id: z.string().max(40), item_id: z.string().max(60), es_norma: z.boolean() }),
   z.object({ action: z.literal('quitar_referencia'), id: z.string().max(40) }),
 ])
 
 /**
  * Fuentes de las normas de la Vigilancia: tareas del proyecto, cambios del repositorio y texto a mano, el filtro previo,
- * la unificación con IA (solo lo nuevo, o revisando también las normas activas) y la decisión de cada punto (norma, referencia, descartar o retirar).
+ * la unificación con IA (solo lo nuevo, o revisando también las normas activas), que decide sola qué es norma, y la
+ * respuesta a lo que pregunta (o cambiar de opinión).
  * GET → todo (con ?tareas=1, además las tareas del proyecto para elegir; con ?historial=1, las últimas ejecuciones del filtro con lo que dio cada paso). POST {action} → cambios (solo administradores).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -143,18 +145,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       case 'decidir':
         await decideUnifItem(proyectoId, body.unif_id, body.item_id, body.decision, body.regla)
         return respond()
-      case 'decidir_todas': {
-        const run = await latestUnif(proyectoId)
-        if (!run || run.id !== body.unif_id) return respond(404, { error: 'Unificación no encontrada' })
-        // De uno en uno: cada norma recibe su código en orden
-        const grupo = (i: (typeof run.items)[number]) =>
-          body.tipo === 'retirar' ? i.accion === 'retirar' : body.tipo === 'sin_cambios' ? i.accion === 'ya_existe' : i.tipo === body.tipo && i.accion !== 'retirar' && i.accion !== 'ya_existe'
-        // Las que contradicen algo no se aprueban en bloque: hay que decidirlas una a una
-        for (const it of run.items.filter((i) => i.decision === 'pendiente' && !i.choques?.length && grupo(i))) {
-          await decideUnifItem(proyectoId, run.id, it.id, body.decision)
-        }
+      case 'cambiar':
+        await cambiarDecision(proyectoId, body.unif_id, body.item_id, body.es_norma)
         return respond()
-      }
       case 'quitar_referencia':
         await removeRef(proyectoId, body.id)
         return respond()

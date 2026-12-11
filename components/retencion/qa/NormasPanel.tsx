@@ -32,15 +32,15 @@ const PASOS_TUTORIAL: { t: string; d: string }[] = [
   { t: 'Qué son las normas', d: 'Lo que el agente de IA tiene que cumplir. Cada día, Vigilancia lee las conversaciones y las llamadas y comprueba cada norma leyéndolas. Una norma buena es una sola idea, con cifras exactas, y se puede comprobar leyendo.' },
   { t: '1 · Entradas: «A mano», «Propuestas», «Desde tareas» y «Repositorio»', d: 'Pega lo que te hayan dado (listas de normas, notas de reuniones), elige las tareas del proyecto que cuentan cómo debe comportarse el agente, pasa las «Propuestas» (lo que el cerebro, Vigilancia y los tickets sugieren) o trae los cambios del repositorio. Puede venir largo, repetido y desordenado.' },
   { t: 'Repositorio: la carpeta de cambios', d: '«Buscar cambios ahora» encuentra la carpeta de cambios (cambios, registro de cambios, changelog…) y trae un cambio por archivo. Con «Revisar cada día» lo hace solo a la hora que elijas y pasa lo nuevo por el filtro. Cada cambio se lee una vez. Si la carpeta se llama de otra forma, escríbela ahí mismo.' },
-  { t: '2 · Filtro: sin IA y con IA', d: 'Primero quita lo vacío y lo repetido. Luego la IA lo parte en puntos de una sola idea, une los que dicen lo mismo y, con el cerebro del proyecto delante, decide si de verdad es una norma, la reescribe clara y le añade «por qué existe» y «cómo se comprueba». Lo que no se puede comprobar leyendo (cambios técnicos…) pasa a referencia.' },
-  { t: '3 · Tú decides cada punto', d: 'Pestañas: Normas (se crean al aprobarlas), Referencias, Sobran, Retirar y Sin cambios. Nada cambia hasta que lo decides. Puedes editar el texto antes de aprobar. Si un cambio nuevo deshace uno anterior, el filtro propone cambiar o retirar la norma antigua.' },
-  { t: 'Contradicciones: la alerta roja', d: 'Si algo nuevo no se puede cumplir a la vez que una norma que ya tienes (por ejemplo «habla de usted» cuando había «tutea»), sale una alerta roja. Eliges «Vale lo nuevo» (sustituye a la antigua), «Vale lo de antes» o «No se contradicen». Hasta que no decides, no se aprueba, ni con «Aprobar todas». El WhatsApp de la mañana también se lo recuerda a los socios.' },
-  { t: '4 · Revisar las normas activas', d: 'El botón «Revisar las normas activas» vuelve a leer las normas que ya tienes: quita las repetidas o que no tienen sentido como norma, y mejora el resto con el contexto del proyecto. Las retiradas no se borran: se pueden reactivar.' },
-  { t: '5 · Probar una norma antes de aprobarla', d: 'En cada norma nueva o mejorada, «Probar con conversaciones reales» lee una muestra de conversaciones que Vigilancia ya revisó y te dice qué habría pasado: «con esta norma, 3 de 20 habrían fallado», con ejemplos y su cita. Si salta demasiado, está mal escrita o el agente falla de verdad; si no se puede comprobar, es una referencia. No cambia nada: solo lee.' },
+  { t: '2 · El filtro decide solo', d: 'Quita lo vacío y lo repetido. Luego la IA lee los textos dos veces (para no saltarse ninguna norma) y otro revisor confirma cada punto: si los dos no están de acuerdo, un tercero desempata. Es norma solo lo que se puede comprobar leyendo una conversación. Lo claro se guarda sin preguntarte.' },
+  { t: '3 · Lo que ves al terminar', d: '«Son normas» y «No son normas», cada una con su porqué. Toca una para ver los detalles. Si no estás de acuerdo, «No es norma» la quita y «Sí es norma» la crea: nada se borra.' },
+  { t: '4 · «Te toca decidir»', d: 'Solo sale cuando hace falta: algo en lo que los revisores no se ponen de acuerdo, o quitar una norma que ya tenías. Si arriba no hay nada, no tienes que hacer nada. Antes de contestar puedes pulsar «Probar con conversaciones reales» para ver qué habría pasado con esa norma.' },
+  { t: 'Contradicciones: la alerta roja', d: 'Si algo nuevo no se puede cumplir a la vez que una norma que ya tienes (por ejemplo «habla de usted» cuando había «tutea»), te pregunta cuál vale: «Vale lo nuevo» (sustituye a la antigua), «Vale lo de antes» o «No se contradicen». El WhatsApp de la mañana también se lo recuerda a los socios.' },
+  { t: '5 · Revisar las normas activas', d: 'El botón «Revisar las activas» vuelve a leer las normas que ya tienes y mejora su explicación con el contexto del proyecto. Si cree que alguna sobra, te lo pregunta: nunca quita una norma sola.' },
   { t: '6 · Cómo van las normas', d: 'En el nodo Normas, cada norma activa muestra cuántas veces ha avisado en los últimos 30 días, cuántos fueron falsa alarma y si nunca salta. «Revisar las activas» usa esos datos: reescribe las que dan falsas alarmas y no retira una norma solo porque nunca falle.' },
   { t: '7 · Avisos de «posiblemente desactualizada»', d: 'El cerebro se rastrea cada día. Si cambia algo del sistema (una herramienta nueva o quitada, otro flujo, otro horario) y eso afecta a una norma, se marca en ámbar con qué cambió y por qué. No se toca nada sola: la reescribes, la retiras o ignoras el aviso. Si cambias la norma, el aviso desaparece.' },
   { t: '8 · Historial', d: 'El botón «Historial» lista las últimas ejecuciones del filtro. Al elegir una, el mapa enseña lo que dio cada nodo entonces: cuántas fuentes entraron, qué hizo cada paso del filtro (con su coste) y qué normas y referencias salieron. «Volver al actual» te devuelve al estado de ahora.' },
-  { t: '9 · Salidas: «Normas» y «Referencias»', d: 'Las normas activas llegan a Vigilancia con su contexto. Las referencias no se valoran: solo ayudan al auditor a entender el sistema (por ejemplo, a dónde llega un error). El nodo Normas solo enseña las ya aprobadas: lo nuevo nunca llega a él sin pasar por el filtro. Un cambio suelto se apunta en «A mano».' },
+  { t: '9 · Salidas: «Normas» y «Referencias»', d: 'Las normas activas llegan a Vigilancia con su contexto. Las referencias no se valoran: solo ayudan al auditor a entender el sistema (por ejemplo, a dónde llega un error). Lo nuevo nunca llega a las normas sin pasar por el filtro. Un cambio suelto se apunta en «A mano».' },
   { t: '10 · Empezar de cero', d: 'En el nodo Normas, debajo de la lista, «Vaciar todas las normas» quita las normas, las referencias y las propuestas por decidir. Pide confirmación dos veces. Tus textos y tareas se quedan para volver a filtrarlos, y ahí mismo tienes «Deshacer».' },
 ]
 
@@ -252,7 +252,7 @@ export default function NormasPanel({
             <>
               <span className={`h-2 w-2 rounded-full ${nr.normas ? 'bg-emerald-500' : 'bg-gray-300'}`} />
               {nr.normas} {nr.normas === 1 ? 'norma activa' : 'normas activas'}
-              {nr.porDecidir > 0 && <span className="text-gray-400">· {nr.porDecidir} por decidir en el filtro</span>}
+              {nr.porDecidir > 0 && <span className="text-amber-700">· te toca decidir {nr.porDecidir}</span>}
               {nr.propuestas > 0 && <span className="text-gray-400">· {nr.propuestas} propuestas sin pasar al filtro</span>}
             </>
           )}
@@ -369,7 +369,7 @@ export default function NormasPanel({
                     : nr.choques
                     ? `${nr.choques} ${nr.choques === 1 ? 'contradicción' : 'contradicciones'} por revisar`
                     : nr.porDecidir
-                      ? `${nr.porDecidir} por decidir`
+                      ? `Te toca decidir ${nr.porDecidir}`
                       : nr.usadas
                         ? `${nr.usadas} pasan${nr.fuera ? ` · ${nr.fuera} fuera` : ''}`
                         : 'Sin nada que filtrar'
@@ -448,7 +448,7 @@ export default function NormasPanel({
             {!replay && sheet === 'normas' && (
               <>
                 <p className="text-sm text-gray-600">
-                  Aquí solo están las normas ya aprobadas: las que la vigilancia comprueba en cada conversación. Todo lo nuevo (lo que añades a mano, las tareas y lo que proponen el cerebro y Vigilancia) pasa antes por el filtro, y nada cuenta hasta que lo apruebas ahí.
+                  Estas son las normas que la vigilancia comprueba en cada conversación. Todo lo nuevo (lo que añades a mano, las tareas, el repositorio y lo que proponen el cerebro y Vigilancia) pasa antes por el filtro, que decide si es norma.
                 </p>
                 <NormasSheet
                   proyectoId={proyectoId}

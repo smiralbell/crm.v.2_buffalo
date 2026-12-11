@@ -356,14 +356,16 @@ export async function listRefs(proyectoId: string): Promise<Referencia[]> {
   return rows.map(toRef)
 }
 
-export async function addRef(proyectoId: string, texto: string, fuentes: string[], unifId: string | null): Promise<void> {
+/** Guarda una referencia y devuelve su id (para poder quitarla si se cambia de opinión). */
+export async function addRef(proyectoId: string, texto: string, fuentes: string[], unifId: string | null): Promise<string | undefined> {
   await ensureNormasTables()
-  await query(`INSERT INTO retencion_norma_refs (proyecto_id, texto, fuentes, unif_id) VALUES ($1, $2, $3::jsonb, $4)`, [
+  const { rows } = await query<{ id: string }>(`INSERT INTO retencion_norma_refs (proyecto_id, texto, fuentes, unif_id) VALUES ($1, $2, $3::jsonb, $4) RETURNING id::text`, [
     proyectoId,
     texto.slice(0, 1000),
     JSON.stringify(fuentes.slice(0, 50)),
     unifId,
   ])
+  return rows[0]?.id
 }
 
 export async function removeRef(proyectoId: string, id: string): Promise<void> {

@@ -110,7 +110,7 @@ export default function CambiosRepoSheet({
         )}
         <p className="text-[12px] text-gray-400">
           {cambios.auto
-            ? `Cada día a las ${hora(cambios.hora)} trae los cambios nuevos y los pasa por el filtro. Nada es norma hasta que lo apruebas.`
+            ? `Cada día a las ${hora(cambios.hora)} trae los cambios nuevos y los pasa por el filtro, que decide solo qué es norma. Si algo no está claro, te pregunta.`
             : 'Apagado: solo se trae lo nuevo cuando pulsas «Buscar cambios ahora».'}
         </p>
       </div>

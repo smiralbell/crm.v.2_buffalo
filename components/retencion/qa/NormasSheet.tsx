@@ -17,7 +17,7 @@ const ORIGEN: Record<InboxItem['origen'], string> = {
 }
 
 /**
- * Las normas que Vigilancia comprueba en cada conversación: solo las que ya están aprobadas.
+ * Las normas que Vigilancia comprueba en cada conversación: solo las activas.
  * Todo lo nuevo (a mano, tareas, cerebro, Vigilancia, tickets) pasa antes por el filtro.
  * Cada una enseña cómo le va (avisos y falsas alarmas de los últimos 30 días) y si un cambio del
  * sistema puede haberla dejado desactualizada.
@@ -94,7 +94,7 @@ export default function NormasSheet({
         Normas activas · {activas.length}
         {salud.data && salud.data.avisos.length > 0 ? ` · ${salud.data.avisos.length} posiblemente desactualizada${salud.data.avisos.length === 1 ? '' : 's'}` : ''}
       </h4>
-      {!activas.length && <p className="text-sm text-gray-500">Aún no hay normas aprobadas. Añade textos, tareas o propuestas, pásalos por el filtro y aprueba lo que valga.</p>}
+      {!activas.length && <p className="text-sm text-gray-500">Aún no hay normas. Añade textos, tareas o propuestas y pásalos por el filtro: él decide cuáles son norma.</p>}
       {visibles.length > 0 && (
         <div className={s.list}>
           {visibles.map((n) => (
