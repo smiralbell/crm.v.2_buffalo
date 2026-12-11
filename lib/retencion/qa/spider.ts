@@ -20,14 +20,15 @@ import {
   verifyFacts,
   type SourceBlock,
 } from './brain-format'
-import { cerrarHuecos } from './huecos'
+import { cerrarHuecos, quitarHuecosContestados } from './huecos'
+import { unirRepetidos } from './repetidos'
 import { avisarNormasDesactualizadas, cerrarAvisosAbiertos } from './norma-avisos'
 import { etiquetasDe, extraerTrozo } from './extract'
-import { changedBlocks, emptyState, factsOrNull, parseState, pruneFacts, repoRef } from './incremental'
+import { changedBlocks, emptyState, factsOrNull, parseState, pruneFacts, repoRef, type SpiderState } from './incremental'
 import { charsToTokens, estimateCost, modelPricing, qaChat, qaModel, type ChatUsage } from './llm'
 import { SpiderLog } from './log'
 import { PERSONAL, elegirHerramientasMcp, requiredArgs } from './mcp-pick'
-import { examinarCerebro, generarPreguntas } from './prueba'
+import { cerebroParaExamen, examinarCerebro, generarPreguntas } from './prueba'
 import { ragDeProyecto } from './rag'
 import { makeRepoReader, mapLimit, repoMaxChars, selectRepoFiles, visibleTree, type RepoDiff, type RepoFile, type RepoReader } from './repo-reader'
 import {
@@ -816,12 +817,16 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     const normasActivas = (await listNormas(proyectoId)).filter((n) => n.estado === 'activa')
     const antes = incremental && prevFacts ? { identidad: prevFacts.identidad, objetivos: prevFacts.objetivos } : undefined
     sintetizar = async (f, nuevas, ant) => {
+      // Se junta lo repetido solo en el cerebro: los hechos guardados siguen por separado, para que el
+      // próximo rastreo pueda quitar exactamente lo que venía de un archivo que haya cambiado.
+      const { facts: limpio, juntados } = await unirRepetidos({ facts: f, signal: pr.signal, onUsage: meter.add })
+      if (juntados.length) log.info('ia', `Juntado lo repetido (copias fuera: ${juntados.reduce((n, j) => n + j.otros.length, 0)}). Ahora hay: ${contarHechos(limpio)}`)
       const synth = await qaChat(
         [
           { role: 'system', content: SYNTH_SYSTEM_PROMPT },
-          { role: 'user', content: synthInput(projectName, { ...f, identidad: nuevas.identidad, objetivos: nuevas.objetivos }, normasActivas.map((n) => `- ${n.code}: ${n.regla}`), ant) },
+          { role: 'user', content: synthInput(projectName, { ...limpio, identidad: nuevas.identidad, objetivos: nuevas.objetivos }, normasActivas.map((n) => `- ${n.code}: ${n.regla}`), ant) },
         ],
-        { json: true, maxTokens: 16_000, signal: pr.signal, para: 'juntar todo y escribir el resumen' }
+        { json: true, maxTokens: 24_000, signal: pr.signal, para: 'juntar todo y escribir el resumen' }
       )
       meter.add(synth.usage)
       let synthJson: unknown = {}
@@ -831,12 +836,14 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
         // Sin el paso de juntar, el cerebro sigue completo: solo falta el resumen.
         log.aviso('ia', 'La IA no devolvió un resumen válido: el cerebro queda completo pero sin resumen nuevo.')
       }
-      const b = buildBrain(f, synthJson)
+      const b = buildBrain(limpio, synthJson)
       // Lo consolidado sustituye a las frases sueltas: la próxima vez se parte de ello y no se acumulan versiones viejas.
       if (b.resumen) {
         f.identidad = identidadComoFrases(b.identidad)
         f.objetivos = b.objetivos
       }
+      // Quien escribe los huecos solo ve nombres y una línea de cada cosa: se comprueban con todo el detalle.
+      b.huecos = await quitarHuecosContestados({ huecos: b.huecos, cerebro: cerebroParaExamen(b), signal: pr.signal, onUsage: meter.add })
       return b
     }
     await pr.step(0.8, incremental ? 'Juntando lo nuevo con lo que ya sabía' : 'Juntando y escribiendo el resumen')
@@ -980,9 +987,21 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     if (propuestas || avisosViejos) log.info('general', `Fuera lo del cerebro anterior: ${propuestas} propuestas sin decidir y ${avisosViejos} avisos de normas desactualizadas`)
   }
   // Si el sistema cambió, las normas que ese cambio deja viejas quedan marcadas «posiblemente desactualizadas»
-  const aviso = await avisarNormasDesactualizadas(proyectoId, row.brain, brain, row.version + 1)
+  const tocadas = row.brain ? await fuentesCambiadas(prev, state, reader) : []
+  if (row.brain && tocadas && !tocadas.length) log.info('general', 'El sistema no ha cambiado desde el rastreo anterior: no hace falta revisar si alguna norma se ha quedado vieja')
+  const aviso = await avisarNormasDesactualizadas(proyectoId, row.brain, brain, row.version + 1, tocadas)
   if (aviso.avisos) log.aviso('general', `${aviso.avisos} ${aviso.avisos === 1 ? 'norma queda' : 'normas quedan'} posiblemente desactualizada${aviso.avisos === 1 ? '' : 's'} por ${aviso.cambios} ${aviso.cambios === 1 ? 'cambio' : 'cambios'} en el sistema. Míralas en Normas.`)
   return `Cerebro actualizado a la versión ${row.version + 1}${normasNuevas ? ` · ${normasNuevas} normas nuevas` : ''}`
+}
+
+/** Qué archivos y bloques son distintos desde el rastreo anterior. null = no se puede saber. */
+async function fuentesCambiadas(prev: SpiderState, ahora: SpiderState, reader: RepoReader | null): Promise<string[] | null> {
+  const bloques = Array.from(new Set([...Object.keys(prev.blocks), ...Object.keys(ahora.blocks)])).filter((k) => prev.blocks[k] !== ahora.blocks[k])
+  if (!prev.repo_ref && !ahora.repo_ref) return bloques
+  if (!reader || !prev.repo_sha || !ahora.repo_sha || prev.repo_ref !== ahora.repo_ref) return null
+  if (prev.repo_sha === ahora.repo_sha) return bloques
+  const diff = await reader.diffSince(prev.repo_sha).catch(() => null)
+  return diff && !diff.grande ? [...bloques, ...diff.files.map((f) => f.path)] : null
 }
 
 /** Lee del repositorio solo los archivos que cambiaron en los commits nuevos (y los pendientes de la vez anterior). */

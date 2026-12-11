@@ -41,7 +41,7 @@ Reglas:
 - FLUJOS: procesos de negocio de principio a fin (cualificación, derivación, cita, seguimiento…) con sus pasos.
 - MODELOS: modelos de IA, voces y servicios de transcripción (tipo llm, voz u otro).
 - CONOCIMIENTO: los datos del negocio con los que el agente contesta al cliente. Es lo que más se pierde y lo que más se pregunta: productos y servicios, requisitos, importes mínimos y máximos, porcentajes, precios y comisiones, plazos, zonas y localidades, documentación que se pide, horarios, direcciones y preguntas frecuentes. Una entrada por tema (p. ej. «Préstamo para particulares») y en "detalle" TODAS las cifras, condiciones y listas copiadas tal cual, aunque estén dentro de un prompt o del código. Nunca escribas «tiene varios requisitos» o «cubre varias zonas»: escríbelos uno a uno.
-- NORMAS: reglas de comportamiento concretas y comprobables (qué debe o no debe hacer, decir o enviar el agente), una por línea, con la condición incluida.
+- NORMAS: solo reglas sobre cómo la IA atiende a las personas, concretas y comprobables en una conversación o en lo que hace con ella: qué dice o no dice, qué datos pide, cuándo ofrece, agenda, anula, deriva, llama o envía algo, y a quién avisa. Una por línea, con la condición incluida. NO son normas: cómo se ve o se filtra el panel del equipo (colores, listas, formatos de fecha), validaciones de pantallas internas, códigos de error, respuestas a webhooks, tareas programadas, reintentos técnicos ni permisos de herramientas internas.
 - "fuentes": rutas de archivo, MCP o sistema de donde sale cada cosa. Usa la ruta tal cual aparece en la cabecera «--- ruta ---» del trozo.
 - "cita": una frase LITERAL (máximo 160 caracteres) copiada tal cual de la fuente que respalda lo más importante de ese elemento. Se comprobará contra el original: no la inventes, no la traduzcas ni la resumas. Si no hay una frase clara, déjala vacía.
 - Si el trozo no trae nada de un apartado, deja la lista vacía.
@@ -70,7 +70,7 @@ Reglas:
 - "resumen": 3-5 frases para alguien que no conoce el sistema: qué hace, por qué canales y con qué agentes. Apóyate en el detalle que recibes de cada agente, flujo y herramienta, no solo en sus nombres.
 - "identidad": junta las frases de identidad en un solo valor por campo (vacío si no consta).
 - "objetivos": objetivos de negocio sin repetir.
-- "normas": CONSOLIDA las normas candidatas. Fusiona solo las que dicen exactamente lo mismo; si dos se parecen pero tienen condiciones distintas, deja las dos. NO quites normas distintas ni recortes sus condiciones. No repitas las normas que ya existen. Ordena por importancia.
+- "normas": CONSOLIDA las normas candidatas. Primero descarta las que no tratan de cómo la IA atiende a las personas (cómo se ve el panel del equipo, validaciones internas, códigos de error, webhooks, tareas programadas). De las demás, fusiona solo las que dicen exactamente lo mismo; si dos se parecen pero tienen condiciones distintas, deja las dos. NO quites normas distintas sobre la atención ni recortes sus condiciones. No repitas las normas que ya existen. Ordena por importancia.
 - gravedad "alta" si un fallo afecta a dinero, datos personales, citas, plazos, riesgo o a la confianza del cliente.
 - "huecos": lo importante que no se ha podido saber y habría que preguntar (objetivos que no constan, comportamientos sin definir, canales sin documentar…).
 - Escribe en español de España.

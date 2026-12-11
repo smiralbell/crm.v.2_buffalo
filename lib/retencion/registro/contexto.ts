@@ -26,6 +26,8 @@ export function ocultarPersonales(texto: string): string {
     .replace(/\b[XYZ]?\d{7,8}-?[A-Z]\b/g, '[DNI]')
     .replace(/\+\d[\d ().-]{7,16}\d/g, '[teléfono]')
     .replace(/(?<![\d.,-])[6-9]\d{2}[ .]?\d{3}[ .]?\d{3}(?![\d.,-]\d|\d)/g, '[teléfono]')
+    // Con otros grupos («91.123.45.67», «915 71 17 87»): solo si en total son nueve cifras
+    .replace(/(?<![\d.,-])[6-9]\d{1,2}(?:[ .-]\d{2,3}){2,3}(?![.,-]?\d)/g, (m) => (m.replace(/\D/g, '').length === 9 ? '[teléfono]' : m))
     .replace(/(?<![\d.,]|[0-9a-f]{4}-)\d{10,15}(?!\d|[.,]\d)/g, '[número]')
 }
 
