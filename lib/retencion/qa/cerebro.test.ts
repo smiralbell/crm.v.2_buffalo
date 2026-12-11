@@ -199,7 +199,7 @@ describe('examen del cerebro', () => {
     ]
     const chat: ChatFn = async (m, o) => {
       const texto = JSON.stringify(m.filter((x) => x.role === 'user'))
-      if (o?.json) return { text: JSON.stringify({ resultado: texto.includes('Holded') && !texto.includes('Usan Holded') ? 'no' : 'si', motivo: 'ok' }), usage: uso }
+      if (o?.para === 'corregir esa respuesta') return { text: JSON.stringify({ resultado: texto.includes('Holded') && !texto.includes('Usan Holded') ? 'no' : 'si', motivo: 'ok' }), usage: uso }
       return { text: texto.includes('horario') ? 'De 9 a 18' : texto.includes('Usan Holded') ? 'Usan Holded' : 'No consta', usage: uso }
     }
     const r = await examinarCerebro({ brain, preguntas, anterior: 100, chat })

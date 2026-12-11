@@ -308,7 +308,7 @@ export function PruebaSheet({
   return (
     <>
       <p className="text-sm text-gray-600">
-        En cada rastreo, haya cambios o no, el cerebro se examina: una IA contesta preguntas usando <b>solo</b> lo que el cerebro tiene guardado (y la base de conocimiento del cliente, si su MCP deja consultarla) y otra compara con la respuesta correcta. Es la forma de saber si el cerebro sirve. Las preguntas se sacan de los propios documentos (con una frase literal de la fuente) y tú puedes añadir las tuyas.
+        En cada rastreo, haya cambios o no, el cerebro se examina: una IA contesta preguntas usando <b>solo</b> lo que el cerebro tiene guardado (si algo no lo tiene, pregunta a la base de conocimiento del cliente, cuando su MCP deja consultarla) y otra compara con la respuesta correcta. Es la forma de saber si el cerebro sirve. Las preguntas se sacan de los propios documentos (con una frase literal de la fuente) y tú puedes añadir las tuyas.
       </p>
 
       {prueba ? (

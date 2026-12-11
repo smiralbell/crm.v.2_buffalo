@@ -5,7 +5,7 @@ vi.mock('@/lib/db', () => ({ query: vi.fn() }))
 import { emptyFacts } from './brain-format'
 import { filtrarContestados, quitarHuecosContestados } from './huecos'
 import { soloDeLoTocado, type CambioCerebro } from './norma-avisos'
-import { examinarCerebro } from './prueba'
+import { cerebroParaExamen, examinarCerebro } from './prueba'
 import { aplicarGrupos, listaParaUnir, unirRepetidos } from './repetidos'
 import { ocultarPersonales } from '../registro/contexto'
 import type { Brain, BrainFacts, BrainPregunta } from './types'
@@ -107,6 +107,35 @@ describe('examen: un fallo de la IA no es un fallo del cerebro', () => {
     const chat = contesta('A las 9.', '', '')
     const r = await examinarCerebro({ brain, preguntas, anterior: null, chat })
     expect(r).toMatchObject({ total: 0, fallos: 0 })
+  })
+
+  it('de la respuesta en JSON se queda solo lo contestado', async () => {
+    const chat = contesta('{"dato":"Horario: de 9 a 15","respuesta":"A las 9."}', '{"resultado":"si","motivo":"igual"}')
+    const r = await examinarCerebro({ brain, preguntas, anterior: null, chat })
+    expect(r.items[0].respuesta).toBe('A las 9.')
+  })
+
+  it('si dice «No consta», lo busca otra vez antes de darlo por perdido', async () => {
+    const chat = contesta('{"dato":"","respuesta":"No consta."}', '{"dato":"de 9 a 15","respuesta":"A las 9."}', '{"resultado":"si","motivo":"igual"}')
+    const r = await examinarCerebro({ brain, preguntas, anterior: null, chat })
+    expect(r).toMatchObject({ nota: 100 })
+    expect(r.items[0].respuesta).toBe('A las 9.')
+  })
+})
+
+describe('el cerebro que se examina', () => {
+  it('lo que la IA debe y no debe hacer va antes que el detalle técnico', () => {
+    const brain = {
+      ...emptyFacts(),
+      resumen: '',
+      identidad: { negocio: '', asistente: '', tono: '', horario: '', contacto: '' },
+      huecos: [],
+      flujos: [{ nombre: 'Cita', pasos: ['pide hora'], detalle: '', fuentes: [] }],
+      normas_propuestas: [{ regla: 'Nunca decir que ha habido un error.' }],
+    } as unknown as Brain
+    const texto = cerebroParaExamen(brain)
+    expect(texto.indexOf('Nunca decir que ha habido un error')).toBeGreaterThan(-1)
+    expect(texto.indexOf('Nunca decir que ha habido un error')).toBeLessThan(texto.indexOf('## Flujos'))
   })
 })
 
