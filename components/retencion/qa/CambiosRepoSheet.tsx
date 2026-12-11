@@ -3,6 +3,7 @@ import { Filter, FolderSearch, Loader2 } from 'lucide-react'
 import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import type { CambiosRepo } from '@/lib/retencion/vigilancia/cambios-sync'
+import CopiarRegistro from './CopiarRegistro'
 
 const fecha = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const hora = (h: number) => `${String(h).padStart(2, '0')}:00`
@@ -12,6 +13,7 @@ const hora = (h: number) => `${String(h).padStart(2, '0')}:00`
  * raro, decir cuál es. La lista de cambios traídos la pinta quien lo usa.
  */
 export default function CambiosRepoSheet({
+  proyectoId,
   cambios,
   isAdmin,
   busy,
@@ -19,6 +21,7 @@ export default function CambiosRepoSheet({
   post,
   onFiltrar,
 }: {
+  proyectoId: string
   cambios: CambiosRepo
   isAdmin: boolean
   busy: string | null
@@ -72,6 +75,7 @@ export default function CambiosRepoSheet({
         ) : (
           <p className="text-[13px] text-gray-500">Todavía no se ha mirado. Busca la carpeta «cambios» (o como la hayan llamado).</p>
         )}
+        {isAdmin && u && !buscando && <CopiarRegistro proyectoId={proyectoId} ambito="cambios" />}
 
         {isAdmin && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3">

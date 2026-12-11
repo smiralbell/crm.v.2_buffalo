@@ -1,3 +1,4 @@
+import { ocultarPersonales } from '../registro/contexto'
 import { addSpiderLog } from './store'
 import type { BrainPhaseId, SpiderLogLevel } from './types'
 
@@ -9,7 +10,7 @@ import type { BrainPhaseId, SpiderLogLevel } from './types'
 export type LogWriter = (proyectoId: string, runSeq: number, fase: BrainPhaseId | 'general', nivel: SpiderLogLevel, texto: string) => Promise<void>
 
 /** Tope de líneas por rastreo: un repositorio enorme no llena la base de datos de mensajes. */
-const MAX_LINEAS = 1500
+const MAX_LINEAS = 6000
 
 export class SpiderLog {
   private chain: Promise<unknown> = Promise.resolve()
@@ -26,7 +27,8 @@ export class SpiderLog {
     // Los avisos y errores siempre pasan; el resto, hasta el tope.
     if (this.lineas >= MAX_LINEAS && nivel !== 'error' && nivel !== 'aviso') return
     this.lineas++
-    this.chain = this.chain.then(() => this.writer(this.proyectoId, this.runSeq, fase, nivel, texto)).catch(() => undefined)
+    const limpio = ocultarPersonales(texto)
+    this.chain = this.chain.then(() => this.writer(this.proyectoId, this.runSeq, fase, nivel, limpio)).catch(() => undefined)
   }
 
   info(fase: BrainPhaseId | 'general', texto: string) {

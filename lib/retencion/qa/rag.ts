@@ -1,6 +1,8 @@
 import { connectionForRow } from '@/lib/retencion/mcp/api'
 import { callMcpTool, inspectMcp, type McpConnection } from '@/lib/retencion/mcp/client'
 import { listMcpServers } from '@/lib/retencion/mcp/store'
+import { describeBlocked } from '../mcp/readonly'
+import { anotar, anotarContenido } from '../registro/contexto'
 
 /**
  * La base de conocimiento (RAG) del cliente: miles de datos del negocio que no caben en un prompt y que su
@@ -90,13 +92,22 @@ export function crearRag(conn: McpConnection, h: { tool: string; arg: string }, 
       if (!clave) return Promise.resolve(null)
       const ya = vistas.get(clave)
       if (ya) return ya
-      if (consultas >= max) return Promise.resolve(null)
+      if (consultas >= max) {
+        anotar(`Base de conocimiento: se ha llegado al tope de ${max} preguntas; no se le pregunta más`, 'aviso')
+        return Promise.resolve(null)
+      }
       consultas++
+      anotarContenido('Pregunta a la base de conocimiento', pregunta, 300)
       const p = callMcpTool(conn, h.tool, { [h.arg]: pregunta.trim().slice(0, 500) }, { reuse: true })
         .then((r) => {
-          if (!r.ok || r.esError || !r.resultado.trim()) return null
+          if (!r.ok || r.esError || !r.resultado.trim()) {
+            anotar('La base de conocimiento no ha contestado a esa pregunta', 'aviso')
+            return null
+          }
           contestadas++
-          return textoRag(r.resultado)
+          const texto = textoRag(r.resultado)
+          anotarContenido('Contesta la base de conocimiento', texto, 600)
+          return texto
         })
         .catch(() => null)
       vistas.set(clave, p)
@@ -113,12 +124,21 @@ export async function ragDeProyecto(proyectoId: string): Promise<Rag | null> {
     try {
       const conn = connectionForRow(s)
       const info = await inspectMcp(conn)
-      if (!info.check.ok) continue
+      if (!info.check.ok) {
+        anotar(`Base de conocimiento: no se usa el MCP ${s.nombre}. ${describeBlocked(info.check)}`, 'aviso')
+        continue
+      }
       const h = herramientaRag(info.tools)
-      if (h) return crearRag(conn, h)
-    } catch {
+      if (h) {
+        anotar(`Base de conocimiento: se le pregunta con ${h.tool} (MCP ${s.nombre})`, 'ok')
+        return crearRag(conn, h)
+      }
+      anotar(`Base de conocimiento: el MCP ${s.nombre} no tiene ninguna herramienta para preguntarle`, 'aviso')
+    } catch (e) {
       // Un MCP caído no impide mirar los demás
+      anotar(`Base de conocimiento: el MCP ${s.nombre} no responde (${e instanceof Error ? e.message.slice(0, 200) : e})`, 'aviso')
     }
   }
+  if (!servers.length) anotar('Base de conocimiento: el proyecto no tiene ningún MCP conectado', 'aviso')
   return null
 }

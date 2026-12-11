@@ -1,4 +1,6 @@
 import { query } from '@/lib/db'
+import { anotar } from '../registro/contexto'
+import { registrarTrabajo } from '../registro/store'
 import { tocaRastrear } from '@/lib/retencion/qa/auto'
 import { makeRepoReader, mapLimit } from '@/lib/retencion/qa/repo-reader'
 import { defaultRepo } from '@/lib/retencion/qa/spider'
@@ -73,6 +75,11 @@ export async function setCambiosRepo(proyectoId: string, input: { auto?: boolean
 
 /** Busca la carpeta de cambios y trae los que falten (o los que se hayan editado). Nunca lanza: el motivo queda apuntado. */
 export async function buscarCambios(proyectoId: string, automatico = false): Promise<BusquedaCambios> {
+  const titulo = `Buscar cambios en el repositorio · ${automatico ? 'revisión automática del día' : 'pedida a mano'}`
+  return registrarTrabajo({ proyectoId, ambito: 'cambios', ejecucion: String(Date.now()), titulo, contenido: true }, () => traerCambios(proyectoId, automatico))
+}
+
+async function traerCambios(proyectoId: string, automatico: boolean): Promise<BusquedaCambios> {
   await ensureNormasTables()
   const res: BusquedaCambios = { at: new Date().toISOString(), automatico, repo: null, carpetas: [], otras: [], total: 0, nuevos: [], actualizados: 0, error: null }
   try {
@@ -80,7 +87,9 @@ export async function buscarCambios(proyectoId: string, automatico = false): Pro
     if (!source) throw new Error('Este proyecto no tiene repositorio. Elígelo en Configurar → Cerebro.')
     res.repo = source
     const reader = await makeRepoReader(source, branch)
+    anotar(`Repositorio: ${source}${branch ? ` (rama ${branch})` : ''} · ${cfg.carpeta ? `carpeta puesta a mano: ${cfg.carpeta}` : 'la carpeta se busca sola'}`)
     const files = await reader.listFiles()
+    anotar(`El repositorio tiene ${files.length} archivos`)
     const elegidas = elegirCarpetas(files, cfg.carpeta)
     res.otras = buscarCarpetasCambios(files)
       .map((c) => c.ruta)
@@ -94,6 +103,8 @@ export async function buscarCambios(proyectoId: string, automatico = false): Pro
       )
     }
     res.carpetas = elegidas.map((e) => e.ruta)
+    for (const e of elegidas) anotar(`Se lee ${e.tipo === 'carpeta' ? 'la carpeta' : 'el archivo'} ${e.ruta} (${e.cambios.length} archivos)`, 'ok')
+    if (res.otras.length) anotar(`Otras que también podrían ser de cambios y NO se leen: ${res.otras.join(', ')}`)
 
     const { rows } = await query<{ ref: string; huella: string | null; texto: string }>(`SELECT ref, huella, texto FROM retencion_norma_fuentes WHERE proyecto_id = $1 AND tipo = 'repo'`, [proyectoId])
     const antes = new Map(rows.map((r) => [r.ref, r]))
@@ -111,8 +122,10 @@ export async function buscarCambios(proyectoId: string, automatico = false): Pro
         return !guardadas.length || guardadas.some((g) => !g || g.huella !== h)
       })
 
+    anotar(`Ya había ${rows.length} cambios guardados · hay que descargar ${archivos.length} archivos nuevos o editados`)
     const leidos = await mapLimit(archivos, 4, async (a) => {
       const contenido = await reader.readFile(a.ruta)
+      anotar(`Leído ${a.ruta} · ${contenido?.length ?? 0} caracteres`)
       if (!contenido?.trim()) return []
       const cambios: Cambio[] = a.entero ? [leerCambio(a.ruta, contenido)] : partirChangelog(a.ruta, contenido)
       return cambios.map((c) => ({ ...c, huella: huellaDe.get(a.ruta) || '' }))
@@ -132,11 +145,14 @@ export async function buscarCambios(proyectoId: string, automatico = false): Pro
       )
       if (!previo) res.nuevos.push(c.titulo)
       else if (previo.texto !== texto) res.actualizados++
+      anotar(`${!previo ? 'NUEVO' : previo.texto !== texto ? 'EDITADO' : 'Igual que antes'}: «${c.titulo}»${c.fecha ? ` (${c.fecha})` : ''}`)
     }
     const total = await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM retencion_norma_fuentes WHERE proyecto_id = $1 AND tipo = 'repo'`, [proyectoId])
     res.total = total.rows[0]?.n ?? 0
+    anotar(`Resultado: ${res.nuevos.length} nuevos, ${res.actualizados} editados, ${res.total} en total`, 'ok')
   } catch (e) {
     res.error = e instanceof Error ? e.message : String(e)
+    anotar(res.error, 'error')
   }
   res.nuevos = res.nuevos.slice(0, 20)
   await query(`INSERT INTO retencion_norma_repo (proyecto_id, ultimo) VALUES ($1, $2::jsonb) ON CONFLICT (proyecto_id) DO UPDATE SET ultimo = EXCLUDED.ultimo`, [proyectoId, JSON.stringify(res)])

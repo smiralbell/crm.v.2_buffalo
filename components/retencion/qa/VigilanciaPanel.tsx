@@ -9,6 +9,7 @@ import ModelPicker, { shortModel } from './ModelPicker'
 import { ESTADO_LABEL, type ConvReview, type Estado, type TicketAbierto, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
 import { experienciaLine } from '@/lib/retencion/vigilancia/experiencia'
 import { opcionesDeMejora } from '@/lib/retencion/vigilancia/acciones'
+import CopiarRegistro from './CopiarRegistro'
 import CincoPreguntas, { type Semana } from './CincoPreguntas'
 import { AvisoCorreccion, CorregirConv, type AccionesCorreccion } from './Correccion'
 import type { SugerenciaNorma } from '@/lib/retencion/vigilancia/correcciones'
@@ -853,6 +854,16 @@ export default function VigilanciaPanel({
   const mapping = cfg?.mapping
   const mapOk = Boolean(mapping?.sources.length)
 
+  // De qué revisión se copia el registro en el panel abierto: la que está en marcha o la que se está mirando
+  const registroDe =
+    sheet === 'pruebas'
+      ? current?.trigger === 'prueba'
+        ? current
+        : testShown
+      : sheet === 'estado' || sheet === 'recuento' || sheet === 'revision'
+        ? (current && current.trigger !== 'prueba' ? current : shown)
+        : undefined
+
   // Las conversaciones del día (o de la prueba) que se está viendo
   const viewing = sheet === 'estado' ? shown : sheet === 'pruebas' ? testShown : undefined
   useEffect(() => {
@@ -1184,6 +1195,7 @@ export default function VigilanciaPanel({
             </button>
           </div>
           <div className={ws.sheetBody}>
+            {isAdmin && registroDe && <CopiarRegistro proyectoId={proyectoId} ambito="vigilancia" ejecucion={registroDe.id} />}
             {sheet === 'disparador' && cfg && (
               <>
                 {rv && <DisparadorSalida run={rv} />}

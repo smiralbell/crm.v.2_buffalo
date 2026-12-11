@@ -4,6 +4,7 @@ import { qaChat, type ChatUsage } from './llm'
 import { candidatosExtra, mapLimit, selectRepoFiles, type RepoFile, type RepoReader } from './repo-reader'
 import type { BrainFacts } from './types'
 import type { BrainDoc } from './store'
+import { anotar } from '../registro/contexto'
 
 /**
  * Segunda pasada: cerrar huecos. La primera lectura deja una lista de cosas que no se han podido saber.
@@ -78,11 +79,12 @@ export async function cerrarHuecos(args: {
       { role: 'system', content: HUECOS_SYSTEM_PROMPT },
       { role: 'user', content: `Proyecto: ${args.projectName}\n\nHuecos:\n${args.huecos.map((h) => `- ${h}`).join('\n')}\n\nArchivos sin leer:\n${candidatas.join('\n')}` },
     ],
-    { json: true, maxTokens: 2_000, signal: args.signal, timeoutMs: 90_000 }
+    { json: true, maxTokens: 2_000, signal: args.signal, timeoutMs: 90_000, para: 'elegir archivos que cierren los huecos' }
   )
   args.onUsage?.(elegidas.usage)
   const rutas = filtrarRutas(extractJson(elegidas.text), candidatas)
   if (!rutas.length) return vacio('La IA no ha visto ningún archivo sin leer que pueda contestar los huecos.')
+  anotar(`Huecos: había ${candidatas.length} archivos sin leer y la IA elige estos ${rutas.length}: ${rutas.join(', ')}`)
 
   const tope = args.maxChars ?? 300_000
   let gastado = 0
@@ -94,7 +96,8 @@ export async function cerrarHuecos(args: {
       hechos++
       await args.onStep?.(0.1 + (hechos / rutas.length) * 0.4, `Leyendo ${r}`)
       return t
-    } catch {
+    } catch (e) {
+      anotar(`Huecos: no se pudo leer ${r} (${e instanceof Error ? e.message : String(e)})`, 'aviso')
       fallidas.push(`${args.reader!.label}/${r}`)
       return null
     }

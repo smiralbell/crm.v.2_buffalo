@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { checkReadOnly, describeBlocked, type McpToolInfo, type ReadOnlyCheck } from './readonly'
+import { anotar, resumirArgumentos, tardo } from '../registro/contexto'
 
 /** Cliente MCP remoto (HTTP). Cada operación abre y cierra su propia conexión. */
 
@@ -231,9 +232,27 @@ export async function callMcpTool(
   args: Record<string, unknown>,
   opts: { reuse?: boolean } = {}
 ): Promise<McpCallResult> {
+  const t0 = Date.now()
+  const que = `${toolName}(${resumirArgumentos(args)})`
+  try {
+    const r = await llamarConReintentos(conn, toolName, args, opts)
+    if (!r.ok) anotar(`MCP ✗ ${que} · ${tardo(t0)} · ${r.error.slice(0, 300)}`, 'aviso')
+    else if (r.esError) anotar(`MCP ✗ ${que} · ${tardo(t0)} · la herramienta ha devuelto un error: ${r.resultado.replace(/\s+/g, ' ').slice(0, 300)}`, 'aviso')
+    else anotar(`MCP ✓ ${que} · ${tardo(t0)} · ${r.resultado.length} caracteres`)
+    return r
+  } catch (e) {
+    anotar(`MCP ✗ ${que} · ${tardo(t0)} · ${(e instanceof Error ? e.message : String(e)).slice(0, 300)}`, 'aviso')
+    throw e
+  }
+}
+
+async function llamarConReintentos(conn: McpConnection, toolName: string, args: Record<string, unknown>, opts: { reuse?: boolean }): Promise<McpCallResult> {
   let lastLimited = ''
   for (let attempt = 0; attempt <= MCP_PACE.retryDelays.length; attempt++) {
-    if (attempt > 0) await sleep(MCP_PACE.retryDelays[attempt - 1])
+    if (attempt > 0) {
+      anotar(`MCP: ${toolName} pide ir más despacio; se espera ${Math.round(MCP_PACE.retryDelays[attempt - 1] / 1000)} s y se reintenta`, 'aviso')
+      await sleep(MCP_PACE.retryDelays[attempt - 1])
+    }
     await pace(conn.url)
     try {
       const r = await callOnce(conn, toolName, args, Boolean(opts.reuse))

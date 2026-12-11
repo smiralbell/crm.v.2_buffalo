@@ -1,3 +1,5 @@
+import { anotar, anotarContenido, coste, tardo } from '../registro/contexto'
+
 /**
  * Llamadas a la IA de la calidad, con el coste real de cada una (OpenRouter devuelve
  * tokens y coste si se le pide) y precios de los modelos para estimar antes de rastrear.
@@ -31,6 +33,8 @@ export async function qaChat(
     signal?: AbortSignal
     /** Tiempo máximo por intento. Por defecto, 4 minutos. */
     timeoutMs?: number
+    /** Para qué es esta llamada, en pocas palabras: sale en el registro. */
+    para?: string
   } = {}
 ): Promise<{ text: string; usage: ChatUsage; /** «length» = la respuesta se cortó por maxTokens */ finish?: string | null }> {
   const apiKey = process.env.OPENROUTER_API_KEY
@@ -58,6 +62,10 @@ export async function qaChat(
     })
   let lastErr = ''
   const timeoutMs = opts.timeoutMs ?? QA_CHAT_TIMEOUT_MS
+  const t0 = Date.now()
+  const para = opts.para ? ` para ${opts.para}` : ''
+  const enviados = messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : m.content.reduce((a, p) => a + p.text.length, 0)), 0)
+  anotar(`IA → ${model}${para} · se le mandan ${enviados} caracteres`)
   for (let attempt = 0; attempt < 3; attempt++) {
     if (opts.signal?.aborted) throw new DOMException('Cancelado', 'AbortError')
     const signal = opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
@@ -78,11 +86,13 @@ export async function qaChat(
       // Cancelada a propósito: se deja pasar. Tardó demasiado o se cortó la conexión: se reintenta.
       if (opts.signal?.aborted) throw e
       lastErr = (e as { name?: string })?.name === 'TimeoutError' ? `La IA tardó más de ${Math.round(timeoutMs / 1000)} s` : 'No se pudo conectar con OpenRouter'
+      anotar(`IA${para}: ${lastErr} (intento ${attempt + 1} de 3)`, 'aviso')
       await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)))
       continue
     }
     if (res.status === 429 || res.status >= 500) {
       lastErr = `OpenRouter ${res.status}`
+      anotar(`IA${para}: ${lastErr} (intento ${attempt + 1} de 3)`, 'aviso')
       await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)))
       continue
     }
@@ -91,8 +101,10 @@ export async function qaChat(
       // Un modelo que no admite «razonar»: se repite sin pedírselo
       if (res.status === 400 && effort && /reason|thinking/i.test(detail)) {
         effort = undefined
+        anotar(`IA${para}: este modelo no admite «razonar»; se repite sin pedírselo`)
         continue
       }
+      anotar(`IA ✗${para}: OpenRouter ${res.status} · ${detail}`, 'error')
       throw new Error(`OpenRouter ${res.status}: ${detail}`)
     }
     const data = (await res.json()) as {
@@ -100,17 +112,25 @@ export async function qaChat(
       usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number }
       error?: { message?: string }
     }
-    if (data.error) throw new Error(`OpenRouter: ${data.error.message || 'error'}`)
-    return {
-      text: data.choices?.[0]?.message?.content || '',
-      finish: data.choices?.[0]?.finish_reason ?? null,
-      usage: {
-        tokens_in: data.usage?.prompt_tokens || 0,
-        tokens_out: data.usage?.completion_tokens || 0,
-        cost_usd: typeof data.usage?.cost === 'number' ? data.usage.cost : null,
-      },
+    if (data.error) {
+      anotar(`IA ✗${para}: ${data.error.message || 'error'}`, 'error')
+      throw new Error(`OpenRouter: ${data.error.message || 'error'}`)
     }
+    const text = data.choices?.[0]?.message?.content || ''
+    const finish = data.choices?.[0]?.finish_reason ?? null
+    const usage: ChatUsage = {
+      tokens_in: data.usage?.prompt_tokens || 0,
+      tokens_out: data.usage?.completion_tokens || 0,
+      cost_usd: typeof data.usage?.cost === 'number' ? data.usage.cost : null,
+    }
+    anotar(
+      `IA ← contesta en ${tardo(t0)}${para} · ${usage.tokens_in} tokens de entrada, ${usage.tokens_out} de salida · ${coste(usage.cost_usd)}${finish === 'length' ? ' · OJO: la respuesta se ha CORTADO por el tope' : ''}${text.trim() ? '' : ' · OJO: respuesta VACÍA'}`,
+      finish === 'length' || !text.trim() ? 'aviso' : 'info'
+    )
+    anotarContenido(`Respuesta de la IA${para}`, text)
+    return { text, finish, usage }
   }
+  anotar(`IA ✗${para}: ${lastErr}. No ha contestado tras 3 intentos`, 'error')
   throw new Error(`${lastErr}: OpenRouter no respondió tras 3 intentos`)
 }
 
@@ -138,6 +158,8 @@ export async function qaToolTurn(
     tools: tools.map((t) => ({ type: 'function', function: t })),
   })
   let lastErr = ''
+  const t0 = Date.now()
+  anotar(`IA con herramientas → ${opts.model || qaModel()} · ${messages.length} mensajes`)
   for (let attempt = 0; attempt < 3; attempt++) {
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -158,6 +180,7 @@ export async function qaToolTurn(
     if (data.error) throw new Error(`OpenRouter: ${data.error.message || 'error'}`)
     const msg = data.choices?.[0]?.message || {}
     const calls = (msg.tool_calls || []).map((c) => ({ id: c.id, name: c.function.name, arguments: c.function.arguments || '{}' }))
+    anotar(`IA ← contesta en ${tardo(t0)} · ${calls.length ? `pide usar ${calls.map((c) => c.name).join(', ')}` : 'respuesta final'} · ${coste(data.usage?.cost)}`)
     return {
       text: msg.content || '',
       calls,

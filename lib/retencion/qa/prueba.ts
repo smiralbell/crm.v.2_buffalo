@@ -1,4 +1,5 @@
 import { extractJson, quitaRuido, upgradeBrain } from './brain-format'
+import { anotar } from '../registro/contexto'
 import { qaChat, type ChatUsage } from './llm'
 import type { Rag } from './rag'
 import { mapLimit, scoreRepoPath } from './repo-reader'
@@ -146,7 +147,7 @@ export async function generarPreguntas(args: {
       { role: 'system', content: PREGUNTAS_SYSTEM_PROMPT },
       { role: 'user', content: elegidos.map((d) => `--- ${d.ruta} ---\n${d.texto}`).join('\n\n') },
     ],
-    { json: true, maxTokens: 6_000, signal: args.signal }
+    { json: true, maxTokens: 6_000, signal: args.signal, para: 'escribir las preguntas del examen' }
   )
   args.onUsage?.(out.usage)
   return parsePreguntas(extractJson(out.text), elegidos.map((d) => d.texto))
@@ -176,7 +177,7 @@ export async function examinarCerebro(args: {
           // El cerebro va en un trozo reutilizable: las siguientes preguntas lo leen mucho más barato.
           { role: 'user', content: [{ text: `Cerebro:\n${cerebro}`, cache: true }, { text: `${base ? `Base de conocimiento de la empresa (lo que contesta a esta pregunta):\n${base}\n\n` : ''}Pregunta: ${p.pregunta}` }] },
         ],
-        { maxTokens: 500, signal: args.signal, timeoutMs: 120_000 }
+        { maxTokens: 500, signal: args.signal, timeoutMs: 120_000, para: 'contestar una pregunta del examen' }
       )
       args.onUsage?.(resp.usage)
       const respuesta = resp.text.trim().slice(0, 1000)
@@ -185,14 +186,20 @@ export async function examinarCerebro(args: {
           { role: 'system', content: JUZGAR_SYSTEM_PROMPT },
           { role: 'user', content: `Pregunta: ${p.pregunta}\n\nRespuesta correcta: ${p.esperada}\n\nRespuesta del empleado: ${respuesta}` },
         ],
-        { json: true, maxTokens: 300, signal: args.signal, timeoutMs: 90_000 }
+        { json: true, maxTokens: 300, signal: args.signal, timeoutMs: 90_000, para: 'corregir esa respuesta' }
       )
       args.onUsage?.(juez.usage)
       const j = extractJson(juez.text) as { resultado?: string; motivo?: string }
       const resultado = j.resultado === 'si' || j.resultado === 'parcial' ? j.resultado : 'no'
-      return { id: p.id, pregunta: p.pregunta, esperada: p.esperada, respuesta, resultado, motivo: String(j.motivo ?? '').slice(0, 300), origen: p.origen }
+      const motivo = String(j.motivo ?? '').slice(0, 300)
+      anotar(
+        `EXAMEN · ${resultado === 'si' ? 'BIEN' : resultado === 'parcial' ? 'A MEDIAS' : 'MAL'} · Pregunta: «${p.pregunta}» · Se esperaba: «${p.esperada}» · Contestó: «${respuesta}» · Corrección: ${motivo || 'sin explicación'}${args.rag ? (base ? ' · con ayuda de la base de conocimiento' : ' · la base de conocimiento no aportó nada') : ''}`,
+        resultado === 'si' ? 'ok' : 'aviso'
+      )
+      return { id: p.id, pregunta: p.pregunta, esperada: p.esperada, respuesta, resultado, motivo, origen: p.origen }
     } catch (e) {
       if (args.signal?.aborted) throw e
+      anotar(`EXAMEN · no se pudo hacer la pregunta «${p.pregunta}»: ${e instanceof Error ? e.message : String(e)}`, 'aviso')
       return null
     } finally {
       hechas++
@@ -221,10 +228,14 @@ export async function ejecutarPruebaSuelta(proyectoId: string): Promise<PruebaRe
     const preguntas = await listPreguntas(proyectoId)
     if (!preguntas.length) throw new Error('No hay preguntas. Escribe alguna con su respuesta.')
     const { ragDeProyecto } = await import('./rag')
-    const rag = await ragDeProyecto(proyectoId).catch(() => null)
-    const res = await examinarCerebro({ brain, preguntas, anterior: brain.prueba?.nota ?? null, rag })
-    await saveBrainPrueba(proyectoId, res)
-    return res
+    const { registrarTrabajo } = await import('../registro/store')
+    return await registrarTrabajo({ proyectoId, ambito: 'examen', ejecucion: String(Date.now()), titulo: `Examen del cerebro (versión ${row.version}) con ${preguntas.length} preguntas`, contenido: true }, async () => {
+      const rag = await ragDeProyecto(proyectoId).catch(() => null)
+      const res = await examinarCerebro({ brain, preguntas, anterior: brain.prueba?.nota ?? null, rag })
+      anotar(`Nota ${res.nota}/100 · ${res.aciertos} bien, ${res.parciales} a medias, ${res.fallos} mal${res.anterior != null ? ` (antes ${res.anterior})` : ''}${res.rag ? ` · la base de conocimiento contestó ${res.rag.contestadas} de ${res.rag.consultas}` : ' · sin base de conocimiento'}`, 'ok')
+      await saveBrainPrueba(proyectoId, res)
+      return res
+    })
   } finally {
     enMarcha.delete(proyectoId)
   }

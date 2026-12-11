@@ -1,4 +1,6 @@
 import { query } from '@/lib/db'
+import { anotar, coste } from '../registro/contexto'
+import { registrarTrabajo } from '../registro/store'
 import { upgradeBrain } from '@/lib/retencion/qa/brain-format'
 import { listAvisos } from '@/lib/retencion/qa/norma-avisos'
 import { qaChat, qaModel, type ChatUsage } from '@/lib/retencion/qa/llm'
@@ -7,6 +9,7 @@ import { addInbox, decideInbox, enrichNorma, getBrainRow, listNormas, retireNorm
 import type { Norma } from '@/lib/retencion/qa/types'
 import { RunStopped, checkStop, markFinished, markRunning, raceStop, requestStop } from '@/lib/retencion/run-control'
 import {
+  UNIF_PASOS,
   applyEnriched,
   arrastrarPendientes,
   chunkFuentes,
@@ -140,7 +143,8 @@ export async function runUnify(proyectoId: string, modo: UnifModo = 'fuentes'): 
   if (!id) return null
   const key = unifKey(proyectoId)
   markRunning(key)
-  void execUnify(id, proyectoId, modo)
+  const titulo = `Filtro de normas · ${modo === 'todas' ? 'revisar todas' : modo === 'cambios' ? 'solo los cambios del repositorio' : 'fuentes nuevas'}`
+  void registrarTrabajo({ proyectoId, ambito: 'normas', ejecucion: id, titulo, contenido: true }, () => execUnify(id, proyectoId, modo))
     .catch(async (e) => {
       await finishUnif(id, { status: 'error', items: [], usage: null, error: e instanceof Error ? e.message : String(e) }).catch(() => undefined)
     })
@@ -165,6 +169,7 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
   const paso = (pid: UnifPasoId, estado: UnifPaso['estado'], detalle: string) => {
     const p = pasos.find((x) => x.id === pid)
     if (p) Object.assign(p, { estado, detalle })
+    anotar(`PASO «${UNIF_PASOS.find((x) => x.id === pid)?.titulo ?? pid}» · ${detalle}`, estado === 'error' ? 'error' : estado === 'aviso' ? 'aviso' : estado === 'hecho' ? 'ok' : 'info')
   }
   let done = 0
   let total = 1
@@ -177,6 +182,10 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
     // Un cambio del repositorio ya filtrado no se vuelve a leer
     const fuentes = paraLeer(todas, modo)
     const pf = prefilter(fuentes)
+    anotar(`Modelo de IA: ${model} · ${todas.length} fuentes guardadas, ${fuentes.length} por leer · ${activas.length} normas activas${previa ? ` · quedaban ${previa.items.length} puntos de la vez anterior` : ''}`)
+    for (const n of activas) anotar(`Norma activa ${n.code} [${n.gravedad}]: ${n.regla}`)
+    for (const f of pf.usadas) anotar(`Fuente que entra (${f.tipo}): «${f.titulo}» · ${f.texto.length} caracteres`)
+    if (pf.repetidas.length || pf.vacias.length || pf.fuera.length) anotar(`Se quitan sin IA: ${pf.repetidas.length} repetidas, ${pf.vacias.length} vacías y ${pf.fuera.length} por pasar del tope`, 'aviso')
     // Solo lo nuevo exige fuentes; al revisar todas basta con que haya normas activas
     if (!pf.usadas.length && !(modo === 'todas' && activas.length)) {
       paso('filtro', 'error', 'No queda ninguna fuente con texto')
@@ -230,12 +239,14 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
                 { role: 'system', content: EXTRACT_PROMPT },
                 { role: 'user', content: intento ? `${chunks[i]}\n\n(Responde SOLO con el JSON, sin texto antes ni después. Si hay muchos puntos, sé breve en "motivo".)` : chunks[i] },
               ],
-              { json: true, maxTokens: 16_000, model }
+              { json: true, maxTokens: 16_000, model, para: `sacar los puntos del trozo ${i + 1} de ${chunks.length}` }
             )
           )
           meter(r.usage)
           got = parseItemsLoose(r.text).items
+          if (!got.length) anotar(`Trozo ${i + 1}: la IA no ha devuelto ningún punto legible${intento ? '' : '; se repite'}`, 'aviso')
         }
+        for (const x of got) anotarPunto(`Sacado del trozo ${i + 1}`, x)
         if (got.length) extracted.push(...got)
         else {
           fallidos.push(i + 1)
@@ -280,7 +291,7 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
                 .join('\n\n'),
             },
           ],
-          { json: true, maxTokens: 24_000, model }
+          { json: true, maxTokens: 24_000, model, para: 'unir lo repetido y comparar con las normas' }
         )
       )
       meter(r.usage)
@@ -306,12 +317,14 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
       items = m.items
       activasIds = m.activas
     }
+    for (const x of items) anotarPunto('Tras unir', x)
     const aRevisar = puntosParaEnriquecer(items, activasIds)
     if (!aRevisar.length) {
       paso('enriquecer', 'hecho', 'No hay nada que revisar con el cerebro')
     } else {
       const brain = upgradeBrain((await getBrainRow(proyectoId).catch(() => null))?.brain)
       const cerebro = brain ? cerebroParaExamen(brain, 40_000) : ''
+      anotar(cerebro ? `Se mejora con el cerebro delante (${cerebro.length} caracteres)` : 'OJO: no hay cerebro, las normas se mejoran solo con su texto. Rastrea primero el cerebro.', cerebro ? 'info' : 'aviso')
       const lotes = enrichBatches(aRevisar)
       total = done + lotes.length + 1
       paso('enriquecer', 'en_curso', `Lote 1 de ${lotes.length}${cerebro ? '' : ' · sin cerebro: se mejora solo con el texto'}`)
@@ -350,7 +363,7 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
                   ].join('\n\n'),
                 },
               ],
-              { json: true, maxTokens: 16_000, model }
+              { json: true, maxTokens: 16_000, model, para: `entender y mejorar el lote ${i + 1} de ${lotes.length}` }
             )
           )
           meter(r.usage)
@@ -358,6 +371,8 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
           if (parsed.items.length) got = applyEnriched(lotes[i], { items: parsed.items }, normas, activasIds)
         }
         got.items.forEach((x) => resultado.set(x.id, x))
+        for (const x of got.items) anotarPunto('Revisado', x)
+        if (got.sinRespuesta) anotar(`Lote ${i + 1}: ${got.sinRespuesta} puntos sin respuesta válida`, 'aviso')
         sinRespuesta += got.sinRespuesta
         enriquecidos += got.mejorados
         done++
@@ -413,7 +428,7 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
                   ].join('\n\n'),
                 },
               ],
-              { json: true, maxTokens: 8_000, model }
+              { json: true, maxTokens: 8_000, model, para: 'buscar contradicciones' }
             )
           )
           meter(r.usage)
@@ -426,6 +441,7 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
         if (!leido) sinComparar += lote.length
       }
       const n = conChoque(items).length
+      for (const x of conChoque(items)) anotar(`CONTRADICCIÓN en «${x.regla}»: ${(x.choques || []).map((c) => `choca con ${c.norma || c.punto}: ${c.explicacion}`).join(' | ')}`, 'aviso')
       paso(
         'choques',
         n || sinComparar ? 'aviso' : 'hecho',
@@ -440,6 +456,8 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
     done = total
     fase = 'Listo'
     await beat(stats)
+    anotar(`Resultado: ${items.filter((x) => x.tipo === 'norma').length} normas, ${items.filter((x) => x.tipo === 'referencia').length} referencias y ${items.filter((x) => x.tipo === 'descartar').length} descartes esperando decisión · ${usage.calls} llamadas a la IA · ${coste(usage.cost_usd)}`, 'ok')
+    if (sinLeer.size) anotar(`${sinLeer.size} fuentes no se han podido leer: se volverán a intentar al filtrar otra vez`, 'aviso')
     await finishUnif(id, { status: 'ok', items, usage, error: null })
     await marcarFiltradas(proyectoId, [...pf.usadas.map((f) => f.id), ...pf.repetidas.map((r) => r.id), ...pf.vacias].filter((f) => !sinLeer.has(f)))
   } catch (e) {
@@ -447,6 +465,7 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
       const cur = pasos.find((p) => p.estado === 'en_curso')
       if (cur) Object.assign(cur, { estado: 'aviso', detalle: `${cur.detalle} · parado a mano` })
       fase = 'Parado a mano'
+      anotar('Filtro parado a mano', 'aviso')
       await beat().catch(() => undefined)
       await finishUnif(id, { status: 'stopped', items: [], usage, error: 'Parado a mano' })
       return
@@ -455,9 +474,17 @@ async function execUnify(id: string, proyectoId: string, modo: UnifModo): Promis
     const msg = e instanceof Error ? e.message : String(e)
     if (cur) Object.assign(cur, { estado: 'error', detalle: msg })
     fase = 'Con error'
+    anotar(`El filtro ha fallado: ${msg}`, 'error')
     await beat().catch(() => undefined)
     await finishUnif(id, { status: 'error', items: [], usage, error: msg })
   }
+}
+
+/** Una línea por punto: qué es, qué haría y por qué. */
+function anotarPunto(cuando: string, x: unknown) {
+  const p = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
+  const partes = [p.tipo, p.accion, p.norma, p.gravedad].filter(Boolean).join(' · ')
+  anotar(`${cuando} [${partes}] ${String(p.regla ?? '')}${p.motivo ? ` — porque: ${String(p.motivo)}` : ''}`)
 }
 
 /** La última pasada que terminó bien, sin contar la de ahora: de ella se arrastra lo que sigue sin decidir. */

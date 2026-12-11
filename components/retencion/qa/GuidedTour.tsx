@@ -263,7 +263,7 @@ export default function GuidedTour({
                   ? brain?.error || 'Revisa las fuentes y vuelve a intentarlo.'
                   : stopped
                   ? 'Lo has parado. Cuando quieras, lánzalo otra vez desde el principio.'
-                  : 'Lee las fuentes por trozos con un modelo barato, comprueba cada dato contra su fuente, intenta cerrar lo que falta y se examina con preguntas. Verás cada nodo encenderse mientras trabaja; pulsa uno para ver su registro en directo. Tarda unos minutos y cuesta céntimos. Después, cada día a las 4:00 mirará sola si hay cambios.'}
+                  : 'Lee las fuentes por trozos con un modelo barato, comprueba cada dato contra su fuente, intenta cerrar lo que falta y se examina con preguntas. Verás cada nodo encenderse mientras trabaja; pulsa uno para ver su registro en directo, paso a paso. Si algo te extraña, «Copiar registro» lo copia entero para que lo revise alguien (también está en Normas y en Vigilancia). Tarda unos minutos y cuesta céntimos. Después, cada día a las 4:00 mirará sola si hay cambios.'}
               </p>
               <button
                 type="button"

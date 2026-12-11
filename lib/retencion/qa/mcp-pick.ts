@@ -66,7 +66,7 @@ export async function elegirHerramientasMcp(
       { role: 'system', content: PICK_SYSTEM_PROMPT },
       { role: 'user', content: `MCP: ${servidor}\n\n${lista}` },
     ],
-    { json: true, maxTokens: 2_000, signal: opts.signal, timeoutMs: 90_000 }
+    { json: true, maxTokens: 2_000, signal: opts.signal, timeoutMs: 90_000, para: 'elegir qué más leer del MCP' }
   )
   opts.onUsage?.(out.usage)
   return filtrarElegidas(extractJson(out.text), posibles)

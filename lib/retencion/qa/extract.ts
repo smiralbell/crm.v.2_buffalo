@@ -78,7 +78,7 @@ export async function extraerTrozo(args: {
           { role: 'system', content: EXTRACT_SYSTEM_PROMPT },
           { role: 'user', content: `Proyecto: ${args.projectName}\nTrozo ${args.indice} de ${args.total}\n\n${args.chunk}` },
         ],
-        { json: true, maxTokens: 16_000, effort: 'low', signal: args.signal }
+        { json: true, maxTokens: 16_000, effort: 'low', signal: args.signal, para: `leer el trozo ${args.indice} de ${args.total}` }
       )
       args.onUsage?.(out.usage)
       const seg = Math.round((Date.now() - t0) / 1000)

@@ -506,11 +506,11 @@ export async function finishSpiderUnchanged(proyectoId: string, runSeq: number, 
 
 export async function addSpiderLog(proyectoId: string, runSeq: number, fase: BrainPhaseId | 'general', nivel: SpiderLogLevel, texto: string): Promise<void> {
   await ensureQaTables()
-  await query(`INSERT INTO retencion_qa_spider_log (proyecto_id, run_seq, fase, nivel, texto) VALUES ($1, $2, $3, $4, $5)`, [proyectoId, runSeq, fase, nivel, texto.slice(0, 700)])
+  await query(`INSERT INTO retencion_qa_spider_log (proyecto_id, run_seq, fase, nivel, texto) VALUES ($1, $2, $3, $4, $5)`, [proyectoId, runSeq, fase, nivel, texto.slice(0, 4000)])
 }
 
 /** Las líneas del registro de un rastreo, a partir de la última que ya se tiene. */
-export async function listSpiderLog(proyectoId: string, runSeq: number, afterId = 0, limit = 800): Promise<SpiderLogEntry[]> {
+export async function listSpiderLog(proyectoId: string, runSeq: number, afterId = 0, limit = 6500): Promise<SpiderLogEntry[]> {
   await ensureQaTables()
   const { rows } = await query<{ id: string; at: Date; fase: string; nivel: string; texto: string }>(
     `SELECT id, at, fase, nivel, texto FROM retencion_qa_spider_log WHERE proyecto_id = $1 AND run_seq = $2 AND id > $3 ORDER BY id ASC LIMIT $4`,

@@ -5,6 +5,7 @@ import s from './qa.module.css'
 import { readJson } from './http'
 import { usd } from './BrainPanel'
 import CambiosRepoSheet from './CambiosRepoSheet'
+import CopiarRegistro from './CopiarRegistro'
 import ProbarNorma, { SaludLinea, type useNormasSalud } from './NormaSalud'
 import type { CambiosRepo } from '@/lib/retencion/vigilancia/cambios-sync'
 import { conChoque, esPuntoDeActiva } from '@/lib/retencion/vigilancia/normas-choques'
@@ -417,6 +418,7 @@ export default function NormasFuentesPanel({
           Lee la carpeta de cambios del repositorio: cada archivo cuenta qué se cambió, cómo estaba antes y cómo está ahora. Los nuevos pasan por el filtro, así que lo que solo es de código no se convierte en norma, y si algo contradice una norma que ya tienes, te avisa.
         </p>
         <CambiosRepoSheet
+          proyectoId={proyectoId}
           cambios={data.cambios}
           isAdmin={isAdmin}
           busy={busy}
@@ -571,6 +573,7 @@ export default function NormasFuentesPanel({
 
       <p className={s.secTitle}>Cómo trabaja{unif?.modo === 'todas' ? ' (revisando también las normas activas)' : ''}{unif ? (running ? ' · en marcha' : unif.finished_at ? ` · última vez ${new Date(unif.finished_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '') : ''}</p>
       <PasosUnif pasos={unif?.progress?.pasos} />
+      {isAdmin && unif && <CopiarRegistro proyectoId={proyectoId} ambito="normas" ejecucion={unif.id} />}
 
       {isAdmin && !running && (
         <div className="flex flex-col gap-2">

@@ -6,6 +6,8 @@ import { ragDeProyecto, type Rag } from '@/lib/retencion/qa/rag'
 import { getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage, Gravedad, Norma } from '@/lib/retencion/qa/types'
 import { RunStopped, checkStop, isRunning, markFinished, markRunning, raceStop, requestStop } from '@/lib/retencion/run-control'
+import { anotar, coste, tardo } from '../registro/contexto'
+import { registrarTrabajo } from '../registro/store'
 import { detectMapping, findFichas, projectConnections, readContact, readConversation, runCensus, type CensusResult, type Conn, type Ficha } from './census'
 import { aplicarContraste, CONTRASTAR_PROMPT, contrasteInput, DATOS_INSTRUCCION, parseDatos } from './datos-rag'
 import { completarExperiencia, faltaClasificar, parseExperiencia, summarizeExperiencia } from './experiencia'
@@ -137,11 +139,11 @@ const VERIFY_TOKENS = 3000
 export async function askJson(
   key: string,
   messages: Parameters<typeof qaChat>[0],
-  opts: { model: string; maxTokens: number },
+  opts: { model: string; maxTokens: number; para?: string },
   meter: (u: ChatUsage) => void
 ): Promise<Record<string, unknown>> {
   for (let attempt = 0; ; attempt++) {
-    const r = await raceStop(key, qaChat(messages, { json: true, effort: 'low', model: opts.model, maxTokens: opts.maxTokens * (attempt + 1) }))
+    const r = await raceStop(key, qaChat(messages, { json: true, effort: 'low', model: opts.model, maxTokens: opts.maxTokens * (attempt + 1), para: opts.para }))
     meter(r.usage)
     try {
       const j = extractJson(r.text)
@@ -149,6 +151,7 @@ export async function askJson(
     } catch {
       /* se repite */
     }
+    anotar(`La IA no ha devuelto algo legible${opts.para ? ` al ${opts.para}` : ''}${r.finish === 'length' ? ' (se cortó por larga)' : ''}`, 'aviso')
     if (attempt >= 1) throw new Error(r.finish === 'length' ? 'La respuesta de la IA se cortó dos veces por larga' : 'La IA no devolvió una respuesta legible ni al repetir')
   }
 }
@@ -166,8 +169,16 @@ async function reviewOne(
   const at = read.actividad?.ultima || item.at
   const base = { fuente: item.fuente, conv_id: item.id, at, actividad: read.actividad ?? null, contacto: ficha }
   const noLeida: ConvReview = { ...base, veredicto: 'error', normas: [], gravedad: null, motivo: `No se pudo leer: ${read.text.slice(0, 200) || 'vacía'}`, nota: null, resultado: null, mejora: null }
-  if (read.descartado) return { descartado: read.descartado, error: noLeida }
-  if (!read.ok || !read.text.trim()) return noLeida
+  const cual = nombreParaRegistro(item)
+  if (read.descartado) {
+    anotar(`${cual}: no se cuenta (${read.descartado === 'inexistente' ? 'el MCP dice que no existe' : 'es de otro periodo'})`)
+    return { descartado: read.descartado, error: noLeida }
+  }
+  if (!read.ok || !read.text.trim()) {
+    anotar(`${cual}: NO se ha podido leer (${read.text.slice(0, 200) || 'llega vacía'})`, 'aviso')
+    return noLeida
+  }
+  anotar(`${cual}: leída entera · ${read.text.length} caracteres${read.actividad ? ` · ${read.actividad.mensajes || 0} mensajes, ${read.actividad.llamadas || 0} llamadas` : ''}`)
   const head = `${item.fuente.toUpperCase()} ${item.id}${at ? ` · ${new Date(at).toLocaleString('es-ES', { timeZone: TZ })}` : ''}`
 
   // 1. Cada norma, con cita literal
@@ -179,11 +190,12 @@ async function reviewOne(
         { role: 'system', content: REVIEW_PROMPT },
         { role: 'user', content: [{ text: ctx.prefix, cache: true }, { text: reviewConversation(head, read.text) }] },
       ],
-      { model: ctx.model, maxTokens: REVIEW_TOKENS },
+      { model: ctx.model, maxTokens: REVIEW_TOKENS, para: `revisar ${cual}` },
       meter
     )
   } catch (e) {
     if (e instanceof RunStopped) throw e
+    anotar(`${cual}: error al revisarla (${e instanceof Error ? e.message.slice(0, 200) : String(e)})`, 'aviso')
     return { ...base, veredicto: 'error', normas: [], gravedad: null, motivo: `Error al revisar: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`, nota: null, resultado: null, mejora: null }
   }
   const p = parseReview(j, read.text)
@@ -199,7 +211,7 @@ async function reviewOne(
         { role: 'system', content: COMPLETAR_PROMPT },
         { role: 'user', content: reviewConversation(head, read.text) },
       ],
-      { model: ctx.model, maxTokens: VERIFY_TOKENS },
+      { model: ctx.model, maxTokens: VERIFY_TOKENS, para: `completar la experiencia de ${cual}` },
       meter
     ).catch((e) => {
       if (e instanceof RunStopped) throw e
@@ -239,13 +251,15 @@ async function reviewOne(
         { role: 'system', content: VERIFY_PROMPT },
         { role: 'user', content: verifyInput(ctx.normas, rv.normas, rv.evidencia ?? null, rv.motivo, head, read.text, ctx.aprendido) },
       ],
-      { model: ctx.model, maxTokens: VERIFY_TOKENS },
+      { model: ctx.model, maxTokens: VERIFY_TOKENS, para: `comprobar otra vez el fallo de ${cual}` },
       meter
     ).catch((e) => {
       if (e instanceof RunStopped) throw e
       return null
     })
+    const antes = rv.veredicto
     rv = applyVerification(rv, parseVerify(v))
+    anotar(`${cual}: segunda lectura del fallo → ${rv.veredicto === antes ? 'se confirma' : `cambia de «${antes}» a «${rv.veredicto}»`}`)
   }
 
   // 3. Los datos que dio el agente, contra su base de conocimiento
@@ -254,6 +268,7 @@ async function reviewOne(
     const datos = parseDatos(j, read.text)
     const respuestas = await raceStop(key, Promise.all(datos.map((d) => rag.preguntar(d.pregunta))))
     const conRespuesta = datos.filter((_, i) => respuestas[i])
+    if (datos.length) anotar(`${cual}: el agente dio ${datos.length} datos comprobables; la base de conocimiento responde a ${conRespuesta.length}`)
     if (conRespuesta.length) {
       const c = await askJson(
         key,
@@ -261,17 +276,31 @@ async function reviewOne(
           { role: 'system', content: CONTRASTAR_PROMPT },
           { role: 'user', content: contrasteInput(conRespuesta, respuestas.filter((r): r is string => Boolean(r))) },
         ],
-        { model: ctx.model, maxTokens: VERIFY_TOKENS },
+        { model: ctx.model, maxTokens: VERIFY_TOKENS, para: `comparar los datos de ${cual} con la base de conocimiento` },
         meter
       ).catch((e) => {
         if (e instanceof RunStopped) throw e
         return null
       })
+      const antes = rv.veredicto
       rv = aplicarContraste(rv, conRespuesta, c)
+      if (rv.veredicto !== antes) anotar(`${cual}: al comprobar los datos cambia de «${antes}» a «${rv.veredicto}»`, 'aviso')
     }
   }
   // Lo que la dirección ya dio por bueno de esta misma conversación no se vuelve a contar
-  return aplicarCorrecciones(rv, ctx.correcciones || [], new Map(ctx.normas.map((n) => [n.code.toLowerCase(), n.gravedad])))
+  const final = aplicarCorrecciones(rv, ctx.correcciones || [], new Map(ctx.normas.map((n) => [n.code.toLowerCase(), n.gravedad])))
+  if (final.veredicto !== rv.veredicto) anotar(`${cual}: la dirección ya lo había corregido; queda como «${final.veredicto}»`)
+  anotar(
+    `${cual}: RESULTADO ${final.veredicto.toUpperCase()}${final.normas.length ? ` · normas ${final.normas.join(', ')}` : ''}${final.gravedad ? ` · gravedad ${final.gravedad}` : ''}${final.nota != null ? ` · nota ${final.nota}` : ''}${final.resultado ? ` · acabó en: ${final.resultado}` : ''}`,
+    final.veredicto === 'bien' ? 'ok' : 'aviso'
+  )
+  return final
+}
+
+/** Cómo se llama una conversación en el registro. Si su identificador es un teléfono, solo sus tres últimas cifras. */
+function nombreParaRegistro(item: CensusItem): string {
+  const id = String(item.id)
+  return phoneOf(id) ? `${item.fuente} (teléfono acabado en ${phoneOf(id)!.slice(-3)})` : `${item.fuente} ${id}`
 }
 
 /* ───────────── incidencias y tickets del día ───────────── */
@@ -356,7 +385,8 @@ export async function runVigilancia(proyectoId: string, dayIso: string, trigger:
   markRunning(key)
   motivosParada.delete(key)
   const vivo = setInterval(() => void vigAlive(runId).catch(() => undefined), 30_000)
-  void execute(runId, proyectoId, dayIso, trigger, opts)
+  const titulo = `Vigilancia · ${trigger === 'prueba' ? 'prueba con las últimas conversaciones' : `día ${dayIso}`} · ${trigger === 'cron' ? 'automática' : 'lanzada a mano'}`
+  void registrarTrabajo({ proyectoId, ambito: 'vigilancia', ejecucion: runId, titulo, contenido: false }, () => execute(runId, proyectoId, dayIso, trigger, opts))
     .catch(async (e) => {
       await finishVigRun(runId, { status: 'error', estado: null, razones: [], coverage: null, metrics: null, usage: null, error: e instanceof Error ? e.message : String(e) }).catch(
         () => undefined
@@ -374,6 +404,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
   const { usage, meter } = newUsage(opts.model || qaModel())
   // Lo leído hasta ahora, por si se para a medias
   let partial: (() => ReturnType<typeof summarizeRun>) | null = null
+  const t0 = Date.now()
   try {
     const cfg = await getVigConfig(proyectoId)
     const model = opts.model || cfg.model || qaModel()
@@ -396,6 +427,11 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     ])
     const normas = normasAll.filter((n) => n.estado === 'activa')
     const name = proj.rows[0]?.name || 'Proyecto'
+    anotar(`Proyecto «${name}» · modelo ${model} · ${cfg.verificar ? 'con' : 'sin'} segunda lectura de los fallos · como mucho ${maxConv} conversaciones`)
+    anotar(`Periodo: de ${desde.toLocaleString('es-ES', { timeZone: TZ })} a ${hasta.toLocaleString('es-ES', { timeZone: TZ })}`)
+    anotar(`${normas.length} normas activas: ${normas.map((n) => n.code).join(', ') || 'ninguna'} · ${refs.length} referencias`, normas.length ? 'info' : 'aviso')
+    anotar(row.brain ? `Con el cerebro del proyecto (versión ${row.version})` : 'OJO: este proyecto todavía no tiene cerebro', row.brain ? 'info' : 'aviso')
+    anotar(conns.length ? `${conns.length} MCP conectados` : 'OJO: no hay ningún MCP conectado', conns.length ? 'info' : 'error')
 
     // 1. Cómo leer el MCP (se detecta la primera vez o si se perdió)
     let mapping = cfg.mapping
@@ -408,12 +444,21 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     }
     await vigHeartbeat(runId, { done: 0, total: 0, cost_usd: usage.cost_usd, fase: 'recuento', encontradas: 0, detalle: 'Contando las conversaciones del periodo' })
 
+    for (const f of mapping?.sources || []) anotar(`Las «${f.fuente}» se listan con ${f.list_tool}${f.detail_tool ? ` y se leen con ${f.detail_tool}` : ''}${f.aproximado ? ' (recuento aproximado)' : ''}`)
+    if (mapping?.problema) anotar(`Problema al aprender a leer el MCP: ${mapping.problema}`, 'aviso')
+    if (mapping?.sin_contar?.length) anotar(`No se cuentan: ${JSON.stringify(mapping.sin_contar)}`)
+
     // 2. Recuento sin IA
     const census = conns.length
       ? await runCensus(conns, mapping || { sources: [], problema: null, checked_at: null }, desde, hasta, maxConv, () => checkStop(key), (n, detalle) =>
           vigHeartbeat(runId, { done: 0, total: 0, cost_usd: usage.cost_usd, fase: 'recuento', encontradas: n, detalle: `${detalle} · ${n} encontradas` })
         )
       : { items: [], verificable: false, motivo: 'El proyecto no tiene ningún MCP conectado.', truncado: false, por_fuente: {}, encontradas: 0, recortado: false }
+
+    anotar(
+      `Recuento: ${census.encontradas} encontradas, ${census.items.length} para revisar · ${Object.entries(census.por_fuente).map(([k, v]) => `${v} de ${k}`).join(', ') || 'ninguna fuente'}${census.verificable ? ' · recuento verificado' : ` · NO verificado: ${census.motivo || 'sin motivo'}`}${census.truncado || census.recortado ? ' · recortado por el tope' : ''}`,
+      census.verificable ? 'ok' : 'aviso'
+    )
 
     // Su base de conocimiento, si el MCP la deja consultar (con un tope de preguntas por revisión)
     const rag = census.items.length ? await raceStop(key, ragDeProyecto(proyectoId).catch(() => null)) : null
@@ -443,6 +488,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     const prefix = [reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs), aprendido), ...(rag ? [DATOS_INSTRUCCION] : [])].join('\n\n')
     const senales = census.items.length ? await raceStop(key, readSenalesLog(conns, desde, hasta).catch(() => new Map())) : new Map()
     const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas, senales, aprendido, correcciones, rag }
+    anotar(`El auditor lleva ${prefix.length} caracteres de contexto · ${correcciones.length} correcciones anteriores de la dirección · fichas de contacto: ${Object.keys(fichas).length ? 'sí' : 'no'} · señales del registro: ${senales.size}`)
     let next = 0
     let budgetHit = false
     const beat = (detalle?: string) =>
@@ -495,6 +541,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     for (const ms of REINTENTOS.pausas) {
       if (!pendientes.length) break
       await beat(`Reintentando ${pendientes.length} que no se pudieron leer`)
+      anotar(`Reintentando ${pendientes.length} que no se pudieron leer (tras esperar ${Math.round(ms / 1000)} s)`, 'aviso')
       await raceStop(key, pausa(ms))
       const siguen: typeof fallidas = []
       for (const f of pendientes) {
@@ -520,6 +567,7 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     }
 
     if (budgetHit) {
+      anotar(`Parada al llegar al tope de coste (${opts.budget_usd} $): leídas ${reviews.length} de ${census.items.length}`, 'aviso')
       const part = summarizeRun(census, descartados, reviews, normas, ops, desde, hasta)
       await finishVigRun(runId, {
         status: 'stopped',
@@ -537,17 +585,23 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     await vigHeartbeat(runId, { done: reviews.length, total: census.items.length, cost_usd: usage.cost_usd, fase: 'cierre', encontradas: census.encontradas, detalle: 'Calculando el estado' })
     const { coverage, metrics, incumpleAlta } = summarizeRun(census, descartados, reviews, normas, ops, desde, hasta)
     const { estado, razones } = semaforo({ coverage, metrics, incumpleAlta })
+    anotar(`Revisadas ${metrics.revisadas} de ${metrics.conversaciones} · ${metrics.bien} bien, ${metrics.incumplen} incumplen, ${metrics.dudosas} dudosas, ${metrics.sin_leer} sin leer · nota media ${metrics.nota_media ?? 'sin dato'}`, 'ok')
+    anotar(`Semáforo: ${estado} · ${razones.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join(' | ')}`)
+    anotar(`${usage.calls} llamadas a la IA · ${usage.tokens_in} tokens de entrada, ${usage.tokens_out} de salida · ${coste(usage.cost_usd)} · ${tardo(t0)}`)
     await finishVigRun(runId, { status: 'ok', estado, razones, coverage, metrics, usage, error: null })
     // El último nodo también se ejecuta al terminar una revisión a mano o una prueba (la de cada mañana la manda el parte)
     if (trigger !== 'cron') {
       try {
         const { enviarResultadoDeEjecucion } = await import('./delivery')
         await enviarResultadoDeEjecucion(runId)
+        anotar('Paso de WhatsApp terminado (el detalle del envío está en el último nodo de la revisión)')
       } catch (e) {
+        anotar(`No se pudo mandar el resultado por WhatsApp: ${e instanceof Error ? e.message : String(e)}`, 'aviso')
         console.warn('[vigilancia] no se pudo mandar el resultado por WhatsApp', e instanceof Error ? e.message : e)
       }
     }
   } catch (e) {
+    anotar(e instanceof RunStopped ? motivosParada.get(key) || 'Parado a mano' : `La revisión ha fallado: ${e instanceof Error ? e.message : String(e)}`, e instanceof RunStopped ? 'aviso' : 'error')
     if (e instanceof RunStopped) {
       // Se guarda lo leído hasta ahora para poder verlo (sin semáforo)
       const part = partial?.() ?? null

@@ -4,6 +4,7 @@ import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
 import { timeAgo } from './FlowBits'
+import CopiarRegistro from './CopiarRegistro'
 import type { AutoConfig, Brain, BrainPhaseId, BrainPregunta, Cobertura, PruebaItem, SpiderLogEntry } from '@/lib/retencion/qa/types'
 
 /* ───────────── Registro en directo de un nodo ───────────── */
@@ -14,7 +15,7 @@ const NIVEL_CLASE: Record<SpiderLogEntry['nivel'], string> = { info: s.logInfo, 
  * Lo que va haciendo el rastreo, línea a línea, como el registro de un nodo de n8n. Mientras corre se actualiza
  * solo; al terminar se queda el del último rastreo. `fases` filtra por nodo («all» enseña todo).
  */
-export function NodeLog({ proyectoId, fases, runSeq, running, vacio }: { proyectoId: string; fases: BrainPhaseId[] | 'all'; runSeq: number; running: boolean; vacio?: string }) {
+export function NodeLog({ proyectoId, fases, runSeq, running, vacio, copiar }: { proyectoId: string; fases: BrainPhaseId[] | 'all'; runSeq: number; running: boolean; vacio?: string; copiar?: boolean }) {
   const [entries, setEntries] = useState<SpiderLogEntry[]>([])
   const after = useRef(0)
   const run = useRef(-1)
@@ -80,6 +81,7 @@ export function NodeLog({ proyectoId, fases, runSeq, running, vacio }: { proyect
           </span>
         )}
       </div>
+      {copiar && runSeq > 0 && <CopiarRegistro proyectoId={proyectoId} ambito="cerebro" ejecucion={runSeq} />}
       <div
         ref={box}
         className={s.logBox}
@@ -353,6 +355,7 @@ export function PruebaSheet({
           {busy ? 'Examinando…' : 'Examinar ahora (sin volver a rastrear)'}
         </button>
       )}
+      {isAdmin && brain && !busy && <CopiarRegistro proyectoId={proyectoId} ambito="examen" etiqueta="Copiar registro del examen suelto" />}
 
       {prueba && prueba.items.length > 0 && (
         <>

@@ -2,6 +2,8 @@ import { createHash } from 'crypto'
 import { query } from '@/lib/db'
 import { collectCrmKnowledge } from '@/lib/retencion/knowledge/collect-crm'
 import { connectionForRow } from '@/lib/retencion/mcp/api'
+import { describeBlocked } from '../mcp/readonly'
+import { anotar, conRegistro, tardo } from '../registro/contexto'
 import { callMcpTool, inspectMcp } from '@/lib/retencion/mcp/client'
 import { listMcpServers } from '@/lib/retencion/mcp/store'
 import {
@@ -20,7 +22,7 @@ import {
 } from './brain-format'
 import { cerrarHuecos } from './huecos'
 import { avisarNormasDesactualizadas, cerrarAvisosAbiertos } from './norma-avisos'
-import { extraerTrozo } from './extract'
+import { etiquetasDe, extraerTrozo } from './extract'
 import { changedBlocks, emptyState, factsOrNull, parseState, pruneFacts, repoRef } from './incremental'
 import { charsToTokens, estimateCost, modelPricing, qaChat, qaModel, type ChatUsage } from './llm'
 import { SpiderLog } from './log'
@@ -177,6 +179,24 @@ class UsageMeter {
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+/** «12 agentes, 5 herramientas…»: cuánto ha salido de cada cosa. */
+function contarHechos(facts: BrainFacts | null | undefined): string {
+  const partes = Object.entries(facts ?? {})
+    .filter(([, v]) => Array.isArray(v) && v.length)
+    .map(([k, v]) => `${(v as unknown[]).length} ${k.replace(/_/g, ' ')}`)
+  return partes.join(', ') || 'nada'
+}
+
+/** Lo que ha quedado en el cerebro, por apartados y con sus nombres. */
+function anotarCerebro(b: Brain) {
+  anotar(`Resumen que ha escrito: ${b.resumen || '(vacío)'}`)
+  const apartados = ['entradas', 'agentes', 'herramientas', 'flujos', 'modelos', 'integraciones', 'modos', 'conocimiento'] as const
+  for (const k of apartados) {
+    const lista = b[k] ?? []
+    anotar(`${k} (${lista.length})${lista.length ? `: ${lista.map((x) => x.nombre).join(' · ')}` : ''}`, lista.length ? 'info' : 'aviso')
+  }
+}
+
 /**
  * La fase «prueba»: examina el cerebro con las preguntas de control y pone la nota. Se hace en CADA
  * rastreo, haya cambios o no. `renovar` vuelve a escribir las preguntas automáticas desde los documentos
@@ -206,13 +226,15 @@ async function examinar(args: {
       }
       if (nuevas.length) log.info('prueba', `${nuevas.length} preguntas de control, cada una con una frase de la fuente que la respalda`)
       else log.aviso('prueba', 'No se pudieron preparar preguntas automáticas.')
-    }
+    } else log.info('prueba', 'Se usan las preguntas que ya había')
     if (!preguntas.length) {
       await pr.end('prueba', 'skipped', 'Sin preguntas todavía: añade alguna a mano')
       return null
     }
+    log.info('prueba', `Examen con ${preguntas.length} preguntas: ${preguntas.filter((p) => p.origen === 'auto').length} automáticas y ${preguntas.filter((p) => p.origen !== 'auto').length} escritas a mano`)
     const rag = await ragDeProyecto(proyectoId).catch(() => null)
     if (rag) log.info('prueba', `El examen también pregunta a su base de conocimiento (${rag.herramienta})`)
+    else log.aviso('prueba', 'El examen se hace SIN base de conocimiento: ningún MCP del proyecto deja preguntarle')
     const res = await examinarCerebro({
       rag,
       brain,
@@ -222,7 +244,7 @@ async function examinar(args: {
       onUsage: meter.add,
       onStep: (h, t) => pr.step(0.1 + (h / t) * 0.9, `Pregunta ${h} de ${t}`),
     })
-    for (const it of res.items.filter((x) => x.resultado !== 'si')) log.aviso('prueba', `${it.resultado === 'no' ? 'Falla' : 'A medias'}: ${it.pregunta} — ${it.motivo}`)
+    if (res.rag) log.info('prueba', `La base de conocimiento ha contestado ${res.rag.contestadas} de ${res.rag.consultas} preguntas`)
     await pr.end('prueba', 'done', `Nota ${res.nota}/100 · ${res.aciertos} bien, ${res.parciales} a medias, ${res.fallos} mal${res.anterior != null ? ` (antes ${res.anterior})` : ''}`)
     return res
   } catch (e) {
@@ -308,17 +330,17 @@ async function leerArchivos(
     let t: string | null = null
     try {
       t = await reader.readFile(p)
+      log.info('repo', t ? `Leído ${p} · ${t.length} caracteres${t.endsWith(RECORTADO) ? ' (recortado por ser enorme)' : ''}` : `${p}: vacío o ya no existe`)
     } catch (e) {
       rethrowStop(e)
       fallidos.push(`${reader.label}/${p}`)
-      if (fallidos.length <= 25) log.aviso('repo', errMsg(e))
+      log.aviso('repo', `No se pudo leer ${p}: ${errMsg(e)}`)
     }
     hechos++
     await onStep(hechos / Math.max(1, paths.length), `${verbo} ${p}`)
     if (hechos % 20 === 0 || hechos === paths.length) log.progreso('repo', `${verbo.replace(/^Leyendo/, 'Leídos')} ${hechos} de ${paths.length} archivos`)
     return t
   })
-  if (fallidos.length > 25) log.aviso('repo', `…y ${fallidos.length - 25} archivos más que no se pudieron leer`)
   return { textos, fallidos }
 }
 
@@ -333,15 +355,18 @@ async function collectRepo(
   const legibles = selectRepoFiles(all)
   const tope = repoMaxChars()
   let budget = 0
-  let fuera = 0
+  const dejados: string[] = []
   for (const f of legibles) {
     if (budget + f.size > tope) {
-      fuera++
+      dejados.push(f.path)
       continue
     }
     picked.push(f)
     budget += f.size
   }
+  const fuera = dejados.length
+  log.info('repo', `Se van a leer ${picked.length} archivos (unos ${Math.round(budget / 1000)} mil caracteres; el tope es ${Math.round(tope / 1000)} mil)`)
+  if (fuera) log.aviso('repo', `${fuera} archivos se quedan fuera por el tope: ${dejados.slice(0, 80).join(', ')}${fuera > 80 ? '…' : ''}`)
   const tree = visibleTree(all.map((f) => f.path)).join('\n')
   const blocks: SourceBlock[] = [{ label: `${reader.label} · árbol de archivos`, text: tree }]
   const docs: BrainDoc[] = []
@@ -393,7 +418,9 @@ async function collectMcp(
   pr: Progress,
   meter: UsageMeter
 ): Promise<LecturaMcp | null> {
-  const servers = (await listMcpServers(proyectoId)).filter((s) => s.estado === 'conectado')
+  const todos = await listMcpServers(proyectoId)
+  const servers = todos.filter((s) => s.estado === 'conectado')
+  for (const s of todos.filter((x) => x.estado !== 'conectado')) log.aviso('mcp', `${s.nombre} NO se usa porque su estado es «${s.estado}». Revísalo en la pestaña MCP del proyecto.`)
   if (!servers.length) return null
   const blocks: SourceBlock[] = []
   const docs: BrainDoc[] = []
@@ -406,7 +433,9 @@ async function collectMcp(
     try {
       await onStep(i / servers.length, `Listando herramientas de ${s.nombre}`)
       const info = await inspectMcp(conn)
-      log.info('mcp', `${s.nombre}: ${info.tools.length} herramientas`)
+      log.info('mcp', `${s.nombre}: ${info.tools.length} herramientas: ${info.tools.map((t) => t.name).join(', ')}`)
+      if (info.check.ok) log.ok('mcp', `${s.nombre}: comprobado, todas sus herramientas son de solo lectura`)
+      else log.error('mcp', `${s.nombre}: ${describeBlocked(info.check)}`)
       const listing = info.tools.map((t) => `- ${t.name}: ${t.description || ''}`).join('\n')
       blocks.push({ label: `MCP ${s.nombre} · herramientas`, text: listing })
       docs.push({ fuente: 'mcp', ruta: `${s.nombre} · herramientas`, contenido: listing })
@@ -414,7 +443,10 @@ async function collectMcp(
       const outputs: string[] = []
       const llamadas = new Set<string>()
       const run = async (name: string, args: Record<string, unknown>) => {
-        if (calls >= MCP_MAX_CALLS * (i + 1)) return
+        if (calls >= MCP_MAX_CALLS * (i + 1)) {
+          log.info('mcp', `${s.nombre}: tope de ${MCP_MAX_CALLS} consultas; ${name} no se llama más`)
+          return
+        }
         const label = `${name}(${Object.values(args).join(', ')})`
         await onStep((i + 0.5) / servers.length, `${s.nombre} · ${label}`)
         calls++
@@ -423,18 +455,16 @@ async function collectMcp(
           const r = await callMcpTool(conn, name, args)
           if (!r.ok || r.esError) {
             fallidas++
-            log.aviso('mcp', `${s.nombre} · ${label} falló: ${(r.ok ? r.resultado : r.error).replace(/\s+/g, ' ').slice(0, 160)}`)
             return
           }
           const text = r.resultado.slice(0, MCP_CALL_CHARS)
           outputs.push(text)
           blocks.push({ label: `MCP ${s.nombre} · ${label}`, text })
           docs.push({ fuente: 'mcp', ruta: `${s.nombre} · ${label}`, contenido: text })
-          log.info('mcp', `${s.nombre} · ${label} · ${text.length} caracteres`)
+          if (r.resultado.length > MCP_CALL_CHARS) log.aviso('mcp', `${s.nombre} · ${label}: respuesta muy larga (${r.resultado.length} caracteres), solo se usan los primeros ${MCP_CALL_CHARS}`)
         } catch (e) {
           pr.rethrowStop(e)
           fallidas++
-          log.aviso('mcp', `${s.nombre} · ${label} falló: ${errMsg(e).slice(0, 160)}`)
         }
       }
       // 1) Descripción del sistema sin argumentos.
@@ -483,8 +513,15 @@ const sinClaves = (m: Record<string, string>, quitar: Set<string>) => Object.fro
 async function runSpider(proyectoId: string, mode: SpiderMode, seq: number, trigger: SpiderTrigger): Promise<string> {
   const log = new SpiderLog(proyectoId, seq)
   const pr = new Progress(proyectoId, seq, log)
+  const t0 = Date.now()
   try {
-    return await runSpiderPasos(proyectoId, mode, seq, trigger, log, pr)
+    // Todo lo que pase por debajo (IA, MCP, base de conocimiento) queda apuntado en el nodo en el que se esté.
+    return await conRegistro({ contenido: true, escribir: (nivel, texto) => log[nivel](pr.current ?? 'general', texto) }, async () => {
+      const texto = await runSpiderPasos(proyectoId, mode, seq, trigger, log, pr)
+      for (const f of pr.phases) anotar(`Resumen · ${f.id}: ${f.status}${f.detail ? ` · ${f.detail}` : ''}`)
+      anotar(`FIN del rastreo en ${tardo(t0)} · ${texto}`, 'ok')
+      return texto
+    })
   } finally {
     pr.close()
     await log.flush()
@@ -525,12 +562,17 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     'general',
     `${trigger === 'auto' ? 'Rastreo automático del día' : 'Rastreo lanzado a mano'} · ${incremental ? `solo lo nuevo ${desde}` : mode === 'completo' ? 'completo (todo desde cero)' : 'primera lectura (todo)'} · modelo ${model}`
   )
-  if (incremental && pend.size) log.info('general', `Se vuelven a intentar ${pend.size} fuentes que la vez anterior no se pudieron leer`)
+  log.info('general', `Proyecto «${projectName}» · rastreo número ${seq} · ${row.brain ? `ya había cerebro (versión ${row.version})` : 'todavía no había cerebro'}`)
+  if (incremental && pend.size) log.info('general', `Se vuelven a intentar ${pend.size} fuentes que la vez anterior no se pudieron leer: ${Array.from(pend).slice(0, 40).join(', ')}`)
 
   /* 1 · CRM */
   await pr.start('crm', 'Leyendo el proyecto en el CRM')
   try {
-    const crm = JSON.stringify(await collectCrmKnowledge(proyectoId), null, 1)
+    const datos = await collectCrmKnowledge(proyectoId)
+    const crm = JSON.stringify(datos, null, 1)
+    log.info('crm', `Leídos ${crm.length} caracteres del CRM`)
+    if (datos.sources_ok?.length) log.info('crm', `Con datos: ${datos.sources_ok.join(', ')}`)
+    if (datos.sources_missing?.length) log.aviso('crm', `Sin datos: ${datos.sources_missing.join(', ')}`)
     const block = { label: CRM_LABEL, text: crm }
     const ch = changedBlocks([block], prevBlocks, 'CRM')
     Object.assign(state.blocks, ch.hashes)
@@ -560,6 +602,7 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
       reader = await makeRepoReader(repoSource, row.repo_branch)
       const rd = reader
       const head = await rd.head()
+      log.info('repo', `Repositorio abierto: ${rd.label}${row.repo_branch ? ` (rama ${row.repo_branch})` : ''} · último commit ${head ? head.slice(0, 7) : 'desconocido'}${incremental && prev.repo_sha ? ` · la vez anterior era ${prev.repo_sha.slice(0, 7)}` : ''}`)
       state.repo_sha = head
       const all = await rd.listFiles()
       cob.arbol_truncado = Boolean(rd.truncated?.())
@@ -725,7 +768,8 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     tick.unref?.()
     const resultados = await mapLimit(chunks, EXTRACT_PARALLEL, async (chunk, i) => {
       enCurso++
-      log.info('ia', `Trozo ${i + 1} de ${chunks.length} enviado a la IA (${Math.round(chunk.length / 1000)} mil caracteres)`)
+      const dentro = etiquetasDe(chunk)
+      log.info('ia', `Trozo ${i + 1} de ${chunks.length} enviado a la IA (${Math.round(chunk.length / 1000)} mil caracteres) con ${dentro.length} fuentes: ${dentro.slice(0, 60).join(', ')}${dentro.length > 60 ? '…' : ''}`)
       try {
         const r = await extraerTrozo({ chunk, projectName, indice: i + 1, total: chunks.length, signal: pr.signal, onUsage: meter.add, onEvento: (t) => log.info('ia', t) })
         done++
@@ -733,7 +777,7 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
           log.aviso('ia', `El trozo ${i + 1} era difícil de leer: se partió en ${r.partidos + 1} partes`)
         }
         if (r.perdidas.length) log.aviso('ia', `Trozo ${i + 1}: no se pudo leer ${r.perdidas.length} fuente(s) (${r.motivo.slice(0, 120)}). Se reintentan en el próximo rastreo.`)
-        else log.info('ia', `Trozo ${done} de ${chunks.length} leído · ${r.facts?.normas_propuestas.length ?? 0} normas`)
+        else log.info('ia', `Trozo ${done} de ${chunks.length} leído · ${contarHechos(r.facts)}`)
         await pr.step((done / chunks.length) * 0.7, `Trozo ${done} de ${chunks.length}`)
         return r
       } catch (e) {
@@ -766,6 +810,8 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     }
     const docsFueraOk = docsFuera.filter((d) => !esPerdida(d.replace(/^[^|]*\|/, '')))
     facts = mergeFacts([...base, nuevos.facts])
+    log.info('ia', `Sacado ahora: ${contarHechos(nuevos.facts)}`)
+    if (incremental) log.info('ia', `Se quitan ${quitados} datos viejos · tras juntar queda: ${contarHechos(facts)}`)
 
     const normasActivas = (await listNormas(proyectoId)).filter((n) => n.estado === 'activa')
     const antes = incremental && prevFacts ? { identidad: prevFacts.identidad, objetivos: prevFacts.objetivos } : undefined
@@ -775,7 +821,7 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
           { role: 'system', content: SYNTH_SYSTEM_PROMPT },
           { role: 'user', content: synthInput(projectName, { ...f, identidad: nuevas.identidad, objetivos: nuevas.objetivos }, normasActivas.map((n) => `- ${n.code}: ${n.regla}`), ant) },
         ],
-        { json: true, maxTokens: 16_000, signal: pr.signal }
+        { json: true, maxTokens: 16_000, signal: pr.signal, para: 'juntar todo y escribir el resumen' }
       )
       meter.add(synth.usage)
       let synthJson: unknown = {}
@@ -795,6 +841,7 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     }
     await pr.step(0.8, incremental ? 'Juntando lo nuevo con lo que ya sabía' : 'Juntando y escribiendo el resumen')
     brain = await sintetizar(facts, { identidad: nuevos.facts.identidad, objetivos: nuevos.facts.objetivos }, antes)
+    anotarCerebro(brain)
     await pr.end(
       'ia',
       'done',
@@ -816,6 +863,7 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
   await pr.start('huecos', brain.huecos.length ? `${brain.huecos.length} huecos: buscando dónde se contestan` : 'Sin huecos')
   try {
     const huecosAntes = brain.huecos.length
+    brain.huecos.forEach((h, i) => log.info('huecos', `Hueco ${i + 1}: ${h}`))
     const h = await cerrarHuecos({
       projectName,
       huecos: brain.huecos,
@@ -835,6 +883,7 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
       huecosCerrados = Math.max(0, huecosAntes - brain.huecos.length)
     }
     h.perdidas.forEach((p) => perdidas.add(p))
+    if (h.facts) brain.huecos.forEach((x, i) => log.info('huecos', `Sigue sin saberse (${i + 1}): ${x}`))
     await pr.end('huecos', huecosAntes ? 'done' : 'skipped', `${h.nota}${h.facts ? ` · ${huecosCerrados} de ${huecosAntes} huecos cerrados` : ''}`)
   } catch (e) {
     pr.rethrowStop(e)
@@ -859,6 +908,7 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
       propuesta: { accion: 'nueva', regla: n.regla, area: n.area, canal: n.canal, gravedad: n.gravedad, motivo: n.origen ? `Fuente: ${n.origen}` : 'Deducida de las fuentes', norma: null, conflicto: null },
     })
     if (added) normasNuevas++
+    log.info('ia', `Norma ${added ? 'propuesta' : 'que ya estaba propuesta'}: [${n.area} · ${n.canal} · ${n.gravedad}] ${n.regla}`)
   }
   if (normasNuevas) log.ok('ia', `${normasNuevas} normas nuevas propuestas (esperan en Normas → Propuestas para pasar al filtro)`)
 
@@ -901,6 +951,8 @@ async function runSpiderPasos(proyectoId: string, mode: SpiderMode, seq: number,
     at: new Date().toISOString(),
   }
   brain.cobertura = cobertura
+  log.info('general', `Cobertura: ${cobertura.archivos_leidos} de ${cobertura.archivos_relevantes} archivos leídos · ${cobertura.fuera_por_tope} fuera por el tope · ${cobertura.recortados} recortados · ${cobertura.fallidos.length} sin poder leer · ${cobertura.mcp_llamadas} consultas al MCP (${cobertura.mcp_fallidas} fallidas) · ${cobertura.trozos} trozos (${cobertura.trozos_fallidos} con fallos)`)
+  log.info('general', `Comprobación: ${cobertura.datos} datos · ${cobertura.verificados} comprobados en la fuente · ${cobertura.parciales} a medias · ${cobertura.sin_comprobar} sin comprobar · gastado ${meter.u.calls} llamadas a la IA, ${meter.u.tokens_in} tokens de entrada y ${meter.u.tokens_out} de salida`)
 
   const guardado = await finishSpider(proyectoId, seq, {
     ok: true,
@@ -947,6 +999,8 @@ async function readRepoChanges(
   const paths = Array.from(new Set([...diff.files.map((f) => f.path), ...Array.from(anteriores), ...extra]))
   const legibles = selectRepoFiles(paths.filter((p) => !anteriores.has(p) || diff.files.some((f) => f.path === p)).map((p) => ({ path: p })))
   const blocks: SourceBlock[] = []
+  for (const c of diff.commits.slice(0, 100)) log.info('repo', `Commit nuevo ${c.sha.slice(0, 7)}: ${c.message.split('\n')[0]}`)
+  log.info('repo', `${paths.length} archivos tocados, ${legibles.length} de ellos de texto: ${paths.slice(0, 80).join(', ')}${paths.length > 80 ? '…' : ''}`)
   if (diff.commits.length) {
     blocks.push({
       label: `${reader.label} · cambios nuevos`,

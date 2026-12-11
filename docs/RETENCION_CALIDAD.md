@@ -17,7 +17,7 @@ La primera vez sale un tutorial que guía paso a paso: fuentes → rastreo → c
 
 Fases y peso en el progreso: CRM 5 %, repositorio 25 %, MCP 10 %, IA 40 %, huecos 10 %, prueba 10 %. Una fuente que falta se salta y no bloquea el resto.
 
-**Pantalla (estilo n8n):** Fuentes → Araña → Cerebro → Huecos → Prueba. Cada nodo se enciende mientras trabaja y, al pulsarlo, abre una hoja con su **registro en directo** (qué archivo lee, qué avisa, qué falla). El registro se guarda en `retencion_qa_spider_log` (se conservan los últimos 5 rastreos, hasta 1.500 líneas cada uno). Arriba hay dos botones: **Rastrear solo lo nuevo** y **Rastrear todo** (pide confirmación).
+**Pantalla (estilo n8n):** Fuentes → Araña → Cerebro → Huecos → Prueba. Cada nodo se enciende mientras trabaja y, al pulsarlo, abre una hoja con su **registro en directo** (qué archivo lee, qué avisa, qué falla). El registro se guarda en `retencion_qa_spider_log` (se conservan los últimos 10 rastreos, hasta 6.000 líneas cada uno; ver «Registro detallado»). Arriba hay dos botones: **Rastrear solo lo nuevo** y **Rastrear todo** (pide confirmación).
 
 **Coste y vida en directo:** mientras rastrea, arriba sale lo gastado en IA hasta ese momento (dinero y llamadas; se guarda en cada latido, cada 10 s, en la columna `usage` y se pone a cero al empezar) y abajo el detalle del paso. Cada trozo de la fase Cerebro tarda 1–3 minutos, así que se apunta en el registro cuándo se envía cada uno, el detalle se actualiza cada 5 s («Trozo 4 de 17 · 3 en curso · 2 min 10 s») y cada minuto sale una línea «Sigue trabajando… es normal» con lo gastado.
 
@@ -71,6 +71,24 @@ El rastreo corre en segundo plano y guarda el progreso con un latido cada 10 seg
 Cada proyecto con cerebro lo repasa solo una vez al día, a la hora elegida (por defecto 4:00, hora de Madrid; se cambia o se apaga en la hoja de la Araña). El planificador (`watch-scheduler`) lo comprueba cada minuto y va de proyecto en proyecto. Hace siempre «solo lo nuevo»: si no hay commits ni bloques cambiados, no vuelve a leer nada y solo repite el examen. Las fechas y horas no cuentan como cambio. Nunca hace una primera lectura sola (eso se lanza a mano). Intenta una vez al día; el resultado queda en `auto_last_result`.
 
 Las normas propuestas por el cerebro van a la bandeja del flujo de cambios.
+
+## Registro detallado
+
+Cada ejecución apunta todo lo que hace, para poder copiarlo y revisar con otra persona (o con Claude) cómo ha funcionado. En cada pantalla hay un botón **Copiar registro** (y otro para descargarlo en `.txt`), solo para administradores.
+
+| Qué | Dónde está el botón | Qué se apunta |
+|---|---|---|
+| Rastreo del cerebro | Cualquier nodo de Cerebro | Fuentes del CRM con y sin datos, cada archivo leído, commits nuevos, herramientas de cada MCP y si es de solo lectura, qué va en cada trozo, lo que saca la IA, huecos, normas propuestas y cada pregunta del examen con su respuesta y corrección |
+| Examen suelto | Nodo Prueba | Cada pregunta, la base de conocimiento y la nota |
+| Filtro de normas | Normas → Filtro | Fuentes que entran y se quitan, cada punto en cada paso y cada contradicción |
+| Cambios del repositorio | Normas → Repositorio | Carpeta elegida y descartadas, cada archivo y si es nuevo o editado |
+| Vigilancia | Estado del día, Recuento, Revisión o Pruebas | Periodo, normas, recuento, cada conversación (identificador, veredicto, normas incumplidas) y cada consulta |
+
+En todos sale cada llamada a la IA (modelo, tiempo, tokens y coste, y si falla o se corta) y cada llamada al MCP (herramienta, argumentos, tiempo y tamaño).
+
+**Datos personales:** teléfonos, correos y DNI se tachan siempre. El registro de Vigilancia además no copia nada de las conversaciones ni de lo que contesta la IA sobre ellas (si el identificador es un teléfono, solo sus tres últimas cifras). Los de Cerebro y Normas sí copian el principio de cada respuesta de la IA.
+
+Código: `lib/retencion/registro/` (`contexto.ts` recoge las líneas desde cualquier punto sin pasar el registro de función en función; `store.ts` las guarda en `retencion_registro` 30 días), `pages/api/retencion/proyectos/[id]/registro.ts` y `components/retencion/qa/CopiarRegistro.tsx`. Un fallo al escribir el registro nunca para el trabajo.
 
 ## Dónde está cada cosa en Sistema
 

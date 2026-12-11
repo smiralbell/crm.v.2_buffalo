@@ -265,7 +265,7 @@ export async function avisarNormasDesactualizadas(
         { role: 'system', content: AVISOS_PROMPT },
         { role: 'user', content: `NORMAS ACTIVAS (${activas.length}):\n${listaNormas}\n\nCAMBIOS DEL SISTEMA (${Math.min(cambios.length, MAX_CAMBIOS)} de ${cambios.length}):\n${cambiosParaIA(cambios)}` },
       ],
-      { json: true, effort: 'low', model: qaModel(), maxTokens: 4000 }
+      { json: true, effort: 'low', model: qaModel(), maxTokens: 4000, para: 'ver si alguna norma se ha quedado vieja' }
     )
     const avisos = parseAvisos(extractJson(r.text), activas)
     await guardarAvisos(proyectoId, version, avisos, activas)

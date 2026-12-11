@@ -205,7 +205,7 @@ export default function BrainPanel({
     if (running) return p?.status === 'done' ? 'done' : 'idle'
     return hasData ? 'done' : 'dim'
   }
-  const log = (fases: BrainPhaseId[] | 'all', vacio?: string) => <NodeLog proyectoId={proyectoId} fases={fases} runSeq={runSeq} running={running} vacio={vacio} />
+  const log = (fases: BrainPhaseId[] | 'all', vacio?: string) => <NodeLog proyectoId={proyectoId} fases={fases} runSeq={runSeq} running={running} vacio={vacio} copiar={isAdmin} />
   const huecosSub = replay ? phase('huecos')?.detail || 'Sin datos' : phase('huecos')?.status === 'running' && phase('huecos')?.detail ? phase('huecos')!.detail : brain ? (brain.huecos.length ? `${brain.huecos.length} sin cerrar` : 'Ninguno abierto') : 'Pendiente'
   const pruebaSub = replay ? phase('prueba')?.detail || 'Sin datos' : phase('prueba')?.status === 'running' && phase('prueba')?.detail ? phase('prueba')!.detail : brain?.prueba ? `Nota ${brain.prueba.nota} / 100` : brain ? 'Sin examinar' : 'Pendiente'
 
