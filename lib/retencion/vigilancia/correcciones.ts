@@ -1,10 +1,11 @@
 import { query } from '@/lib/db'
 import { enrichNorma, listNormas } from '@/lib/retencion/qa/store'
+import { ordenarTareas, tareasDeConversaciones } from './alertas'
 import type { Gravedad, Norma } from '@/lib/retencion/qa/types'
 import { squash } from './review'
 import { semaforo } from './semaforo'
 import { ensureVigTables, getVigRun, listConvReviews } from './store'
-import type { ConvReview, Hallazgo, VigRun } from './types'
+import { CODIGO_PROMPT, CODIGO_SISTEMA, type ConvReview, type Hallazgo, type VigRun } from './types'
 
 /**
  * «Esto estaba bien»: la dirección revisa un fallo que marcó la IA y lo da por correcto.
@@ -91,7 +92,8 @@ const EN_TOTAL = 30
 
 /** Lo que se le cuenta al auditor: los casos ya corregidos de las normas activas, los más recientes primero. */
 export function aprendidoTexto(correcciones: Correccion[], normas: Pick<Norma, 'code'>[]): string {
-  const activas = new Map(normas.map((n) => [n.code.toLowerCase(), n.code]))
+  // Lo que no sale de una norma (el prompt y el sistema) también se aprende
+  const activas = new Map([CODIGO_PROMPT, CODIGO_SISTEMA, ...normas.map((n) => n.code)].map((c) => [c.toLowerCase(), c]))
   const porNorma = new Map<string, string[]>()
   let total = 0
   for (const c of correcciones) {
@@ -133,6 +135,8 @@ export function recontar(run: VigRun, convs: ConvReview[]) {
     bien: convs.filter((c) => c.veredicto === 'bien').length,
     incumplen: convs.filter((c) => c.veredicto === 'incumple').length,
     dudosas: convs.filter((c) => c.veredicto === 'dudosa').length,
+    // Lo que no sale de una conversación (silencio, promesas de otros días) se mantiene
+    ...(run.metrics.hacer ? { hacer: ordenarTareas([...run.metrics.hacer.filter((t) => t.tipo === 'silencio' || t.tipo === 'promesa'), ...tareasDeConversaciones(convs)]) } : {}),
   }
   if (run.status !== 'ok' || !run.coverage) return { metrics, estado: run.estado, razones: run.razones }
   const incumpleAlta = convs.filter((c) => c.veredicto === 'incumple' && c.gravedad === 'alta').length

@@ -22,6 +22,12 @@ vi.mock('@/lib/retencion/mcp/api', () => ({ connectionForRow: (row: { url: strin
 vi.mock('@/lib/retencion/mcp/store', () => ({ listMcpServers: async () => [{ nombre: 'PREICO', estado: 'conectado', url: state.url }] }))
 vi.mock('@/lib/retencion/qa/store', () => ({ getBrainRow: async () => ({ brain: null }), listNormas: async () => [] }))
 vi.mock('./normas-store', () => ({ listRefs: async () => [] }))
+vi.mock('./seguimiento-store', () => ({
+  historialVolumen: async () => [],
+  promesasVencidas: async () => [],
+  guardarPromesas: async () => undefined,
+  convsRecientes: async () => [],
+}))
 vi.mock('@/lib/retencion/qa/llm', () => ({
   qaModel: () => 'anthropic/prueba',
   qaChat: async () => {

@@ -59,7 +59,7 @@ describe('consultas de la vigilancia por WhatsApp', () => {
 
   it('la memoria del agente resume la última revisión', () => {
     const r = { ...run('2026-12-07', 'cron'), estado: 'naranja', razones: [], coverage: { total: 67, revisadas: 66, sin_leer: 1 }, metrics: { incumplen: 0, dudosas: 2 } } as unknown as VigRun
-    expect(lineaContexto('Ejemplo', r)).toBe('- Ejemplo: lunes, 7 de diciembre, A revisar. 66 de 67 contactos revisados, 0 incumplen, 2 dudosas, 1 sin revisar.')
+    expect(lineaContexto('Ejemplo', r)).toBe('- Ejemplo: lunes, 7 de diciembre, Mejorar cuando podáis. 66 de 67 contactos revisados, 0 incumplen, 2 dudosas, 1 sin revisar.')
   })
 
   it('los socios tienen las consultas y un subagente de vigilancia que no manda PDF', () => {

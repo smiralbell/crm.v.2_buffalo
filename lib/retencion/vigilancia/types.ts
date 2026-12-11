@@ -8,7 +8,7 @@ import type { BrainUsage, Gravedad } from '@/lib/retencion/qa/types'
 export type Estado = 'verde' | 'naranja' | 'rojo' | 'gris'
 
 export const ESTADO_EMOJI: Record<Estado, string> = { verde: '🟢', naranja: '🟠', rojo: '🔴', gris: '⚪' }
-export const ESTADO_LABEL: Record<Estado, string> = { verde: 'Todo bien', naranja: 'A revisar', rojo: 'Problema', gris: 'Sin verificar' }
+export const ESTADO_LABEL: Record<Estado, string> = { verde: 'Todo bien', naranja: 'Mejorar cuando podáis', rojo: 'Hacer hoy', gris: 'Sin verificar' }
 
 /** Cómo se leen las conversaciones de una fuente del MCP (lo detecta la IA una vez y se comprueba). */
 export type SourceMap = {
@@ -244,6 +244,68 @@ export type Pregunta = {
   alerta: string | null
 }
 
+/** Una instrucción del prompt del asistente que se saltó, con la prueba de las dos partes. */
+export type FalloManual = { instruccion: string; cita: string; porque: string; gravedad: Gravedad }
+/** Algo que tenía que pasar por detrás (guardar la cita, mandar el correo…) y lo que se vio al comprobarlo. */
+export type Accion = { que: string; cita: string; estado: 'hecho' | 'no_hecho' | 'no_se_sabe'; detalle: string | null }
+/** Una frase que una persona no habría dicho, y cómo la habría dicho. */
+export type FraseRara = { cita: string; porque: string; mejor: string }
+/** Algo que el agente prometió para después: se comprueba cuando vence. */
+export type Promesa = { que: string; cita: string; vence: string; estado: 'pendiente' | 'cumplida' | 'incumplida' | 'no_se_sabe'; detalle: string | null }
+
+/** Lo que se mira de cada conversación además de las normas. */
+export type Analisis = {
+  /** Se pudo leer el prompt del asistente para compararlo */
+  con_manual: boolean
+  manual: FalloManual[]
+  sistema: Accion[]
+  humano: FraseRara[]
+  /** Qué habría hecho mejor el mejor empleado, o null */
+  mejorable: string | null
+  /** Qué tiene que hacer HOY alguien del equipo por esta persona, o null */
+  urgente: string | null
+  promesas: Promesa[]
+}
+
+/** Códigos de los fallos que no salen de una norma */
+export const CODIGO_PROMPT = 'PROMPT'
+export const CODIGO_SISTEMA = 'SISTEMA'
+
+/** Algo que hay que hacer: «hoy» (alguien afectado o algo roto) o «mejorar» cuando se pueda. */
+export type Tarea = {
+  nivel: 'hoy' | 'mejorar'
+  tipo: 'sistema' | 'persona' | 'promesa' | 'silencio' | 'fallo' | 'repetido' | 'humano'
+  texto: string
+  fuente?: string
+  conv_id?: string
+}
+
+/** Un fallo que se repite, con el cambio del prompt ya escrito. */
+export type Repetido = { titulo: string; veces: number; ejemplos: string[]; cambio: string | null }
+
+/** Una conversación inventada del examen del revisor: unas bien hechas y otras con un fallo escondido. */
+export type CasoExamen = {
+  titulo: string
+  conversacion: string
+  /** El fallo escondido, o null si está bien hecha */
+  fallo: string | null
+  /** null mientras no se ha corregido */
+  ok: boolean | null
+  /** Lo que dijo el revisor */
+  dijo: string
+}
+
+export type ExamenRevisor = {
+  estado: 'en_marcha' | 'hecho' | 'error'
+  hechos: number
+  total: number
+  aciertos: number
+  casos: CasoExamen[]
+  at: string
+  error: string | null
+  coste_usd: number | null
+}
+
 export type ConvReview = {
   fuente: string
   conv_id: string
@@ -265,6 +327,8 @@ export type ConvReview = {
   hallazgos?: Hallazgo[] | null
   contacto?: Contacto | null
   actividad?: Actividad | null
+  /** Prompt, sistema, lado humano y promesas (falta en las revisiones antiguas) */
+  analisis?: Analisis | null
   /** La dirección revisó un fallo y dijo que estaba bien (se puede deshacer) */
   correccion?: { id: string; autor: string; explicacion: string; cuando: string; codigos: string[] } | null
 }
@@ -291,6 +355,10 @@ export type DayMetrics = {
   por_resultado: Record<string, number>
   /** La experiencia de las personas (no entra en el semáforo) */
   experiencia?: ExperienciaMetrics | null
+  /** Lo que hay que hacer, lo urgente primero (falta en las revisiones antiguas) */
+  hacer?: Tarea[]
+  /** Fallos que se repiten esta semana */
+  repetidos?: Repetido[]
 }
 
 /**
@@ -309,6 +377,8 @@ export type VigNodos = {
     verificar: boolean
     /** Herramienta de la base de conocimiento con la que se comprobaron los datos (null: no había) */
     base_conocimiento?: string | null
+    /** De qué herramientas del MCP salió el prompt del asistente (vacío: no se pudo leer) */
+    manual?: string[]
   }
   whatsapp?: {
     cuando: string

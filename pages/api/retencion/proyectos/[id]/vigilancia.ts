@@ -13,6 +13,7 @@ import { aclararNorma, deshacerCorreccion, marcarCorrecta } from '@/lib/retencio
 import { isAllowedWhatsAppNumber } from '@/lib/whatsapp-agent/config'
 import { findTeamMemberByPhone } from '@/lib/team-agent/identity'
 import { sinDatosPersonales } from '@/lib/retencion/vigilancia/privacidad'
+import { examenRevisorDe, lanzarExamenRevisor } from '@/lib/retencion/vigilancia/examen-revisor'
 import { closeOrphans, remapProject, runVigilancia, stopVigilancia, todayMadrid, vigKey, yesterdayMadrid } from '@/lib/retencion/vigilancia/runner'
 import { describePrograma, proximoParte } from '@/lib/retencion/vigilancia/programa'
 import { getPrograma, getVigConfig, getVigRun, getWeekly, listConvReviews, listVigRuns, listWeekly, openTickets, saveVigConfig, savePrograma } from '@/lib/retencion/vigilancia/store'
@@ -59,7 +60,7 @@ const programaSchema = z.object({
 })
 
 const postSchema = z.object({
-  action: z.enum(['run', 'stop', 'map', 'weekly', 'test', 'wa_test']),
+  action: z.enum(['run', 'stop', 'map', 'weekly', 'test', 'wa_test', 'examen_revisor']),
   day: z.string().regex(/^(hoy|ayer|\d{4}-\d{2}-\d{2})$/).optional(),
   /** Solo para «test»: el modelo a probar y cuántas de las últimas conversaciones leer */
   model: modelId.optional(),
@@ -88,6 +89,7 @@ const ACCIONES_CORRECCION = ['corregir', 'deshacer_correccion', 'aclarar_norma']
  * ?modelos=1 → los modelos de OpenRouter con su precio (para elegir cuál lee las conversaciones).
  * PATCH: activar / tope / modelo / segunda lectura · PUT: cuándo se manda el parte (programa: cada día, días concretos o cada N días, y la hora; vale para todos los clientes) · POST {action}: run (day hoy|ayer|fecha), stop, map (volver a detectar el MCP),
  * weekly, wa_test (manda ya el último parte a los números del nodo WhatsApp), test (prueba con las últimas `limit` conversaciones y el `model` indicado; no cuenta para el semáforo ni el parte),
+ * examen_revisor (diez conversaciones inventadas, cinco con un fallo escondido, para saber si el revisor acierta; en segundo plano),
  * corregir {run_id, fuente, conv_id, explicacion} («esto estaba bien»: rehace las cifras y el auditor aprende), deshacer_correccion {correccion_id}, aclarar_norma {codigo, aclaracion}.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -130,6 +132,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         normas_fuentes: await countFuentes(proyectoId).catch(() => 0),
         tickets_ahora: await openTickets(proyectoId),
         experiencia_semana: await semanaDe(proyectoId, runs).catch(() => null),
+        examen_revisor: await examenRevisorDe(proyectoId).catch(() => null),
         ...extra,
       })
     }
@@ -205,6 +208,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const body = postSchema.parse(req.body || {})
       if (body.action === 'stop') {
         await stopVigilancia(proyectoId, user.name || user.email)
+        return respond()
+      }
+      if (body.action === 'examen_revisor') {
+        await lanzarExamenRevisor(proyectoId)
         return respond()
       }
       if (body.action === 'map') {

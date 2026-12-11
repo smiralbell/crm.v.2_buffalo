@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Brain as BrainIcon, CheckCircle2, ListChecks, Loader2, Play, Radar, ShieldCheck, Square, Smile } from 'lucide-react'
+import { Brain as BrainIcon, CheckCircle2, GraduationCap, ListChecks, Loader2, Play, Radar, ShieldCheck, Square, Smile } from 'lucide-react'
 import s from './qa.module.css'
 import type { BrainPublic, TourStep } from '@/lib/retencion/qa/types'
 
@@ -149,7 +149,28 @@ export default function GuidedTour({
               <span className={s.stepNum}><ShieldCheck className="h-4 w-4" /></span>
               <div>
                 <p className="text-sm font-semibold text-gray-900">Vigilancia</p>
-                <p className="text-sm text-gray-500">Cada día lee las conversaciones nuevas contra las normas y, si algo falla, propone la mejora. Si el MCP del cliente deja consultar su base de conocimiento, también comprueba que los precios, horarios y demás datos que dio el agente sean los correctos. Mientras corre, cada nodo se enciende en su paso con su porcentaje. En cada día ves cuántos contactos hubo y cuántos se revisaron y, en cada caso, quién es, qué norma falló y la frase. En el nodo WhatsApp eliges cuándo se manda el parte (cada día, solo algunos días de la semana o cada varios días, y a qué hora) y a quién llega: a los socios, a otros números o a los dos. Llega un mensaje corto por empresa: cómo fue el día, qué es lo que más falla, qué hacer y cómo se fue la gente. Si hay normas que se contradicen, a los socios les avisa en ese mismo mensaje. Los socios pueden preguntarle al agente «¿cuáles son las dudosas?», pedir «informe» (el PDF de todos los clientes) o «informe» y el cliente, y hasta cambiarle el horario («mándame el parte a las 9»).</p>
+                <p className="text-sm text-gray-500">Cada día lee las conversaciones nuevas y, si algo falla, propone la mejora. Si el MCP del cliente deja consultar su base de conocimiento, también comprueba que los precios, horarios y demás datos que dio el agente sean los correctos. Mientras corre, cada nodo se enciende en su paso con su porcentaje. En cada día ves cuántos contactos hubo y cuántos se revisaron y, en cada caso, quién es, qué norma falló y la frase. En el nodo WhatsApp eliges cuándo se manda el parte (cada día, solo algunos días de la semana o cada varios días, y a qué hora) y a quién llega: a los socios, a otros números o a los dos. Llega un mensaje corto por empresa: cómo fue el día, qué es lo que más falla, qué hacer y cómo se fue la gente. Si hay normas que se contradicen, a los socios les avisa en ese mismo mensaje. Los socios pueden preguntarle al agente «¿cuáles son las dudosas?», pedir «informe» (el PDF de todos los clientes) o «informe» y el cliente, y hasta cambiarle el horario («mándame el parte a las 9»).</p>
+              </div>
+            </div>
+            <div className={s.stepRow}>
+              <span className={s.stepNum}><ListChecks className="h-4 w-4" /></span>
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Cuatro preguntas a cada conversación</p>
+                <p className="text-sm text-gray-500">1) ¿La persona salió bien atendida? 2) ¿La IA hizo lo que tiene mandado? Se compara con su prompt, leído de su sistema en ese momento, y con tus normas. 3) ¿Pasó por detrás lo que tenía que pasar? Si había que guardar una cita o mandar un correo, entra a mirar si está; si no se puede ver, lo dice. 4) ¿Esto lo habría dicho una persona? Señala la frase y propone cómo decirlo. Todo fallo trae la frase que lo prueba.</p>
+              </div>
+            </div>
+            <div className={s.stepRow}>
+              <span className={s.stepNum}><ShieldCheck className="h-4 w-4" /></span>
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Qué hacer cada mañana</p>
+                <p className="text-sm text-gray-500">Cada cliente sale con un color. Rojo, «Hacer hoy»: alguien se ha quedado sin atender, el sistema no hizo algo, una promesa no se cumplió o de repente no escribe nadie. Ámbar, «Mejorar cuando podáis»: algo sonó raro o se podía hacer mejor. Verde: todo bien. En «Estado del día» tienes la lista de tareas, y si un fallo se repite tres veces, el cambio del prompt ya escrito para copiarlo.</p>
+              </div>
+            </div>
+            <div className={s.stepRow}>
+              <span className={s.stepNum}><GraduationCap className="h-4 w-4" /></span>
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Antes de fiarte, examina al revisor</p>
+                <p className="text-sm text-gray-500">En el nodo «Revisión una a una», pulsa «Examinar al revisor». Inventa 10 conversaciones, 5 bien hechas y 5 con un fallo escondido. Está listo si acierta las 10. Si falla alguna, ábrela para ver en qué se equivocó. Vuelve a examinarlo cuando cambien las normas o el prompt.</p>
               </div>
             </div>
             <div className={s.stepRow}>

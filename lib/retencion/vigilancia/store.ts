@@ -120,6 +120,9 @@ export function ensureVigTables(): Promise<void> {
       await query(`ALTER TABLE retencion_vig_config ADD COLUMN IF NOT EXISTS wa_manual BOOLEAN NOT NULL DEFAULT TRUE`)
       // Lo que sacó cada nodo en cada ejecución (para el Historial)
       await query(`ALTER TABLE retencion_vig_runs ADD COLUMN IF NOT EXISTS nodos JSONB`)
+      // Prompt, sistema, lado humano y promesas de cada conversación; y el examen del revisor
+      await query(`ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS analisis JSONB`)
+      await query(`CREATE TABLE IF NOT EXISTS retencion_vig_examen (proyecto_id UUID PRIMARY KEY, resultado JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
     })().catch((e) => {
       ensured = null
       throw e
@@ -329,13 +332,13 @@ export async function latestRunForDay(proyectoId: string, dayIso: string): Promi
 
 export async function saveConvReview(runId: string, proyectoId: string, c: ConvReview): Promise<void> {
   await query(
-    `INSERT INTO retencion_vig_convs (run_id, proyecto_id, fuente, conv_id, at, veredicto, normas, gravedad, motivo, nota, resultado, mejora, evidencia, verificacion, experiencia, hallazgos, contacto, actividad)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb)
+    `INSERT INTO retencion_vig_convs (run_id, proyecto_id, fuente, conv_id, at, veredicto, normas, gravedad, motivo, nota, resultado, mejora, evidencia, verificacion, experiencia, hallazgos, contacto, actividad, analisis)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb)
      ON CONFLICT (run_id, fuente, conv_id) DO UPDATE
        SET veredicto = EXCLUDED.veredicto, normas = EXCLUDED.normas, gravedad = EXCLUDED.gravedad,
            motivo = EXCLUDED.motivo, nota = EXCLUDED.nota, resultado = EXCLUDED.resultado, mejora = EXCLUDED.mejora,
            evidencia = EXCLUDED.evidencia, verificacion = EXCLUDED.verificacion, experiencia = EXCLUDED.experiencia,
-           at = EXCLUDED.at, hallazgos = EXCLUDED.hallazgos, contacto = EXCLUDED.contacto, actividad = EXCLUDED.actividad`,
+           at = EXCLUDED.at, hallazgos = EXCLUDED.hallazgos, contacto = EXCLUDED.contacto, actividad = EXCLUDED.actividad, analisis = EXCLUDED.analisis`,
     [
       runId,
       proyectoId,
@@ -355,6 +358,7 @@ export async function saveConvReview(runId: string, proyectoId: string, c: ConvR
       c.hallazgos?.length ? JSON.stringify(c.hallazgos) : null,
       c.contacto ? JSON.stringify(c.contacto) : null,
       c.actividad ? JSON.stringify(c.actividad) : null,
+      c.analisis ? JSON.stringify(c.analisis) : null,
     ]
   )
 }
@@ -378,6 +382,7 @@ function toConv(r: RunRow): ConvReview {
     contacto: (r.contacto as ConvReview['contacto']) ?? null,
     actividad: (r.actividad as ConvReview['actividad']) ?? null,
     correccion: (r.correccion as ConvReview['correccion']) ?? null,
+    analisis: (r.analisis as ConvReview['analisis']) ?? null,
   }
 }
 

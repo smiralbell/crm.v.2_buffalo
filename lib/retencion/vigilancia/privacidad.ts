@@ -39,5 +39,14 @@ export function sinDatosPersonales(c: ConvReview): ConvReview {
     evidencia: o(c.evidencia),
     verificacion: o(c.verificacion),
     hallazgos: c.hallazgos?.map((h) => ({ ...h, porque: o(h.porque), cita: o(h.cita) })) ?? c.hallazgos,
+    analisis: c.analisis && {
+      ...c.analisis,
+      manual: c.analisis.manual.map((f) => ({ ...f, cita: t(f.cita), porque: t(f.porque) })),
+      sistema: c.analisis.sistema.map((a) => ({ ...a, que: t(a.que), cita: t(a.cita), detalle: o(a.detalle) })),
+      humano: c.analisis.humano.map((f) => ({ cita: t(f.cita), porque: t(f.porque), mejor: t(f.mejor) })),
+      promesas: c.analisis.promesas.map((p) => ({ ...p, que: t(p.que), cita: t(p.cita), detalle: o(p.detalle) })),
+      mejorable: o(c.analisis.mejorable),
+      urgente: o(c.analisis.urgente),
+    },
   }
 }

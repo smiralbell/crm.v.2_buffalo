@@ -39,3 +39,12 @@ CREATE TABLE IF NOT EXISTS retencion_vig_correcciones (
   anulada_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS retencion_vig_correcciones_proyecto ON retencion_vig_correcciones (proyecto_id, created_at DESC);
+
+-- Prompt, sistema, lado humano y promesas de cada conversación.
+ALTER TABLE retencion_vig_convs ADD COLUMN IF NOT EXISTS analisis JSONB;
+-- El examen del revisor: 10 conversaciones inventadas, unas bien y otras con un fallo escondido (solo se guarda el último).
+CREATE TABLE IF NOT EXISTS retencion_vig_examen (
+  proyecto_id UUID PRIMARY KEY,
+  resultado JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

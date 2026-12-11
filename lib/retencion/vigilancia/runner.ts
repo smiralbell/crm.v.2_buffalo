@@ -2,6 +2,8 @@ import { query } from '@/lib/db'
 import { localDay, zonedToUtc } from '@/lib/horas/formula'
 import { brainDigest, extractJson, gravedadOf, upgradeBrain } from '@/lib/retencion/qa/brain-format'
 import { qaChat, qaModel, type ChatUsage } from '@/lib/retencion/qa/llm'
+import { tareasDeConversaciones } from './alertas'
+import { cerrarElDia, mirarAFondo, prepararFondo, type Fondo } from './fondo'
 import { ragDeProyecto, type Rag } from '@/lib/retencion/qa/rag'
 import { getBrainRow, listNormas } from '@/lib/retencion/qa/store'
 import type { BrainUsage, Gravedad, Norma } from '@/lib/retencion/qa/types'
@@ -32,7 +34,7 @@ import {
   startVigRun,
   vigHeartbeat,
 } from './store'
-import { MAP_VERSION, type CensusItem, type ConvReview, type Experiencia, type Coverage, type DayMetrics, type VigMapping } from './types'
+import { CODIGO_PROMPT, CODIGO_SISTEMA, MAP_VERSION, type CensusItem, type ConvReview, type Experiencia, type Coverage, type DayMetrics, type VigMapping } from './types'
 
 const TZ = 'Europe/Madrid'
 const PARALLEL = 3
@@ -129,6 +131,8 @@ type ReviewCtx = {
   senales: SenalesLog
   /** La base de conocimiento del cliente, para comprobar los datos que dio el agente */
   rag?: Rag | null
+  /** Su prompt y sus herramientas, para la segunda mirada */
+  fondo?: Fondo | null
 }
 
 /** Margen para la respuesta: los modelos nuevos «piensan» antes y eso también sale de aquí (solo se paga lo que usan). */
@@ -274,7 +278,14 @@ async function reviewOne(
         key,
         [
           { role: 'system', content: CONTRASTAR_PROMPT },
-          { role: 'user', content: contrasteInput(conRespuesta, respuestas.filter((r): r is string => Boolean(r))) },
+          {
+            role: 'user',
+            content: [
+              contrasteInput(conRespuesta, respuestas.filter((r): r is string => Boolean(r))),
+              // Un dato que está en su prompt es correcto aunque la base de conocimiento no lo tenga
+              ...(ctx.fondo?.manual ? [`SUS INSTRUCCIONES (mandan sobre la base de conocimiento: si el dato aparece aquí, coincide):\n${ctx.fondo.manual.texto.slice(0, 20_000)}`] : []),
+            ].join('\n\n'),
+          },
         ],
         { model: ctx.model, maxTokens: VERIFY_TOKENS, para: `comparar los datos de ${cual} con la base de conocimiento` },
         meter
@@ -287,8 +298,32 @@ async function reviewOne(
       if (rv.veredicto !== antes) anotar(`${cual}: al comprobar los datos cambia de «${antes}» a «${rv.veredicto}»`, 'aviso')
     }
   }
+  // 4. La segunda mirada: ¿hizo lo que dice su prompt?, ¿pasó por detrás lo que tocaba?, ¿sonó a persona?
+  if (ctx.fondo) {
+    rv = await mirarAFondo(rv, {
+      fondo: ctx.fondo,
+      head,
+      text: read.text,
+      verificar: ctx.verificar,
+      nombre: cual,
+      model: ctx.model,
+      meter,
+      parar: (p) => raceStop(key, p),
+      pedir: (system, user, para) =>
+        askJson(
+          key,
+          [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          { model: ctx.model, maxTokens: REVIEW_TOKENS, para },
+          meter
+        ),
+    })
+  }
   // Lo que la dirección ya dio por bueno de esta misma conversación no se vuelve a contar
-  const final = aplicarCorrecciones(rv, ctx.correcciones || [], new Map(ctx.normas.map((n) => [n.code.toLowerCase(), n.gravedad])))
+  const gravedades = new Map<string, Gravedad>([[CODIGO_SISTEMA.toLowerCase(), 'alta'], [CODIGO_PROMPT.toLowerCase(), 'media'], ...ctx.normas.map((n): [string, Gravedad] => [n.code.toLowerCase(), n.gravedad])])
+  const final = aplicarCorrecciones(rv, ctx.correcciones || [], gravedades)
   if (final.veredicto !== rv.veredicto) anotar(`${cual}: la dirección ya lo había corregido; queda como «${final.veredicto}»`)
   anotar(
     `${cual}: RESULTADO ${final.veredicto.toUpperCase()}${final.normas.length ? ` · normas ${final.normas.join(', ')}` : ''}${final.gravedad ? ` · gravedad ${final.gravedad}` : ''}${final.nota != null ? ` · nota ${final.nota}` : ''}${final.resultado ? ` · acabó en: ${final.resultado}` : ''}`,
@@ -373,6 +408,7 @@ function summarizeRun(census: CensusResult, descartados: Descartado['descartado'
     ),
     por_resultado: porResultado,
     experiencia: summarizeExperiencia(leidas),
+    hacer: tareasDeConversaciones(leidas),
   }
   const incumpleAlta = leidas.filter((r) => r.veredicto === 'incumple' && r.gravedad === 'alta').length
   return { coverage, metrics, incumpleAlta }
@@ -463,6 +499,12 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     // Su base de conocimiento, si el MCP la deja consultar (con un tope de preguntas por revisión)
     const rag = census.items.length ? await raceStop(key, ragDeProyecto(proyectoId).catch(() => null)) : null
 
+    // La base para la segunda mirada: su prompt tal como está hoy y las herramientas con las que comprobar
+    const brain = row.brain ? upgradeBrain(row.brain) : null
+    const correcciones = await listCorrecciones(proyectoId).catch(() => [])
+    const aprendido = aprendidoTexto(correcciones, normas)
+    const fondo = conns.length ? await raceStop(key, prepararFondo(conns, name, brain, aprendido)) : null
+
     // Lo que sacó el recuento: cuántas de cada fuente (conversaciones, mensajes, llamadas…) y qué herramientas del MCP no se cuentan
     await setRunNodos(runId, {
       recuento: {
@@ -474,7 +516,13 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
         })),
         ...(mapping?.sin_contar?.length ? { sin_contar: mapping.sin_contar } : {}),
       },
-      revision: { normas: normas.map((n) => ({ code: n.code, regla: n.regla, gravedad: n.gravedad })), modelo: model, verificar: cfg.verificar, base_conocimiento: rag?.herramienta ?? null },
+      revision: {
+        normas: normas.map((n) => ({ code: n.code, regla: n.regla, gravedad: n.gravedad })),
+        modelo: model,
+        verificar: cfg.verificar,
+        base_conocimiento: rag?.herramienta ?? null,
+        manual: fondo?.manual?.fuentes ?? [],
+      },
     }).catch(() => undefined)
 
     // 3. Cada una, leída entera y revisada
@@ -482,12 +530,9 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     const descartados: Descartado['descartado'][] = []
     partial = () => summarizeRun(census, descartados, reviews, normas, ops, desde, hasta)
     const fichas = census.items.length && mapping ? await raceStop(key, findFichas(conns, mapping).catch(() => ({}))) : {}
-    // Lo que la dirección ha corregido en revisiones anteriores: el auditor aprende de ello
-    const correcciones = await listCorrecciones(proyectoId).catch(() => [])
-    const aprendido = aprendidoTexto(correcciones, normas)
     const prefix = [reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs), aprendido), ...(rag ? [DATOS_INSTRUCCION] : [])].join('\n\n')
     const senales = census.items.length ? await raceStop(key, readSenalesLog(conns, desde, hasta).catch(() => new Map())) : new Map()
-    const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas, senales, aprendido, correcciones, rag }
+    const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas, senales, aprendido, correcciones, rag, fondo }
     anotar(`El auditor lleva ${prefix.length} caracteres de contexto · ${correcciones.length} correcciones anteriores de la dirección · fichas de contacto: ${Object.keys(fichas).length ? 'sí' : 'no'} · señales del registro: ${senales.size}`)
     let next = 0
     let budgetHit = false
@@ -584,6 +629,31 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     // 4. Números y semáforo (reglas fijas)
     await vigHeartbeat(runId, { done: reviews.length, total: census.items.length, cost_usd: usage.cost_usd, fase: 'cierre', encontradas: census.encontradas, detalle: 'Calculando el estado' })
     const { coverage, metrics, incumpleAlta } = summarizeRun(census, descartados, reviews, normas, ops, desde, hasta)
+    const dia = await cerrarElDia({
+      proyectoId,
+      dayIso,
+      esPrueba: isTest,
+      diaTerminado: dayIso < todayMadrid(),
+      verificable: coverage.verificable && !coverage.aproximado && !coverage.truncado,
+      total: coverage.total,
+      reviews,
+      fondo,
+      model,
+      meter,
+      parar: (p) => raceStop(key, p),
+      pedir: (system, user, para) =>
+        askJson(
+          key,
+          [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          { model, maxTokens: VERIFY_TOKENS, para },
+          meter
+        ),
+    })
+    metrics.hacer = dia.hacer
+    metrics.repetidos = dia.repetidos
     const { estado, razones } = semaforo({ coverage, metrics, incumpleAlta })
     anotar(`Revisadas ${metrics.revisadas} de ${metrics.conversaciones} · ${metrics.bien} bien, ${metrics.incumplen} incumplen, ${metrics.dudosas} dudosas, ${metrics.sin_leer} sin leer · nota media ${metrics.nota_media ?? 'sin dato'}`, 'ok')
     anotar(`Semáforo: ${estado} · ${razones.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join(' | ')}`)

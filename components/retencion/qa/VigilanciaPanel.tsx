@@ -6,7 +6,8 @@ import { readJson } from './http'
 import { FanWire, FlowNode, LineWire, ProgressRing, timeAgo } from './FlowBits'
 import { usd } from './BrainPanel'
 import ModelPicker, { shortModel } from './ModelPicker'
-import { ESTADO_LABEL, type ConvReview, type Estado, type TicketAbierto, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
+import { AFondo, ExamenRevisorCard, ParaHacer } from './Revision'
+import { ESTADO_LABEL, type ConvReview, type Estado, type ExamenRevisor, type TicketAbierto, type VigConfig, type VigFase, type VigRun, type VigWeekly } from '@/lib/retencion/vigilancia/types'
 import { experienciaLine } from '@/lib/retencion/vigilancia/experiencia'
 import { opcionesDeMejora } from '@/lib/retencion/vigilancia/acciones'
 import CopiarRegistro from './CopiarRegistro'
@@ -26,6 +27,8 @@ type Data = {
   /** Tickets sin resolver ahora mismo (no los de cuando se revisó) */
   tickets_ahora?: TicketAbierto[]
   experiencia_semana?: Semana | null
+  /** El último examen del revisor */
+  examen_revisor?: ExamenRevisor | null
   /** Cuándo se manda el parte (igual para todos los clientes) */
   programa?: VigPrograma
   programa_texto?: string
@@ -606,6 +609,12 @@ function RevisionSalida({ run }: { run: VigRun }) {
         {r ? `Modelo ${shortModel(r.modelo)} · segunda lectura de los incumplimientos ${r.verificar ? 'activada' : 'desactivada'}` : 'De esta ejecución no se guardó con qué normas se revisó.'}
         {run.usage?.cost_usd != null ? ` · coste ${usd(run.usage.cost_usd)}` : ''}
       </p>
+      {r?.manual !== undefined && (
+        <p className="flex items-start gap-1.5 text-[12px] text-gray-500">
+          <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${r.manual.length ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+          {r.manual.length ? `Se comparó con su prompt de ese momento (${r.manual.join(', ')}).` : 'Su MCP no deja leer el prompt: no se pudo comprobar si la IA hizo lo que tiene mandado.'}
+        </p>
+      )}
       {r && r.base_conocimiento !== undefined && (
         <p className="flex items-start gap-1.5 text-[12px] text-gray-500">
           <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${r.base_conocimiento ? 'bg-emerald-500' : 'bg-gray-300'}`} />
@@ -727,10 +736,10 @@ function ConvList({ convs, filtro, onFiltro, empty, acciones }: { convs: ConvRev
               <span className={s.liSub}>{contactoLine(c)}</span>
               <span className="text-[13px] leading-relaxed text-gray-700">{c.motivo}</span>
               {c.hallazgos?.length
-                ? c.hallazgos.map((h) => (
-                    <span key={h.codigo} className="mt-1 block rounded-xl bg-gray-50 px-3 py-2 text-[12.5px] leading-relaxed text-gray-700">
+                ? c.hallazgos.map((h, i) => (
+                    <span key={`${h.codigo}-${i}`} className="mt-1 block rounded-xl bg-gray-50 px-3 py-2 text-[12.5px] leading-relaxed text-gray-700">
                       <b className={h.resultado === 'incumple' ? 'text-red-700' : 'text-amber-700'}>
-                        {h.resultado === 'incumple' ? 'Incumple' : 'Duda'} · {h.codigo}
+                        {h.codigo === 'PROMPT' ? 'Se saltó su prompt' : h.codigo === 'SISTEMA' ? 'El sistema falló' : `${h.resultado === 'incumple' ? 'Incumple' : 'Duda'} · ${h.codigo}`}
                       </b>
                       {h.regla ? <span className="block text-gray-500">{h.regla}</span> : null}
                       {h.porque ? <span className="block">{h.porque}</span> : null}
@@ -741,6 +750,7 @@ function ConvList({ convs, filtro, onFiltro, empty, acciones }: { convs: ConvRev
               {c.verificacion && <span className={s.liSub}>{c.verificacion}</span>}
               {c.experiencia && experienciaLine(c.experiencia) && <span className={s.liSub}>Experiencia: {experienciaLine(c.experiencia)}</span>}
               {c.mejora && <span className={s.liSub}>Mejora: {c.mejora}</span>}
+              {c.analisis && <AFondo a={c.analisis} />}
               {acciones && <CorregirConv conv={c} acciones={acciones} />}
             </div>
           ))}
@@ -815,11 +825,12 @@ export default function VigilanciaPanel({
 
   const running = Boolean(data?.runs.some((r) => r.status === 'running'))
   const weeklyRunning = Boolean(data?.weekly.some((w) => w.status === 'running'))
+  const examinando = data?.examen_revisor?.estado === 'en_marcha'
   useEffect(() => {
-    if (!running && !weeklyRunning) return
-    const t = setInterval(() => void load(), 1500)
+    if (!running && !weeklyRunning && !examinando) return
+    const t = setInterval(() => void load(), running || weeklyRunning ? 1500 : 4000)
     return () => clearInterval(t)
-  }, [running, weeklyRunning, load])
+  }, [running, weeklyRunning, examinando, load])
 
   const call = async (key: string, method: 'POST' | 'PATCH' | 'PUT', body: unknown) => {
     setBusy(key)
@@ -1313,32 +1324,32 @@ export default function VigilanciaPanel({
             {sheet === 'revision' && (
               <>
                 {(rv || lastOk) && <RevisionSalida run={(rv || lastOk)!} />}
+                {!rv && <ExamenRevisorCard e={data?.examen_revisor} isAdmin={isAdmin} busy={busy === 'examen'} onLanzar={() => void call('examen', 'POST', { action: 'examen_revisor' })} />}
                 <p className="text-sm text-gray-600">
-                  Cada conversación se abre y se lee entera, una por una, y se comprueba <b className="text-gray-800">norma por norma</b> ({data?.normas_activas ?? 0} activas). Cada una queda con su veredicto (bien, incumple o dudosa), el motivo y una nota del 1 al 5.
+                  Cada conversación se lee entera, una por una, y se le hacen <b className="text-gray-800">cuatro preguntas</b>. Todo fallo trae la frase que lo prueba.
                 </p>
                 <div className={s.list}>
                   <div className={s.li}>
-                    <span className="font-medium">1 · Norma por norma</span>
-                    <span className={s.liSub}>La IA decide para cada norma: cumple, incumple, no aplica o duda. No juzga «a ojo».</span>
+                    <span className="font-medium">1 · ¿La persona salió bien atendida?</span>
+                    <span className={s.liSub}>Si salió más contenta de lo que entró, si consiguió lo que buscaba y si se podía haber hecho mejor.</span>
                   </div>
                   <div className={s.li}>
-                    <span className="font-medium">2 · Sin cita no hay acusación</span>
-                    <span className={s.liSub}>Todo incumplimiento trae una cita literal de la conversación. El sistema comprueba que esa cita existe de verdad; si no, queda como «dudosa».</span>
-                  </div>
-                  <div className={s.li}>
-                    <span className="font-medium">3 · Segunda lectura</span>
-                    <span className={s.liSub}>Otro auditor intenta demostrar que el fallo no es real. Solo si lo confirma sigue como incumplimiento.</span>
-                  </div>
-                  <div className={s.li}>
-                    <span className="font-medium">4 · Experiencia de la persona</span>
+                    <span className="font-medium">2 · ¿La IA hizo lo que tiene mandado?</span>
                     <span className={s.liSub}>
-                      En la misma lectura, aparte de las normas, contesta cinco preguntas: si sale más contenta de lo que entró, si consiguió lo que buscaba, si le costó, si suena a persona y si acabó en el equipo y por qué. Suma lo que se sabe sin IA: mensajes
-                      escritos por el equipo, llamadas transferidas y las señales de fricción del registro del cliente. No cambia el color del día.
+                      Se compara con su prompt (leído de su MCP en ese momento), con las {data?.normas_activas ?? 0} normas activas y con su base de conocimiento. Otro revisor intenta demostrar que cada fallo no es real.
                     </span>
                   </div>
                   <div className={s.li}>
-                    <span className="font-medium">5 · Semáforo con reglas fijas</span>
-                    <span className={s.liSub}>El color del día lo calcula el sistema con los números, no la IA.</span>
+                    <span className="font-medium">3 · ¿Pasó por detrás lo que tenía que pasar?</span>
+                    <span className={s.liSub}>Si había que guardar una cita o mandar un correo, se entra en su sistema (solo lectura) a ver si está. Si no se puede ver, lo dice.</span>
+                  </div>
+                  <div className={s.li}>
+                    <span className="font-medium">4 · ¿Esto lo habría dicho una persona?</span>
+                    <span className={s.liSub}>Señala la frase que chirría y propone cómo decirlo.</span>
+                  </div>
+                  <div className={s.li}>
+                    <span className="font-medium">Y mirando el día entero</span>
+                    <span className={s.liSub}>Avisa si de repente no escribe nadie, si algo prometido no se ha hecho y si un fallo se repite (con el cambio del prompt ya escrito).</span>
                   </div>
                 </div>
                 <div className={ws.field}>
@@ -1447,6 +1458,8 @@ export default function VigilanciaPanel({
                         </a>
                       )}
                     </div>
+                    {/* Lo primero: qué hay que hacer */}
+                    <ParaHacer m={shown.metrics} convs={convs} />
                     {shown.coverage && (
                       <>
                         <p className={s.secTitle}>Lo que hubo</p>
@@ -1485,7 +1498,8 @@ export default function VigilanciaPanel({
                         </p>
                       </>
                     )}
-                    <QueHacer run={shown} convs={convs} />
+                    {/* Las revisiones antiguas no traen la lista de tareas */}
+                    {!shown.metrics?.hacer?.length && !shown.metrics?.repetidos?.length && <QueHacer run={shown} convs={convs} />}
                     <CincoPreguntas m={shown.metrics?.experiencia} convs={convs} semana={data?.experiencia_semana} />
                     {shown.coverage?.desde && shown.coverage.hasta && (
                       <p className="text-[13px] text-gray-500">

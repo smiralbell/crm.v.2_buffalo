@@ -9,8 +9,8 @@ import type { ConvReview, Estado, Friccion, VigRun } from './types'
  */
 
 const CABECERA: Record<Estado, { emoji: string; frase: string }> = {
-  rojo: { emoji: '🔴', frase: 'Hay fallos graves' },
-  naranja: { emoji: '🟠', frase: 'Hay cosas que mirar' },
+  rojo: { emoji: '🔴', frase: 'Hay cosas que hacer hoy' },
+  naranja: { emoji: '🟠', frase: 'Nada urgente, pero se puede mejorar' },
   verde: { emoji: '🟢', frase: 'Todo bien' },
   gris: { emoji: '⚪', frase: 'No se ha podido comprobar' },
 }
@@ -44,13 +44,16 @@ export function normasQueMasFallan(convs: ConvReview[], resultado: 'incumple' | 
     if (resultado === 'incumple' ? c.veredicto !== 'incumple' : c.veredicto !== veredicto) continue
     const vistos = new Set<string>()
     for (const h of c.hallazgos || []) {
-      if (h.resultado !== resultado || !h.codigo || vistos.has(h.codigo)) continue
-      vistos.add(h.codigo)
-      const x = por.get(h.codigo) || { codigo: h.codigo, regla: '', personas: 0, mejora: null }
+      if (h.resultado !== resultado || !h.codigo) continue
+      // Cada instrucción del prompt cuenta por separado
+      const clave = h.codigo === 'PROMPT' ? `PROMPT:${h.regla}` : h.codigo
+      if (vistos.has(clave)) continue
+      vistos.add(clave)
+      const x = por.get(clave) || { codigo: h.codigo, regla: '', personas: 0, mejora: null }
       x.personas++
       x.regla ||= h.regla || ''
       x.mejora ||= c.mejora?.trim() || null
-      por.set(h.codigo, x)
+      por.set(clave, x)
     }
   }
   return Array.from(por.values())
@@ -99,8 +102,17 @@ export function mensajeParte(o: DatosMensaje): string {
     bloques.push([`${cab.frase}: ${recortar(run.razones[0] || 'no se pudieron contar las conversaciones', 200)}`])
     return montar()
   }
+  // Lo de hoy va lo primero. Solo cuántas y de qué: el detalle (con quién) está en el CRM.
+  const urgente = (tipo: string) => (m.hacer || []).filter((t) => t.nivel === 'hoy' && t.tipo === tipo).length
+  const paraHoy = [
+    ...(urgente('silencio') ? ['• Han dejado de llegar conversaciones: comprobad que el chat y el teléfono funcionan'] : []),
+    ...(urgente('sistema') ? [`• ${n(urgente('sistema'), 'cosa que el sistema no hizo', 'cosas que el sistema no hizo')} (una cita, un correo, un aviso…)`] : []),
+    ...(urgente('persona') ? [`• ${n(urgente('persona'), 'persona espera', 'personas esperan')} que alguien del equipo haga algo`] : []),
+    ...(urgente('promesa') ? [`• ${n(urgente('promesa'), 'promesa de la IA sin cumplir', 'promesas de la IA sin cumplir')}`] : []),
+  ]
   if (!c.total) {
     bloques.push(['Ese día no habló nadie con la IA.'])
+    if (paraHoy.length) bloques.push(['*Para hoy*', ...paraHoy])
     return montar()
   }
 
@@ -114,6 +126,8 @@ export function mensajeParte(o: DatosMensaje): string {
     ...(m.dudosas ? [`🤔 ${m.dudosas} que no tengo claras`] : []),
     ...(c.total > c.revisadas ? [`⏭️ ${c.total - c.revisadas} que no pude leer`] : []),
   ])
+
+  if (paraHoy.length) bloques.push(['*Para hoy*', ...paraHoy])
 
   // 2. Qué es lo que falla
   const fallos = normasQueMasFallan(o.convs, 'incumple')

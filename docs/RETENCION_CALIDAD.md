@@ -126,6 +126,33 @@ Tablas: `retencion_norma_fuentes`, `retencion_norma_unif` (con `modo`), `retenci
 
 Tablas nuevas: `retencion_norma_pruebas` y `retencion_qa_norma_avisos`. API: `/api/retencion/proyectos/[id]/normas-fuentes` (`unificar` con `modo` `fuentes` | `todas` | `cambios`; decisiones `norma`, `referencia`, `descartada`, `retirada`; `buscar_cambios`, `config_cambios` y `resolver` una contradicción con `nueva` | `anterior` | `las_dos`).
 
+## Vigilancia: las cuatro preguntas a cada conversación
+
+Además de las normas, cada conversación pasa por una segunda mirada (`analisis.ts`, orquestada en `fondo.ts`):
+
+| Pregunta | Con qué se contesta | Qué hace si falla |
+|---|---|---|
+| ¿La persona salió bien atendida? | La conversación (las cinco preguntas de experiencia más «¿qué habría hecho mejor el mejor empleado?») | Se enseña; no cambia el veredicto |
+| ¿La IA hizo lo que tiene mandado? | Su **prompt y herramientas**, leídos del MCP en el momento (`manual.ts`: `ver_prompt`, `ver_herramientas`; si piden `agente`, los que hablan con la gente), las normas y el RAG | Hallazgo `PROMPT`: hace falta la frase literal del prompt **y** la de la conversación, y un segundo revisor lo confirma. Los detalles de estilo (gravedad baja) no cuentan |
+| ¿Pasó por detrás lo que tenía que pasar? | El comprobador (`comprobar.ts`) consulta su MCP en solo lectura, como mucho 6 veces | Hallazgo `SISTEMA` (grave). «Hecho» exige un trozo literal de lo que devolvió la herramienta; «no hecho» se vuelve a comprobar desde cero; ante la duda, «no se puede comprobar» |
+| ¿Esto lo habría dicho una persona? | La conversación | Se enseña la frase y cómo decirla; deja el día en «mejorar» |
+
+El prompt del cliente manda sobre la base de conocimiento al comprobar datos. Si el MCP no deja leer el prompt (por ejemplo, un agente de voz configurado en Retell), la ejecución lo dice y el resto funciona igual.
+
+### Qué hacer cada mañana
+
+El color de cada cliente sigue siendo de reglas fijas (`semaforo.ts`): **Hacer hoy** (rojo: el sistema no hizo algo, alguien espera, promesa sin cumplir, silencio raro, fallo grave, incidencia nueva o ticket urgente), **Mejorar cuando podáis** (ámbar) o **Todo bien**. Las tareas salen de `alertas.ts` y no llevan datos personales:
+
+- **Silencio:** si en días parecidos (laborables con laborables) lo normal son N conversaciones y no llega ninguna, o menos del 20 %. Necesita al menos 4 días de historial y no se mira en el día en curso.
+- **Promesas:** lo que la IA prometió («mañana le llaman») se comprueba cuando vence. Lo que alguien hace fuera del sistema no se ve, y entonces se pide confirmarlo.
+- **Repetidos:** el mismo fallo en 3 o más conversaciones en 7 días, con el cambio del prompt ya escrito.
+
+### El examen del revisor
+
+`examen-revisor.ts` inventa 10 conversaciones con el prompt y las normas del cliente (5 bien, 5 con un fallo escondido) y las revisa igual que las de verdad, sin la parte del sistema. Está listo con 10 de 10. No bloquea las revisiones: solo dice cuánto fiarse. API: `POST …/vigilancia` con `{action:'examen_revisor'}`; se guarda el último en `retencion_vig_examen`.
+
+Coste: una llamada más por conversación (dos si acusa del prompt) y unas pocas más cuando hay algo que comprobar en el sistema.
+
 ## Vigilancia: comprobar los datos con la base de conocimiento
 
 Las normas dicen cómo debe comportarse el agente, pero no pueden llevar los miles de datos del negocio que están en el RAG. Si el MCP deja consultarlo:

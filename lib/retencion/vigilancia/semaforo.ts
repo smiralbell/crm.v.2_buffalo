@@ -2,9 +2,11 @@ import type { Coverage, DayMetrics, Estado } from './types'
 
 /**
  * El semáforo del día, con reglas fijas (la IA no decide el color):
- *  🔴 incumplimiento grave, incidencia abierta del día o ticket urgente.
+ *  🔴 «Hacer hoy»: el sistema no hizo algo, alguien espera, una promesa sin cumplir, ha dejado de llegar
+ *     gente, un incumplimiento grave, una incidencia nueva o un ticket urgente.
  *  ⚪ no se pueden contar las conversaciones del día (el verde no se puede dar).
- *  🟠 incumplimientos medios o leves, dudas, o no se ha leído el 100 %.
+ *  🟠 «Mejorar cuando podáis»: incumplimientos medios o leves, dudas, frases poco humanas, fallos que se
+ *     repiten, o no se ha leído el 100 %.
  *  🟢 se han leído TODAS y no hay nada.
  */
 export function semaforo(input: {
@@ -14,6 +16,14 @@ export function semaforo(input: {
 }): { estado: Estado; razones: string[] } {
   const { coverage: c, metrics: m } = input
   const rojo: string[] = []
+  const hoy = (tipo: string) => (m.hacer || []).filter((t) => t.nivel === 'hoy' && t.tipo === tipo).length
+  const sistema = hoy('sistema')
+  const persona = hoy('persona')
+  const promesa = hoy('promesa')
+  if (hoy('silencio')) rojo.push('han dejado de llegar conversaciones')
+  if (sistema) rojo.push(`${sistema} ${sistema === 1 ? 'cosa que el sistema no hizo' : 'cosas que el sistema no hizo'}`)
+  if (persona) rojo.push(`${persona} ${persona === 1 ? 'persona esperando' : 'personas esperando'} a alguien del equipo`)
+  if (promesa) rojo.push(`${promesa} ${promesa === 1 ? 'promesa sin cumplir' : 'promesas sin cumplir'}`)
   if (input.incumpleAlta > 0) rojo.push(`${input.incumpleAlta} incumplimiento${input.incumpleAlta === 1 ? '' : 's'} grave${input.incumpleAlta === 1 ? '' : 's'}`)
   if (m.incidencias_nuevas > 0) rojo.push(`${m.incidencias_nuevas} incidencia${m.incidencias_nuevas === 1 ? '' : 's'} nueva${m.incidencias_nuevas === 1 ? '' : 's'} sin resolver`)
   if (m.tickets_urgentes > 0) rojo.push(`${m.tickets_urgentes} ticket${m.tickets_urgentes === 1 ? '' : 's'} urgente${m.tickets_urgentes === 1 ? '' : 's'} abierto${m.tickets_urgentes === 1 ? '' : 's'}`)
@@ -25,6 +35,10 @@ export function semaforo(input: {
   const leves = m.incumplen - input.incumpleAlta
   if (leves > 0) naranja.push(`${leves} incumplimiento${leves === 1 ? '' : 's'}`)
   if (m.dudosas > 0) naranja.push(`${m.dudosas} dudosa${m.dudosas === 1 ? '' : 's'}`)
+  const raras = (m.hacer || []).filter((t) => t.tipo === 'humano').length
+  if (raras) naranja.push(`${raras} ${raras === 1 ? 'frase poco humana' : 'frases poco humanas'}`)
+  const repes = m.repetidos?.length || 0
+  if (repes) naranja.push(`${repes} ${repes === 1 ? 'fallo que se repite' : 'fallos que se repiten'}`)
   if (c.revisadas < c.total) naranja.push(`${c.total - c.revisadas} sin poder leer`)
   if (c.truncado) naranja.push('la lista llegó al tope: puede haber más')
   // Sin un listado por actividad no se puede asegurar que se han leído todas
