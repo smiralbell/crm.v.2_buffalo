@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, BookOpenCheck, Clock, Download, FlaskConical, GraduationCap, History, Lightbulb, ListChecks, Loader2, MessageCircle, Play, RefreshCw, ScrollText, Settings2, Square, X } from 'lucide-react'
+import { AlertTriangle, BookOpenCheck, Clock, Download, FlaskConical, GraduationCap, History, Lightbulb, ListChecks, Loader2, MessageCircle, Play, RefreshCw, ScrollText, Settings2, Shapes, Square, X } from 'lucide-react'
 import ws from '@/components/retencion/WatchSystemMap.module.css'
 import s from './qa.module.css'
 import { readJson } from './http'
@@ -15,6 +15,7 @@ import CincoPreguntas, { type Semana } from './CincoPreguntas'
 import { AvisoCorreccion, CorregirConv, type AccionesCorreccion } from './Correccion'
 import type { SugerenciaNorma } from '@/lib/retencion/vigilancia/correcciones'
 import { DIAS_LETRA, DIAS_NOMBRE, type VigPrograma } from '@/lib/retencion/vigilancia/programa'
+import TiposConsulta from './TiposConsulta'
 
 type Data = {
   config: VigConfig
@@ -36,7 +37,7 @@ type Data = {
   /** Qué números pueden contestar al agente (socios y equipo) y cuáles solo reciben el parte */
   wa_numeros_info?: { numero: string; puede_preguntar: boolean }[]
 }
-type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'whatsapp' | 'pruebas' | 'historial' | null
+type Sheet = 'disparador' | 'recuento' | 'revision' | 'estado' | 'semana' | 'tipos' | 'whatsapp' | 'pruebas' | 'historial' | null
 type Filtro = 'todas' | 'incumple' | 'dudosa' | 'error' | 'bien'
 
 const DOT: Record<Estado, string> = { verde: 'bg-emerald-500', naranja: 'bg-amber-500', rojo: 'bg-red-500', gris: 'bg-gray-300' }
@@ -1141,7 +1142,7 @@ export default function VigilanciaPanel({
             </span>
           </FlowNode>
           {/* El día se bifurca: el parte de cada mañana arriba, el informe de los lunes abajo */}
-          <FanWire count={2} reverse lit={rv ? [Boolean(rvW && !rvW.omitido), false] : [Boolean(cfg?.enabled && waDestinos), Boolean(data?.weekly.length)]} />
+          <FanWire count={3} reverse lit={rv ? [Boolean(rvW && !rvW.omitido), false, false] : [Boolean(cfg?.enabled && waDestinos), Boolean(data?.weekly.length), Boolean(lastOk)]} />
           <div className={s.col}>
             <FlowNode
               icon={MessageCircle}
@@ -1177,12 +1178,20 @@ export default function VigilanciaPanel({
               selected={sheet === 'semana'}
               onClick={() => setSheet(sheet === 'semana' ? null : 'semana')}
             />
+            <FlowNode
+              icon={Shapes}
+              title="Tipos de consulta"
+              sub={rv ? 'El mes, por tipo de consulta' : isTest ? 'No cuenta en pruebas' : 'Qué se consulta y cómo sale la gente'}
+              state={rv || isTest ? 'dim' : lastOk ? 'done' : 'idle'}
+              selected={sheet === 'tipos'}
+              onClick={() => setSheet(sheet === 'tipos' ? null : 'tipos')}
+            />
           </div>
         </div>
       </div>
 
       {sheet && (
-        <aside className={`${ws.sheet} ${sheet === 'estado' || sheet === 'semana' || sheet === 'pruebas' || sheet === 'historial' ? ws.sheetWide : ''}`} data-sheet>
+        <aside className={`${ws.sheet} ${sheet === 'estado' || sheet === 'semana' || sheet === 'tipos' || sheet === 'pruebas' || sheet === 'historial' ? ws.sheetWide : ''}`} data-sheet>
           <div className={ws.sheetHead}>
             <div>
               <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-400">Vigilancia del cliente</p>
@@ -1194,6 +1203,7 @@ export default function VigilanciaPanel({
                     revision: 'Revisión una a una',
                     estado: 'Estado del día',
                     semana: 'Semana y posibles mejoras',
+                    tipos: 'Tipos de consulta',
                     whatsapp: 'WhatsApp: a quién llega el parte',
                     pruebas: 'Pruebas y comparar modelos',
                     historial: 'Historial de revisiones y pruebas',
@@ -1600,6 +1610,20 @@ export default function VigilanciaPanel({
                 )}
                 {!data?.weekly.length && <p className="text-sm text-gray-500">Todavía no hay informes semanales.</p>}
               </>
+            )}
+
+            {sheet === 'tipos' && (
+              <TiposConsulta
+                proyectoId={proyectoId}
+                isAdmin={isAdmin}
+                onAbrir={(id) => {
+                  // La revisión de ese día se ve en el mapa, como desde el Historial
+                  setReplayId(id)
+                  setRunId(id)
+                  setFiltro('todas')
+                  setSheet('estado')
+                }}
+              />
             )}
 
             {sheet === 'whatsapp' && (

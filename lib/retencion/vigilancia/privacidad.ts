@@ -11,6 +11,11 @@ const TELEFONO = /\+?\d(?:[\s.-]?\d){8,13}/g
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+/** Quita correos, DNI y teléfonos de un texto (para lo que sale del sistema hacia fuera: informes y Excel). */
+export function quitarDatos(texto: string): string {
+  return texto.replace(EMAIL, '[correo]').replace(DNI, '[DNI]').replace(TELEFONO, '[teléfono]')
+}
+
 function limpiar(texto: string, palabras: string[]): string {
   let t = texto.replace(EMAIL, '[correo]').replace(DNI, '[DNI]').replace(TELEFONO, '[teléfono]')
   for (const p of palabras) t = t.replace(new RegExp(escape(p), 'gi'), '[nombre]')
@@ -33,6 +38,11 @@ export function sinDatosPersonales(c: ConvReview): ConvReview {
       detalle_derivacion: o(c.experiencia.detalle_derivacion),
       detalle_resolucion: o(c.experiencia.detalle_resolucion),
       naturalidad_detalle: o(c.experiencia.naturalidad_detalle),
+    },
+    tipo: c.tipo && {
+      ...c.tipo,
+      resumen: o(c.tipo.resumen),
+      instruccion: c.tipo.instruccion && { ...c.tipo.instruccion, porque: o(c.tipo.instruccion.porque), cita: o(c.tipo.instruccion.cita) },
     },
     motivo: t(c.motivo),
     mejora: o(c.mejora),

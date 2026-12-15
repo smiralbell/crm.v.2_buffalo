@@ -306,6 +306,15 @@ export type ExamenRevisor = {
   coste_usd: number | null
 }
 
+/** De qué tipo de consulta es una conversación y si se siguió la instrucción de ese tipo. */
+export type TipoEnConv = {
+  /** El nombre tal como lo puso la IA (se enlaza con el tipo del cliente al leerlo) */
+  nombre: string
+  /** Qué quería y cómo acabó, sin datos personales */
+  resumen: string | null
+  instruccion?: { cumple: 'si' | 'parcial' | 'no' | null; porque: string | null; cita: string | null } | null
+}
+
 export type ConvReview = {
   fuente: string
   conv_id: string
@@ -323,6 +332,8 @@ export type ConvReview = {
   verificacion?: string | null
   /** Satisfacción, petición resuelta, fricción, naturalidad y paso a una persona */
   experiencia?: Experiencia | null
+  /** Tipo de consulta y si se siguió su instrucción (falta en las revisiones antiguas) */
+  tipo?: TipoEnConv | null
   /** Norma por norma, lo que falló o quedó en duda y por qué */
   hallazgos?: Hallazgo[] | null
   contacto?: Contacto | null

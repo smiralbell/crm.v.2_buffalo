@@ -5,6 +5,7 @@ import { preguntasTexto } from '@/lib/retencion/vigilancia/experiencia'
 import { experienciaSemana } from '@/lib/retencion/vigilancia/weekly'
 import { describePrograma, proximoParte, DIAS_NOMBRE } from '@/lib/retencion/vigilancia/programa'
 import { todayMadrid } from '@/lib/retencion/vigilancia/runner'
+import { datosDelMes, mesActual } from '@/lib/retencion/vigilancia/tipos-mes'
 import { getPrograma, listConvReviews, listVigRuns, savePrograma } from '@/lib/retencion/vigilancia/store'
 import type { ConvReview, VigRun } from '@/lib/retencion/vigilancia/types'
 
@@ -41,6 +42,14 @@ export const VIGILANCIA_TOOLS = [
       },
       dia: { type: 'string', description: 'Día revisado en formato AAAA-MM-DD. Si se omite, el último revisado.' },
       persona: { type: 'string', description: 'Nombre, teléfono, DNI o correo de una persona: devuelve sus apariciones en las últimas revisiones.' },
+    }
+  ),
+  tool(
+    'vigilancia_tipos',
+    'El análisis del mes de un cliente por TIPO DE CONSULTA (pedir cita, saber cómo va mi caso, reclamar una deuda…): cuántas consultas hay de cada tipo, cuántas se resuelven, si la gente sale más contenta de lo que entró, si el agente suena a persona, cuántas acaban en el equipo, si se sigue la instrucción del cliente para ese tipo y los avisos. Para «¿qué es lo que más preguntan?», «¿cómo va X en el mes?», «¿en qué tipo falla más?», «prepárame la reunión con X». No trae nombres ni teléfonos. El Excel del mes se descarga en Retención → Sistema → Vigilancia → Tipos de consulta.',
+    {
+      cliente: CLIENTE,
+      mes: { type: 'string', description: 'Mes en formato AAAA-MM. Si se omite, el mes en curso.' },
     }
   ),
   tool(
@@ -91,7 +100,7 @@ export const VIGILANCIA_TOOLS = [
 ]
 
 export const VIGILANCIA_TOOL_NAMES = new Set(VIGILANCIA_TOOLS.map((t) => t.function.name))
-export const VIGILANCIA_READ_ONLY = new Set(['vigilancia_estado', 'vigilancia_casos'])
+export const VIGILANCIA_READ_ONLY = new Set(['vigilancia_estado', 'vigilancia_casos', 'vigilancia_tipos'])
 
 /** Con «informe» a secas se mandan los PDF de todos los clientes, hasta este número */
 const MAX_PDFS = 6
@@ -213,6 +222,37 @@ export async function runVigilanciaTool(name: string, args: Record<string, unkno
       cliente: c.name,
       cinco_preguntas_semana: semana ? { desde: semana.desde, hasta: semana.hasta, respuestas: preguntasTexto(semana.preguntas) } : 'Sin datos de experiencia todavía.',
       revisiones: runs.slice(0, 14).map(resumenRevision),
+    }
+  }
+  if (name === 'vigilancia_tipos') {
+    const c = await elegirCliente(args.cliente)
+    if (!('proyecto_id' in c)) return c
+    const mes = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(args.mes || '')) ? String(args.mes) : mesActual()
+    const d = await datosDelMes(c.proyecto_id, mes)
+    if (!d.total) return { ok: true, cliente: c.name, mes: d.nombre, tipos: [], nota: 'No hay conversaciones revisadas en ese mes.' }
+    return {
+      ok: true,
+      cliente: c.name,
+      mes: d.nombre,
+      en_curso: d.en_curso,
+      consultas: d.total,
+      conjunto: { resueltas_pct: d.global.pct_resueltas, satisfaccion: d.global.satisfaccion, naturalidad: d.global.naturalidad, al_equipo_pct: d.global.pct_al_equipo },
+      tipos: d.filas.map((f) => ({
+        tipo: f.nombre,
+        consultas: f.total,
+        resueltas_pct: f.pct_resueltas,
+        satisfaccion: f.satisfaccion,
+        naturalidad: f.naturalidad,
+        al_equipo_pct: f.pct_al_equipo,
+        la_ia_no_supo: f.ia_no_supo,
+        sigue_la_instruccion_pct: f.instruccion ? f.pct_cumple : null,
+        instruccion: f.instruccion || (f.propuesta ? '(propuesta sin confirmar: todavía no se comprueba)' : '(sin instrucción)'),
+        avisos: f.avisos,
+        pocos_casos: f.poca_muestra,
+        mes_anterior: f.antes,
+      })),
+      cobertura: d.cobertura,
+      nota: 'Los avisos solo salen con 5 casos o más. Si la cobertura tiene días sin revisar o con tope, dilo: los números son de lo que sí se leyó. Sin nombres ni teléfonos; para ver casos concretos usa vigilancia_casos.',
     }
   }
   if (name === 'vigilancia_casos') {

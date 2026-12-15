@@ -14,6 +14,9 @@ import { detectMapping, findFichas, projectConnections, readContact, readConvers
 import { aplicarContraste, CONTRASTAR_PROMPT, contrasteInput, DATOS_INSTRUCCION, parseDatos } from './datos-rag'
 import { completarExperiencia, faltaClasificar, parseExperiencia, summarizeExperiencia } from './experiencia'
 import { referenciasText } from './normas-filtro'
+import { consolidarTipos, sembrarTipos } from './tipos-run'
+import { listTipos } from './tipos-store'
+import { tiposTexto } from './tipos'
 import { listRefs } from './normas-store'
 import { phoneOf, reviewFrom } from './census-parse'
 import { applyVerification, COMPLETAR_PROMPT, parseReview, parseVerify, REVIEW_PROMPT, reviewConversation, reviewPrefix, verifyInput, VERIFY_PROMPT } from './review'
@@ -236,6 +239,7 @@ async function reviewOne(
     mejora: p.mejora,
     evidencia: p.evidencia,
     verificacion: null,
+    tipo: p.tipo,
     // Lo de la IA más lo que se sabe sin ella (el equipo escribió, transferencias y señales del registro)
     experiencia: {
       ...experiencia,
@@ -530,7 +534,18 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
     const descartados: Descartado['descartado'][] = []
     partial = () => summarizeRun(census, descartados, reviews, normas, ops, desde, hasta)
     const fichas = census.items.length && mapping ? await raceStop(key, findFichas(conns, mapping).catch(() => ({}))) : {}
-    const prefix = [reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs), aprendido), ...(rag ? [DATOS_INSTRUCCION] : [])].join('\n\n')
+    // Los tipos de consulta de este cliente (si es la primera vez, se proponen los primeros a partir de su sistema y su prompt)
+    const pedirTipos = (system: string, user: string, para: string) =>
+      askJson(key, [{ role: 'system', content: system }, { role: 'user', content: user }], { model, maxTokens: VERIFY_TOKENS, para }, meter)
+    let tipos = await listTipos(proyectoId).catch(() => [])
+    if (!isTest && !tipos.length && census.items.length) {
+      tipos = await sembrarTipos(proyectoId, { nombre: name, sistema: brainDigest(upgradeBrain(row.brain)), manual: fondo?.manual?.texto ?? null, pedir: pedirTipos }).catch((e) => {
+        if (e instanceof RunStopped) throw e
+        anotar(`No se han podido proponer los primeros tipos de consulta: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`, 'aviso')
+        return tipos
+      })
+    }
+    const prefix = [reviewPrefix(name, brainDigest(upgradeBrain(row.brain)).slice(0, 12_000), normas, referenciasText(refs), aprendido, tiposTexto(tipos)), ...(rag ? [DATOS_INSTRUCCION] : [])].join('\n\n')
     const senales = census.items.length ? await raceStop(key, readSenalesLog(conns, desde, hasta).catch(() => new Map())) : new Map()
     const ctx: ReviewCtx = { prefix, normas, model, verificar: cfg.verificar, fichas, senales, aprendido, correcciones, rag, fondo }
     anotar(`El auditor lleva ${prefix.length} caracteres de contexto · ${correcciones.length} correcciones anteriores de la dirección · fichas de contacto: ${Object.keys(fichas).length ? 'sí' : 'no'} · señales del registro: ${senales.size}`)
@@ -609,6 +624,15 @@ async function execute(runId: string, proyectoId: string, dayIso: string, trigge
         await saveConvReview(runId, proyectoId, rv)
       }
       for (let i = descartados.length - 1; i >= 0; i--) if (descartados[i] === 'inexistente') descartados.splice(i, 1)
+    }
+
+    // Los nombres de tipo nuevos que puso la IA se juntan con los que ya existen (en las pruebas no se tocan los tipos del cliente)
+    if (!isTest && reviews.length) {
+      await beat('Ordenando los tipos de consulta')
+      await consolidarTipos(proyectoId, reviews, pedirTipos).catch((e) => {
+        if (e instanceof RunStopped) throw e
+        anotar(`No se han podido ordenar los tipos de consulta (se pueden ordenar a mano desde «Tipos de consulta»): ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`, 'aviso')
+      })
     }
 
     if (budgetHit) {

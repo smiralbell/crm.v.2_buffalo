@@ -1,6 +1,7 @@
 import type { Norma } from '@/lib/retencion/qa/types'
 import { parseExperiencia } from './experiencia'
-import type { Contacto, ConvReview, Experiencia, Hallazgo, Veredicto } from './types'
+import { parseTipo, TIPO_JSON, TIPO_PROMPT } from './tipos'
+import type { Contacto, ConvReview, Experiencia, Hallazgo, TipoEnConv, Veredicto } from './types'
 
 /**
  * Cómo se revisa UNA conversación. Tres capas para que el veredicto sea fiable:
@@ -45,8 +46,10 @@ Además, y de forma INDEPENDIENTE de las normas, analiza la EXPERIENCIA de la pe
 - "sin_respuesta": true SOLO si la persona no escribió ni dijo nada (solo le llegó un recordatorio, una plantilla o una llamada que no contestó). Entonces lo demás de "experiencia" va a null. Si la persona escribió o habló aunque sea una vez, false, y "satisfaccion_inicio", "satisfaccion_final", "resuelta" y "naturalidad" son OBLIGATORIOS: elige siempre una opción, nunca null.
 - Usa también los datos de la llamada si vienen (motivo de fin, duración, desconexión). Si no hay base para un campo, ponlo a null: no inventes.
 
+${TIPO_PROMPT}
+
 Responde SOLO con JSON ("normas" vacío si no hay ni incumplimientos ni dudas):
-{"normas":[{"codigo":"CÓDIGO","resultado":"incumple|duda","porque":"una frase: qué hizo el agente y por qué rompe o puede romper la norma","evidencia":"cita literal o null"}],"persona":{"nombre":null,"dni":null,"email":null},"veredicto":"bien|incumple|dudosa","motivo":"una o dos frases: qué pasó y por qué","nota":1-5,"resultado":"cita|cualificado|resuelto|derivado|perdido|abandonado|otro","mejora":"una o dos frases con el cambio concreto, o null","experiencia":{"sin_respuesta":false,"satisfaccion_inicio":0,"satisfaccion_final":0,"peticion":"cita|precio|informacion_de_su_caso|consulta_nueva|hablar_con_persona|pago_o_documentos|queja|otro","resuelta":"si|parcial|no|sin_peticion","detalle_resolucion":"una frase","friccion":[],"naturalidad":1-5,"naturalidad_motivos":[],"naturalidad_detalle":null,"derivada":false,"motivo_derivacion":null,"detalle_derivacion":null,"causa_derivacion":null}}`
+{"normas":[{"codigo":"CÓDIGO","resultado":"incumple|duda","porque":"una frase: qué hizo el agente y por qué rompe o puede romper la norma","evidencia":"cita literal o null"}],"persona":{"nombre":null,"dni":null,"email":null},"veredicto":"bien|incumple|dudosa","motivo":"una o dos frases: qué pasó y por qué","nota":1-5,"resultado":"cita|cualificado|resuelto|derivado|perdido|abandonado|otro","mejora":"una o dos frases con el cambio concreto, o null","experiencia":{"sin_respuesta":false,"satisfaccion_inicio":0,"satisfaccion_final":0,"peticion":"cita|precio|informacion_de_su_caso|consulta_nueva|hablar_con_persona|pago_o_documentos|queja|otro","resuelta":"si|parcial|no|sin_peticion","detalle_resolucion":"una frase","friccion":[],"naturalidad":1-5,"naturalidad_motivos":[],"naturalidad_detalle":null,"derivada":false,"motivo_derivacion":null,"detalle_derivacion":null,"causa_derivacion":null},${TIPO_JSON}}`
 
 /** Si la primera lectura dejó sin clasificar algo de la experiencia, se pide solo eso. */
 export const COMPLETAR_PROMPT = `Te paso una conversación real de un agente de IA con una persona que SÍ escribió o habló. Clasifica su experiencia. No puedes dejar ningún campo a null: si hay poca información, elige lo más razonable (alguien que escribe con normalidad está en 0; si no pedía nada, "resuelta" es "sin_peticion").
@@ -83,13 +86,14 @@ export function normasText(normas: Norma[]): string {
  * `refs`: referencias del sistema aprobadas (cambios técnicos, cómo funciona algo…). No son normas:
  * ayudan a no acusar al agente de algo que el sistema hace a propósito.
  */
-export function reviewPrefix(name: string, brain: string, normas: Norma[], refs = '', aprendido = ''): string {
+export function reviewPrefix(name: string, brain: string, normas: Norma[], refs = '', aprendido = '', tipos = ''): string {
   return [
     `Cliente: ${name}`,
     `SISTEMA:\n${brain}`,
     ...(refs ? [`REFERENCIAS DEL SISTEMA (no son normas, no las evalúes: sirven para entender la conversación):\n${refs}`] : []),
     `NORMAS (${normas.length}):\n${normasText(normas)}`,
     ...(aprendido ? [`${APRENDIDO}\n${aprendido}`] : []),
+    ...(tipos ? [`TIPOS DE CONSULTA (clasifica la conversación en uno de estos; las INSTRUCCIONES se comprueban como una norma):\n${tipos}`] : []),
   ].join('\n\n')
 }
 
@@ -162,6 +166,8 @@ export type ParsedReview = {
   /** Por qué se bajó de «incumple» a «dudosa», si pasó */
   aviso: string | null
   experiencia: Experiencia | null
+  /** De qué tipo de consulta es y si se siguió la instrucción de ese tipo */
+  tipo: TipoEnConv | null
   /** Cada norma que falló o quedó en duda, con su porqué y su cita */
   hallazgos: Hallazgo[]
   /** Lo que la IA vio de quién es (se completa con la ficha del MCP) */
@@ -252,6 +258,7 @@ export function parseReview(j: Record<string, unknown>, text: string): ParsedRev
     mejora: base.mejora,
     aviso,
     experiencia: parseExperiencia(j.experiencia),
+    tipo: parseTipo(j.tipo, (q) => evidenceFound(q, text)),
   }
 }
 
