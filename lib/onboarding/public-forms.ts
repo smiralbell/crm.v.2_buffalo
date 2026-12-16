@@ -1,4 +1,5 @@
 import { query } from '@/lib/db'
+import { isValidFormSlug, normalizeFormSlug } from './public-forms-slug'
 
 export type OnboardingPublicForm = {
   id: string
@@ -22,21 +23,49 @@ export type OnboardingFormSubmission = {
   created_at: string
 }
 
-const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
+export { normalizeFormSlug, isValidFormSlug }
 
-export function normalizeFormSlug(raw: string): string {
-  return raw
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64)
-}
+let tablesReady: Promise<void> | null = null
 
-export function isValidFormSlug(slug: string): boolean {
-  return slug.length >= 2 && slug.length <= 64 && SLUG_RE.test(slug)
+/**
+ * Crea las tablas si faltan (idempotente, una vez por proceso).
+ * Mismo SQL que prisma/CREATE_ONBOARDING_PUBLIC_FORMS.sql.
+ */
+export function ensurePublicFormsTables(): Promise<void> {
+  if (!tablesReady) {
+    tablesReady = (async () => {
+      await query(`CREATE TABLE IF NOT EXISTS onboarding_public_forms (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        lead_id       INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+        title         TEXT NOT NULL DEFAULT 'Formulario',
+        slug          TEXT NOT NULL,
+        html          TEXT NOT NULL,
+        is_active     BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT onboarding_public_forms_slug_format
+          CHECK (slug ~ '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$' OR slug ~ '^[a-z0-9]{2,64}$'),
+        CONSTRAINT onboarding_public_forms_slug_unique UNIQUE (slug)
+      )`)
+      await query(`CREATE INDEX IF NOT EXISTS idx_onboarding_public_forms_lead
+        ON onboarding_public_forms (lead_id, created_at DESC)`)
+      await query(`CREATE TABLE IF NOT EXISTS onboarding_form_submissions (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        form_id       UUID NOT NULL REFERENCES onboarding_public_forms(id) ON DELETE CASCADE,
+        lead_id       INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+        payload       JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ip            TEXT,
+        user_agent    TEXT,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`)
+      await query(`CREATE INDEX IF NOT EXISTS idx_onboarding_form_submissions_form
+        ON onboarding_form_submissions (form_id, created_at DESC)`)
+    })().catch((e) => {
+      tablesReady = null
+      throw e
+    })
+  }
+  return tablesReady
 }
 
 function mapForm(row: Record<string, unknown>): OnboardingPublicForm {
@@ -100,10 +129,10 @@ export async function createForm(input: {
 }): Promise<OnboardingPublicForm> {
   const slug = normalizeFormSlug(input.slug)
   if (!isValidFormSlug(slug)) {
-    throw new Error('Slug inválido. Usa solo minúsculas, números y guiones (2–64 caracteres).')
+    throw new Error('Nombre de enlace no válido: usa minúsculas, números y guiones (de 2 a 64 caracteres).')
   }
   if (!input.html.trim()) {
-    throw new Error('El HTML del formulario es obligatorio')
+    throw new Error('Falta el HTML: pégalo en el cuadro de texto.')
   }
   try {
     const { rows } = await query<Record<string, unknown>>(
@@ -116,7 +145,7 @@ export async function createForm(input: {
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
     if (msg.includes('onboarding_public_forms_slug_unique') || msg.includes('duplicate key')) {
-      throw new Error('Ese nombre de link ya está en uso. Elige otro.')
+      throw new Error('Ese enlace ya lo usa otra página. Elige otro nombre.')
     }
     throw e
   }
@@ -128,7 +157,7 @@ export async function updateForm(
   patch: Partial<{ title: string; slug: string; html: string; is_active: boolean }>
 ): Promise<OnboardingPublicForm> {
   const current = await getFormById(formId, leadId)
-  if (!current) throw new Error('Formulario no encontrado')
+  if (!current) throw new Error('Página no encontrada')
 
   const title = patch.title !== undefined ? patch.title.trim() || 'Formulario' : current.title
   const html = patch.html !== undefined ? patch.html : current.html
@@ -137,10 +166,10 @@ export async function updateForm(
   if (patch.slug !== undefined) {
     slug = normalizeFormSlug(patch.slug)
     if (!isValidFormSlug(slug)) {
-      throw new Error('Slug inválido. Usa solo minúsculas, números y guiones (2–64 caracteres).')
+      throw new Error('Nombre de enlace no válido: usa minúsculas, números y guiones (de 2 a 64 caracteres).')
     }
   }
-  if (!html.trim()) throw new Error('El HTML del formulario es obligatorio')
+  if (!html.trim()) throw new Error('Falta el HTML: pégalo en el cuadro de texto.')
 
   try {
     const { rows } = await query<Record<string, unknown>>(
@@ -154,12 +183,12 @@ export async function updateForm(
        RETURNING *`,
       [title, slug, html, isActive, formId, leadId]
     )
-    if (!rows[0]) throw new Error('Formulario no encontrado')
+    if (!rows[0]) throw new Error('Página no encontrada')
     return mapForm(rows[0])
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
     if (msg.includes('onboarding_public_forms_slug_unique') || msg.includes('duplicate key')) {
-      throw new Error('Ese nombre de link ya está en uso. Elige otro.')
+      throw new Error('Ese enlace ya lo usa otra página. Elige otro nombre.')
     }
     throw e
   }

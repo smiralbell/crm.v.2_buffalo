@@ -15,7 +15,7 @@ export const getServerSideProps: GetServerSideProps = async (ctx) => {
     res.statusCode = 404
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.end(
-      '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><title>No encontrado</title></head><body><p>Formulario no encontrado.</p></body></html>'
+      '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><title>No encontrado</title></head><body><p>Página no encontrada.</p></body></html>'
     )
     return { props: {} }
   }
@@ -27,7 +27,7 @@ export const getServerSideProps: GetServerSideProps = async (ctx) => {
       res.setHeader('Content-Type', 'text/html; charset=utf-8')
       res.setHeader('X-Robots-Tag', 'noindex, nofollow')
       res.end(
-        '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><meta name="robots" content="noindex,nofollow"/><title>No disponible</title></head><body style="font-family:system-ui;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;color:#6b7280"><p>Formulario no disponible.</p></body></html>'
+        '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><meta name="robots" content="noindex,nofollow"/><title>No disponible</title></head><body style="font-family:system-ui;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;color:#6b7280"><p>Esta página no está disponible.</p></body></html>'
       )
       return { props: {} }
     }

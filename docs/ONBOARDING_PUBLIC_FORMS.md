@@ -1,3 +1,16 @@
+# Páginas HTML del lead (enlace público)
+
+En la ficha de cada lead (`/leads/[id]`) está la tarjeta **«Páginas HTML»**:
+
+1. **Nueva** → título interno, nombre del enlace (p. ej. `delokos-propuesta`) y el HTML (pegado o con **Subir .html**).
+2. Al crearla, el enlace se copia solo: `https://forms.TU-DOMINIO/f/delokos-propuesta`.
+3. **Editar** cambia el HTML sin cambiar el enlace. **Pausar** hace que deje de abrir. **Borrar** elimina la página y sus respuestas (no se puede deshacer).
+4. Si la página tiene formulario, cada respuesta se guarda y aparece en el **Historial** del lead con un resumen. El detalle está en **Respuestas**.
+
+Crear, pausar, activar y borrar también quedan anotados en el Historial. Una respuesta **no mueve** la tarjeta del pipeline (antes la pasaba a «En desarrollo», porque solo se usaba en Onboarding).
+
+Antes estaba en la ficha de Onboarding (`/onboarding/proyectos/[id]`), que se quitó el 24-11-2026. Las páginas y respuestas antiguas siguen en las mismas tablas y aparecen en la ficha de su lead.
+
 ## Dominio público (sin CRM / sin login)
 
 Los links compartidos **no deben usar** el host del CRM
@@ -14,7 +27,7 @@ FORMS_PUBLIC_HOST=forms.agenciabuffalo.es
 ```
 
 Basta con esa variable: se lee en **runtime**, así que cambiar el dominio solo
-requiere reiniciar el servicio (no reconstruir la imagen). El panel de onboarding
+requiere reiniciar el servicio (no reconstruir la imagen). La tarjeta de la ficha del lead
 recibe el dominio desde la API, no del bundle.
 
 `NEXT_PUBLIC_FORMS_BASE_URL` sigue soportada pero es opcional: Next la incrusta
@@ -30,13 +43,6 @@ Con eso:
 
 Ejecuta `prisma/CREATE_ONBOARDING_PUBLIC_FORMS.sql` en la BD de producción si aún no está.
 
-## Qué es
-
-Desde la ficha de un onboarding (`/onboarding/proyectos/[id]`) puedes crear un formulario público:
-
-1. Pegar el **HTML completo** (se muestra tal cual al cliente).
-2. Elegir un **nombre de link** (slug), p. ej. `aic-onboarding`.
-3. Compartir `https://forms.TU-DOMINIO/f/aic-onboarding`.
 
 El cliente **no entra al CRM**: la página `/f/[slug]` no tiene sidebar, login ni sesión.
 El HTML se sirve como **documento completo** (`Content-Type: text/html`), así que funcionan
@@ -47,7 +53,7 @@ El HTML se sirve como **documento completo** (`Content-Type: text/html`), así q
 - `onboarding_public_forms` — HTML + slug por lead
 - `onboarding_form_submissions` — cada respuesta (`payload` JSONB)
 
-Migración: `prisma/CREATE_ONBOARDING_PUBLIC_FORMS.sql`
+Migración: `prisma/CREATE_ONBOARDING_PUBLIC_FORMS.sql` (la API también crea las tablas si faltan).
 
 ## Cómo preparar el HTML
 
@@ -119,7 +125,7 @@ Puedes usar **cualquier** clave: todo va al JSON `payload`.
 
 | Ruta | Auth | Uso |
 |------|------|-----|
-| `GET/POST/PATCH/DELETE /api/onboarding/projects/[leadId]/public-forms` | CRM | Admin CRUD |
+| `GET/POST/PATCH/DELETE /api/leads/[id]/paginas-html` | CRM (admin y project manager) | Listar, crear, editar, pausar y borrar |
 | `GET /api/f/[slug]` | Público | Devuelve HTML activo |
 | `POST /api/f/[slug]` | Público | Guarda envío |
 

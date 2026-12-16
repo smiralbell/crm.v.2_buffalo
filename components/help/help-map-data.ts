@@ -393,6 +393,13 @@ const CRM_NODES: MapNode[] = [
     data: ['HTML e imágenes del artículo'],
     config: 'CDMON_FTP_HOST · CDMON_FTP_USER', href: '/marketing?tab=blog', statusKey: 'cdmon', links: ['m-blog'],
   },
+  {
+    id: 'paginas_html', label: 'Páginas públicas', sub: 'dominio de enlaces', group: 'infra', ring: 3,
+    logo: { icon: Globe, color: '#059669' },
+    what: 'Sirve las páginas HTML de cada lead en un dominio propio, sin acceso al CRM.',
+    data: ['Enlaces /f/nombre en el dominio de formularios', 'Las respuestas vuelven al historial del lead'],
+    config: 'FORMS_PUBLIC_HOST (o NEXT_PUBLIC_FORMS_BASE_URL)', href: '/leads', statusKey: 'paginas_html', links: ['m-leads', 's-paginas-html'],
+  },
 ]
 
 /** Submódulos: pantallas y secciones dentro de cada módulo principal. */
@@ -414,6 +421,7 @@ const CRM_SUBS: MapNode[] = [
   sub('s-contactos', 'm-leads', 'Contactos', 'personas y empresas', Users, '/contacts', 'Fichas de contactos y empresas.', ['Un contacto tiene un lead']),
   sub('s-reuniones', 'm-leads', 'Reuniones', 'con el lead', Video, '/leads/reuniones', 'Reuniones ligadas a cada lead, con notas y transcripción.', ['Reservas de Cal.com y notas de Fireflies'], ['calcom', 'fireflies']),
   sub('s-analitica', 'm-leads', 'Analítica', 'origen y conversión', Receipt, '/leads/analytics', 'Leads por canal, conversión y valor.', ['Usa la atribución corregida a mano'], ['m-marketing']),
+  sub('s-paginas-html', 'm-leads', 'Páginas HTML', 'enlaces para clientes', Globe, '/leads', 'En la ficha de cada lead: pegas un HTML y sale un enlace con nuestro dominio para el cliente.', ['HTML y nombre del enlace por lead', 'Respuestas de sus formularios en el historial'], ['paginas_html']),
 
   sub('s-panel', 'm-marketing', 'Panel general', 'inversión y leads', LayoutDashboard, '/marketing?tab=panel', 'Inversión, leads y evolución de todos los canales.', ['Suma Meta Ads, orgánico y outbound'], ['meta_ads']),
   sub('s-embudo', 'm-marketing', 'Embudo', 'del clic a la venta', Kanban, '/marketing?tab=embudo', 'Cómo avanza un lead desde el canal hasta cerrar.', ['Atribución por canal y vía']),

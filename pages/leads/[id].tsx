@@ -40,6 +40,7 @@ import LeadArchivos from '@/components/leads/LeadArchivos'
 import LeadSummaryCard from '@/components/leads/LeadSummaryCard'
 import LeadContextMap from '@/components/leads/LeadContextMap'
 import LeadCorreos from '@/components/leads/LeadCorreos'
+import LeadPaginasHtml from '@/components/leads/LeadPaginasHtml'
 import LeadReunionDialog from '@/components/leads/LeadReunionDialog'
 import {
   getLeadDetailBundle,
@@ -478,6 +479,7 @@ export default function LeadDetail({ lead, bundle, metaAds, canStartProject }: L
               contactId={lead.contact?.id ?? null}
               leadId={lead.id}
               derived={bundle.timeline}
+              refreshKey={refreshKey}
               title="Historial"
               subtitle="Entrada, reuniones, correos, documentos y notas"
             />
@@ -485,6 +487,11 @@ export default function LeadDetail({ lead, bundle, metaAds, canStartProject }: L
 
           <aside className="min-w-0 space-y-5">
             <LeadCorreos leadId={lead.id} mainEmail={lead.contact?.email ?? null} onImported={refresh} />
+            <LeadPaginasHtml
+              leadId={lead.id}
+              nombreSugerido={lead.contact?.empresa || lead.contact?.nombre || null}
+              onChanged={refresh}
+            />
             <LeadArchivos leadId={lead.id} />
             {metaAds && <MetaAdsAttributionCard data={metaAds} />}
           </aside>

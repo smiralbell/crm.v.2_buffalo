@@ -83,31 +83,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         userAgent,
       })
 
-      // Avance opcional de pipeline (no bloquea si falla)
-      try {
-        const { advanceLeadOnGlobalPipeline } = await import('@/lib/pipelines/onboarding-global')
-        await advanceLeadOnGlobalPipeline(form.lead_id, 'onboarding_recibido')
-      } catch {
-        /* ignore */
-      }
-
+      // Al historial del lead, con un resumen de lo que ha rellenado.
+      // No mueve la tarjeta del pipeline: la página puede ser de cualquier
+      // fase (propuesta, cuestionario previo, onboarding…).
       try {
         const { logCrmActivity } = await import('@/lib/crm/activities')
-        const { prisma } = await import('@/lib/prisma')
-        const lead = await prisma.lead.findUnique({
-          where: { id: form.lead_id },
-          select: { contact_id: true },
+        const { summarizeSubmission } = await import('@/lib/leads/paginas-html')
+        await logCrmActivity({
+          leadId: form.lead_id,
+          kind: 'document',
+          title: `Respuesta recibida en la página «${form.title}»`,
+          body: [summarizeSubmission(flat), `Enlace: /f/${form.slug}`].filter(Boolean).join('\n\n'),
+          meta: { public_form_id: form.id, form_id: form.id, submission_id: submission.id, slug: form.slug },
+          createdBy: 'Página pública',
         })
-        if (lead?.contact_id) {
-          await logCrmActivity({
-            contactId: lead.contact_id,
-            leadId: form.lead_id,
-            kind: 'onboarding',
-            title: `Formulario recibido: ${form.title}`,
-            body: `Slug /f/${form.slug}`,
-            meta: { form_id: form.id, submission_id: submission.id },
-          })
-        }
       } catch {
         /* ignore */
       }

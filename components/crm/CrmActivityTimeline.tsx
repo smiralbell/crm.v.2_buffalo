@@ -81,6 +81,8 @@ type Props = {
   subtitle?: string
   className?: string
   compact?: boolean
+  /** Cambia para volver a cargar (p. ej. tras crear algo en la ficha) */
+  refreshKey?: number
 }
 
 function formatWhen(iso: string) {
@@ -140,6 +142,7 @@ export default function CrmActivityTimeline({
   subtitle = 'Entrada, reuniones, correos, documentos y notas manuales',
   className,
   compact,
+  refreshKey,
 }: Props) {
   const [stored, setStored] = useState<TimelineItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -210,7 +213,7 @@ export default function CrmActivityTimeline({
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, refreshKey])
 
   const merged = useMemo(() => {
     const map = new Map<string, TimelineItem>()

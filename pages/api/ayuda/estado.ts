@@ -134,6 +134,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
     github: envStatus(env('GITHUB_TOKEN')),
     cdmon: envStatus(env('CDMON_FTP_HOST', 'CDMON_FTP_USER')),
     webforms: envStatus(env('WEBFORM_ALLOWED_ORIGINS'), 'Formularios web aceptados'),
+    // Funciona sin variable (usa el dominio del CRM), pero así el cliente vería la entrada al CRM.
+    paginas_html:
+      env('FORMS_PUBLIC_HOST') || env('NEXT_PUBLIC_FORMS_BASE_URL') || env('FORMS_BASE_URL')
+        ? { estado: 'ok', detalle: 'Enlaces en el dominio de formularios' }
+        : { estado: 'aviso', detalle: 'Sin FORMS_PUBLIC_HOST: los enlaces usan el dominio del CRM' },
   }
 
   // Solo los socios ven el detalle (errores de sincronización, cuentas…).
