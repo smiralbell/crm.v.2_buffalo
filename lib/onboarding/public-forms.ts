@@ -1,11 +1,13 @@
 import { query } from '@/lib/db'
-import { isValidFormSlug, normalizeFormSlug } from './public-forms-slug'
+import { isValidFormSlug, normalizeFormSlug, normalizePageTipo, type PublicPageTipo } from './public-forms-slug'
 
 export type OnboardingPublicForm = {
   id: string
   lead_id: number
   title: string
   slug: string
+  /** formulario (guarda respuestas) o pagina (solo para ver) */
+  tipo: PublicPageTipo
   html: string
   is_active: boolean
   created_at: string
@@ -49,6 +51,9 @@ export function ensurePublicFormsTables(): Promise<void> {
       )`)
       await query(`CREATE INDEX IF NOT EXISTS idx_onboarding_public_forms_lead
         ON onboarding_public_forms (lead_id, created_at DESC)`)
+      // Las filas que ya existían eran formularios: el valor por defecto las deja igual.
+      await query(`ALTER TABLE onboarding_public_forms
+        ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'formulario'`)
       await query(`CREATE TABLE IF NOT EXISTS onboarding_form_submissions (
         id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         form_id       UUID NOT NULL REFERENCES onboarding_public_forms(id) ON DELETE CASCADE,
@@ -74,6 +79,7 @@ function mapForm(row: Record<string, unknown>): OnboardingPublicForm {
     lead_id: Number(row.lead_id),
     title: String(row.title || 'Formulario'),
     slug: String(row.slug),
+    tipo: normalizePageTipo(row.tipo),
     html: String(row.html || ''),
     is_active: Boolean(row.is_active),
     created_at:
@@ -126,8 +132,10 @@ export async function createForm(input: {
   title: string
   slug: string
   html: string
+  tipo?: PublicPageTipo
 }): Promise<OnboardingPublicForm> {
   const slug = normalizeFormSlug(input.slug)
+  const tipo = normalizePageTipo(input.tipo)
   if (!isValidFormSlug(slug)) {
     throw new Error('Nombre de enlace no válido: usa minúsculas, números y guiones (de 2 a 64 caracteres).')
   }
@@ -136,10 +144,10 @@ export async function createForm(input: {
   }
   try {
     const { rows } = await query<Record<string, unknown>>(
-      `INSERT INTO onboarding_public_forms (lead_id, title, slug, html)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO onboarding_public_forms (lead_id, title, slug, html, tipo)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
-      [input.leadId, input.title.trim() || 'Formulario', slug, input.html]
+      [input.leadId, input.title.trim() || (tipo === 'pagina' ? 'Página' : 'Formulario'), slug, input.html, tipo]
     )
     return mapForm(rows[0])
   } catch (e) {
@@ -154,10 +162,11 @@ export async function createForm(input: {
 export async function updateForm(
   formId: string,
   leadId: number,
-  patch: Partial<{ title: string; slug: string; html: string; is_active: boolean }>
+  patch: Partial<{ title: string; slug: string; html: string; is_active: boolean; tipo: PublicPageTipo }>
 ): Promise<OnboardingPublicForm> {
   const current = await getFormById(formId, leadId)
   if (!current) throw new Error('Página no encontrada')
+  const tipo = patch.tipo !== undefined ? normalizePageTipo(patch.tipo) : current.tipo
 
   const title = patch.title !== undefined ? patch.title.trim() || 'Formulario' : current.title
   const html = patch.html !== undefined ? patch.html : current.html
@@ -178,10 +187,11 @@ export async function updateForm(
          slug = $2,
          html = $3,
          is_active = $4,
+         tipo = $7,
          updated_at = NOW()
        WHERE id = $5::uuid AND lead_id = $6
        RETURNING *`,
-      [title, slug, html, isActive, formId, leadId]
+      [title, slug, html, isActive, formId, leadId, tipo]
     )
     if (!rows[0]) throw new Error('Página no encontrada')
     return mapForm(rows[0])

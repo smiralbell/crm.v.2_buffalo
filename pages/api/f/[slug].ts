@@ -27,6 +27,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === 'POST') {
+      // Las páginas «solo para ver» no recogen respuestas.
+      if (form.tipo !== 'formulario') {
+        return res.status(400).json({ error: 'Esta página no recoge respuestas' })
+      }
       let payload: Record<string, unknown> = {}
       const body = req.body
 

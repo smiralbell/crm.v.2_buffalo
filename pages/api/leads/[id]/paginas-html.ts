@@ -19,7 +19,10 @@ export const config = { api: { bodyParser: { sizeLimit: '12mb' } } }
 
 const MAX_HTML = 12_000_000
 
+const tipoSchema = z.enum(['formulario', 'pagina'])
+
 const createSchema = z.object({
+  tipo: tipoSchema.default('formulario'),
   title: z.string().trim().max(200).optional(),
   slug: z.string().min(2, 'El nombre del enlace necesita al menos 2 letras').max(64),
   html: z.string().min(1, 'Falta el HTML: pégalo en el cuadro de texto.').max(MAX_HTML, 'El HTML es demasiado grande (máx. 12 MB).'),
@@ -27,6 +30,7 @@ const createSchema = z.object({
 
 const updateSchema = z.object({
   id: z.string().uuid(),
+  tipo: tipoSchema.optional(),
   title: z.string().trim().max(200).optional(),
   slug: z.string().min(2).max(64).optional(),
   html: z.string().min(1).max(MAX_HTML, 'El HTML es demasiado grande (máx. 12 MB).').optional(),
@@ -70,7 +74,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const data = createSchema.parse(req.body)
       const pagina = await createForm({
         leadId,
-        title: data.title || 'Página',
+        title: data.title || (data.tipo === 'pagina' ? 'Página' : 'Formulario'),
+        tipo: data.tipo,
         slug: data.slug,
         html: data.html,
       })
@@ -78,7 +83,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await logCrmActivity({
         leadId,
         kind: 'document',
-        title: `Página HTML creada: ${pagina.title}`,
+        title: `${pagina.tipo === 'pagina' ? 'Página HTML creada' : 'Formulario HTML creado'}: ${pagina.title}`,
         body: url,
         meta: { public_form_id: pagina.id, slug: pagina.slug, url },
         createdBy: autor,
@@ -94,6 +99,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         slug: data.slug,
         html: data.html,
         is_active: data.is_active,
+        tipo: data.tipo,
       })
       if (antes && antes.is_active !== pagina.is_active) {
         await logCrmActivity({

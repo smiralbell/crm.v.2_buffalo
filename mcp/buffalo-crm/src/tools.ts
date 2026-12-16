@@ -44,7 +44,7 @@ Sin el paso 2 no se borra nada. El token caduca en 10 minutos.
 
 ## Dominios del CRM (tablas habituales)
 - contacts, leads, pipelines / pipeline stages & cards
-- páginas HTML del lead: onboarding_public_forms (enlace /f/<slug>, is_active) y sus respuestas en onboarding_form_submissions (no leas la columna html entera)
+- páginas HTML del lead: onboarding_public_forms (enlace /f/<slug>, tipo formulario|pagina, is_active) y sus respuestas en onboarding_form_submissions (no leas la columna html entera)
 - proyectos, tickets, tareas
 - coldcall campaigns / prospects / calls
 - demos, invoices, finances

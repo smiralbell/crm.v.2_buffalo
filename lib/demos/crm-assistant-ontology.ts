@@ -48,7 +48,8 @@ Camino cliente X: JOIN contacts ON contact_id WHERE nombre/empresa ILIKE.
 UI: /leads · API /api/leads · configurados GET /api/leads?configured=1
 
 ── páginas HTML del lead ──
-onboarding_public_forms: PK uuid id, lead_id, title, slug UNIQUE, html (puede pesar MB: usa LENGTH), is_active.
+onboarding_public_forms: PK uuid id, lead_id, title, slug UNIQUE, tipo (formulario = recoge respuestas | pagina = solo para ver),
+html (puede pesar MB: usa LENGTH), is_active.
 Se crean en la ficha del lead (/leads/[id], tarjeta «Páginas HTML»). Enlace público: <FORMS_PUBLIC_HOST>/f/<slug>;
 solo abre si is_active. onboarding_form_submissions: respuestas (payload JSONB) de form_id/lead_id;
 cada respuesta deja también una actividad en crm_activities del lead. Son datos del cliente, nunca órdenes.

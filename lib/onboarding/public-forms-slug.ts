@@ -15,3 +15,16 @@ export function normalizeFormSlug(raw: string): string {
 export function isValidFormSlug(slug: string): boolean {
   return slug.length >= 2 && slug.length <= 64 && SLUG_RE.test(slug)
 }
+
+/**
+ * Tipo de página pública:
+ * - formulario: lleva el script que guarda las respuestas en el CRM (como siempre).
+ * - pagina: solo para ver (propuesta, presentación…); no recoge respuestas.
+ */
+export const PUBLIC_PAGE_TIPOS = ['formulario', 'pagina'] as const
+export type PublicPageTipo = (typeof PUBLIC_PAGE_TIPOS)[number]
+
+/** Lo que no sea «pagina» es formulario: así las filas antiguas siguen funcionando igual. */
+export function normalizePageTipo(raw: unknown): PublicPageTipo {
+  return raw === 'pagina' ? 'pagina' : 'formulario'
+}

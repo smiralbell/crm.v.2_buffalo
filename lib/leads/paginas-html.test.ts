@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { suggestPageSlug, summarizeSubmission } from './paginas-html'
-import { isValidFormSlug, normalizeFormSlug } from '@/lib/onboarding/public-forms-slug'
+import { isValidFormSlug, normalizeFormSlug, normalizePageTipo } from '@/lib/onboarding/public-forms-slug'
+import { preparePublicFormDocument } from '@/lib/onboarding/prepare-public-form-html'
 
 describe('suggestPageSlug', () => {
   it('quita tildes, espacios y símbolos', () => {
@@ -48,5 +49,24 @@ describe('summarizeSubmission', () => {
   it('recorta valores largos y avisa de los campos que faltan', () => {
     const text = summarizeSubmission({ a: 'x'.repeat(50), b: '1', c: '2' }, { maxFields: 2, maxValue: 10 })
     expect(text).toBe(`a: ${'x'.repeat(9)}…\nb: 1\n(+1 campo más)`)
+  })
+})
+
+describe('tipo de página', () => {
+  it('lo que no sea «pagina» es formulario (las filas antiguas siguen igual)', () => {
+    expect(normalizePageTipo('pagina')).toBe('pagina')
+    expect(normalizePageTipo('formulario')).toBe('formulario')
+    expect(normalizePageTipo(undefined)).toBe('formulario')
+    expect(normalizePageTipo('otra')).toBe('formulario')
+  })
+
+  it('el formulario lleva el script que guarda respuestas y la página no', () => {
+    const html = '<!DOCTYPE html><html><body><form><input name="a"></form></body></html>'
+    const form = preparePublicFormDocument(html, 'delokos', 'X')
+    const pagina = preparePublicFormDocument(html, 'delokos', 'X', { capture: false })
+    expect(form).toContain('data-buffalo-form-capture')
+    expect(form).toContain('/api/f/')
+    expect(pagina).not.toContain('data-buffalo-form-capture')
+    expect(pagina).toBe(html)
   })
 })

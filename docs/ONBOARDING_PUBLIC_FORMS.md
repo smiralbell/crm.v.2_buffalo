@@ -2,7 +2,11 @@
 
 En la ficha de cada lead (`/leads/[id]`) está la tarjeta **«Páginas HTML»**:
 
-1. **Nueva** → título interno, nombre del enlace (p. ej. `delokos-propuesta`) y el HTML (pegado o con **Subir .html**).
+1. **Nueva** → eliges qué es:
+   - **Formulario**: el cliente lo rellena y las respuestas se guardan en el lead (como los formularios de onboarding de antes). Lleva el script `window.BuffaloCRM.submit`.
+   - **Otra página**: propuesta, presentación o landing. Solo para ver: se sirve sin script y `POST /api/f/[slug]` la rechaza.
+
+   Luego título interno, nombre del enlace (p. ej. `delokos-propuesta`) y el HTML (pegado o con **Subir .html**). Columna `tipo` en `onboarding_public_forms` (`prisma/ALTER_ONBOARDING_PUBLIC_FORMS_TIPO.sql`; las filas antiguas quedan como formulario).
 2. Al crearla, el enlace se copia solo: `https://forms.TU-DOMINIO/f/delokos-propuesta`.
 3. **Editar** cambia el HTML sin cambiar el enlace. **Pausar** hace que deje de abrir. **Borrar** elimina la página y sus respuestas (no se puede deshacer).
 4. Si la página tiene formulario, cada respuesta se guarda y aparece en el **Historial** del lead con un resumen. El detalle está en **Respuestas**.

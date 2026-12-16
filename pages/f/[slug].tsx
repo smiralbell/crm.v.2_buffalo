@@ -32,7 +32,9 @@ export const getServerSideProps: GetServerSideProps = async (ctx) => {
       return { props: {} }
     }
 
-    const documentHtml = preparePublicFormDocument(form.html, form.slug, form.title)
+    const documentHtml = preparePublicFormDocument(form.html, form.slug, form.title, {
+      capture: form.tipo === 'formulario',
+    })
     res.statusCode = 200
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.setHeader('X-Robots-Tag', 'noindex, nofollow')
@@ -44,7 +46,7 @@ export const getServerSideProps: GetServerSideProps = async (ctx) => {
     res.statusCode = 500
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.end(
-      '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><title>Error</title></head><body style="font-family:system-ui;padding:2rem"><p>Error al cargar el formulario.</p></body></html>'
+      '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><title>Error</title></head><body style="font-family:system-ui;padding:2rem"><p>No se pudo cargar la página. Vuelve a intentarlo en unos minutos.</p></body></html>'
     )
     return { props: {} }
   }

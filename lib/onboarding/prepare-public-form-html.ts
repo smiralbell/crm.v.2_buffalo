@@ -135,15 +135,17 @@ export function isFullHtmlDocument(html: string): boolean {
 export function preparePublicFormDocument(
   rawHtml: string,
   slug: string,
-  title = 'Formulario'
+  title = 'Formulario',
+  opts: { capture?: boolean } = {}
 ): string {
   const html = String(rawHtml || '').trim()
-  const script = buildCaptureScript(slug)
+  // Solo los formularios llevan el script que guarda las respuestas en el CRM.
+  const script = opts.capture === false ? '' : buildCaptureScript(slug)
 
   if (!html) {
     return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><title>${escapeHtml(
       title
-    )}</title></head><body><p>Formulario vacío.</p>${script}</body></html>`
+    )}</title></head><body><p>Página vacía.</p>${script}</body></html>`
   }
 
   if (isFullHtmlDocument(html)) {

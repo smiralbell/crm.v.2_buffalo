@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   ChevronDown,
+  ClipboardList,
   Copy,
   ExternalLink,
+  FileText,
   FileUp,
   Globe,
   Inbox,
@@ -22,13 +24,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import TutorialButton from '@/components/marketing/TutorialButton'
 import { cn } from '@/lib/utils'
 import { suggestPageSlug } from '@/lib/leads/paginas-html'
-import { normalizeFormSlug } from '@/lib/onboarding/public-forms-slug'
+import { normalizeFormSlug, type PublicPageTipo } from '@/lib/onboarding/public-forms-slug'
 import { publicFormUrl } from '@/lib/onboarding/public-forms-url'
 
 type Pagina = {
   id: string
   title: string
   slug: string
+  tipo: PublicPageTipo
   html: string
   is_active: boolean
   created_at: string
@@ -38,7 +41,9 @@ type Pagina = {
 
 type Respuesta = { id: string; payload: Record<string, unknown>; created_at: string }
 
-const HTML_INICIAL = `<!DOCTYPE html>
+/** HTML de partida de cada tipo (se cambia solo si aún no lo has tocado). */
+const PLANTILLA: Record<PublicPageTipo, string> = {
+  pagina: `<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="utf-8" />
@@ -48,7 +53,51 @@ const HTML_INICIAL = `<!DOCTYPE html>
 <body>
   <!-- Pega aquí tu HTML -->
 </body>
-</html>`
+</html>`,
+  formulario: `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Formulario</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 40px auto; padding: 0 16px; color: #111; }
+    label { display: block; margin-bottom: 14px; font-size: 14px; }
+    input, textarea { width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid #ddd; border-radius: 10px; font: inherit; box-sizing: border-box; }
+    button { margin-top: 8px; padding: 12px 18px; border: 0; border-radius: 12px; background: #111; color: #fff; font-weight: 600; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>Cuéntanos un poco más</h1>
+  <form>
+    <label>Nombre completo <input name="contacto_nombre" required /></label>
+    <label>Email <input type="email" name="contacto_email" required /></label>
+    <label>Teléfono <input name="contacto_tel" /></label>
+    <label>Empresa <input name="empresa" /></label>
+    <label>Notas <textarea name="notas" rows="4"></textarea></label>
+    <button type="submit">Enviar</button>
+  </form>
+</body>
+</html>`,
+}
+
+const TIPOS: { id: PublicPageTipo; label: string; desc: string; icon: typeof FileText }[] = [
+  {
+    id: 'formulario',
+    label: 'Formulario',
+    desc: 'El cliente lo rellena y sus respuestas se guardan en la ficha de este lead.',
+    icon: ClipboardList,
+  },
+  {
+    id: 'pagina',
+    label: 'Otra página',
+    desc: 'Propuesta, presentación o landing. Solo para ver: no recoge respuestas.',
+    icon: FileText,
+  },
+]
+
+const TIPO_LABEL: Record<PublicPageTipo, string> = { formulario: 'Formulario', pagina: 'Página' }
+const TITULO_INICIAL: Record<PublicPageTipo, string> = { formulario: 'Formulario', pagina: 'Propuesta' }
 
 const fecha = (s: string) =>
   new Date(s).toLocaleString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -70,30 +119,34 @@ const TUTORIAL = [
     title: 'Qué es',
     body: (
       <p>
-        Pegas un HTML (una propuesta, un cuestionario, una landing para este cliente) y el CRM te da un enlace con
-        nuestro dominio para enviárselo. El cliente solo ve esa página: no puede entrar al CRM.
+        Pegas un HTML y el CRM te da un enlace con nuestro dominio para enviárselo a este cliente. Todo queda ligado
+        a este lead. El cliente solo ve esa página: no puede entrar al CRM.
       </p>
     ),
   },
   {
-    title: 'Crear una página',
+    title: 'Formulario u otra página',
     body: (
       <>
         <p>
-          Pulsa <b>Nueva</b>, pon un título interno y el nombre del enlace (por ejemplo <code>delokos-propuesta</code>).
-          Pega el HTML completo o súbelo con <b>Subir .html</b>.
+          Pulsa <b>Nueva</b> y elige qué es: <b>Formulario</b> si el cliente tiene que rellenar algo, u <b>Otra página</b>{' '}
+          (propuesta, presentación, landing) si solo es para ver.
+        </p>
+        <p>
+          Pon un título interno y el nombre del enlace (por ejemplo <code>delokos-propuesta</code>). Pega el HTML
+          completo o súbelo con <b>Subir .html</b>.
         </p>
         <p>Al guardar, el enlace se copia solo. Pégalo en el correo o el WhatsApp del cliente.</p>
       </>
     ),
   },
   {
-    title: 'Si la página tiene formulario',
+    title: 'Cómo llegan las respuestas',
     body: (
       <>
         <p>
-          Lo que rellene el cliente se guarda en el CRM y aparece en el <b>Historial</b> del lead con un resumen. Lo ves
-          entero en <b>Respuestas</b>.
+          En un <b>Formulario</b>, lo que rellene el cliente se guarda en este lead: aparece en su <b>Historial</b> con un
+          resumen y entero en <b>Respuestas</b>. Las páginas de solo ver no recogen nada.
         </p>
         <p>
           Cada campo necesita su atributo <code>name</code>. En páginas hechas con JavaScript, llama a{' '}
@@ -140,6 +193,7 @@ export default function LeadPaginasHtml({
 
   // Editor (crear o editar)
   const [editing, setEditing] = useState<Pagina | 'nueva' | null>(null)
+  const [tipo, setTipo] = useState<PublicPageTipo>('formulario')
   const [title, setTitle] = useState('')
   const [slug, setSlug] = useState('')
   const [html, setHtml] = useState('')
@@ -204,18 +258,39 @@ export default function LeadPaginasHtml({
     if (!(await copiarSinPreguntar(p))) window.prompt('Copia el enlace:', urlDe(p.slug))
   }
 
+  const slugSugerido = (t: PublicPageTipo) => {
+    const usados = new Set((paginas || []).map((p) => p.slug))
+    const base = t === 'formulario' ? 'formulario' : 'propuesta'
+    let n = 1
+    let s = suggestPageSlug(nombreSugerido, base)
+    while (usados.has(s)) s = suggestPageSlug(nombreSugerido, `${base}-${++n}`)
+    return s
+  }
+
   const abrirNueva = () => {
-    const n = (paginas?.length ?? 0) + 1
     setEditing('nueva')
-    setTitle('Propuesta')
-    setSlug(suggestPageSlug(nombreSugerido, n > 1 ? `pagina-${n}` : 'propuesta'))
-    setHtml(HTML_INICIAL)
+    setTipo('formulario')
+    setTitle(TITULO_INICIAL.formulario)
+    setSlug(slugSugerido('formulario'))
+    setHtml(PLANTILLA.formulario)
     setFormError('')
     setAyuda(false)
   }
 
+  /** Cambia el tipo; si el título, el enlace o el HTML siguen como venían, se adaptan al nuevo tipo. */
+  const elegirTipo = (t: PublicPageTipo) => {
+    if (t === tipo) return
+    if (editing === 'nueva') {
+      if (title === TITULO_INICIAL[tipo]) setTitle(TITULO_INICIAL[t])
+      if (slug === slugSugerido(tipo)) setSlug(slugSugerido(t))
+      if (html === PLANTILLA[tipo]) setHtml(PLANTILLA[t])
+    }
+    setTipo(t)
+  }
+
   const abrirEditar = (p: Pagina) => {
     setEditing(p)
+    setTipo(p.tipo)
     setTitle(p.title)
     setSlug(p.slug)
     setHtml(p.html)
@@ -228,7 +303,7 @@ export default function LeadPaginasHtml({
     if (!f) return
     try {
       setHtml(await f.text())
-      if (!title.trim() || title === 'Propuesta') setTitle(f.name.replace(/\.html?$/i, ''))
+      if (!title.trim() || title === TITULO_INICIAL[tipo]) setTitle(f.name.replace(/\.html?$/i, ''))
     } catch {
       setFormError('No se pudo leer el archivo. Prueba a abrirlo y pegar el HTML.')
     } finally {
@@ -245,7 +320,7 @@ export default function LeadPaginasHtml({
       const res = await fetch(api, {
         method: nueva ? 'POST' : 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nueva ? { title, slug, html } : { id: editing.id, title, slug, html }),
+        body: JSON.stringify(nueva ? { tipo, title, slug, html } : { id: editing.id, tipo, title, slug, html }),
       })
       if (!res.ok) throw new Error(await readError(res, 'No se pudo guardar la página'))
       const data = (await res.json()) as { pagina: Pagina; url: string }
@@ -288,7 +363,7 @@ export default function LeadPaginasHtml({
   const borrar = async (p: Pagina) => {
     const n = p.submission_count ?? 0
     const ok = window.confirm(
-      `¿Borrar la página «${p.title}»?\n\nEl enlace dejará de abrir` +
+      `¿Borrar ${p.tipo === 'formulario' ? 'el formulario' : 'la página'} «${p.title}»?\n\nEl enlace dejará de abrir` +
         (n ? ` y se borrarán sus ${n} respuesta${n === 1 ? '' : 's'}` : '') +
         '. No se puede deshacer.\n\nSi solo quieres que deje de abrir, usa Pausar.'
     )
@@ -360,7 +435,8 @@ export default function LeadPaginasHtml({
           !error && <p className="text-xs text-gray-400">Cargando…</p>
         ) : paginas.length === 0 ? (
           <p className="text-xs text-gray-400">
-            Sin páginas. Pega un HTML y te damos un enlace con nuestro dominio para enviárselo al cliente.
+            Sin páginas. Crea un formulario u otra página con su HTML y te damos un enlace con nuestro dominio para este
+            cliente.
           </p>
         ) : (
           <ul className="divide-y divide-gray-100">
@@ -374,7 +450,17 @@ export default function LeadPaginasHtml({
                       title={p.is_active ? 'Activa: el enlace abre' : 'Pausada: el enlace no abre'}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-gray-900">{p.title}</p>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <p className="truncate text-sm font-medium text-gray-900">{p.title}</p>
+                        <span
+                          className={cn(
+                            'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium',
+                            p.tipo === 'formulario' ? 'bg-emerald-50 text-emerald-700' : 'bg-sky-50 text-sky-700'
+                          )}
+                        >
+                          {TIPO_LABEL[p.tipo]}
+                        </span>
+                      </div>
                       <a
                         href={urlDe(p.slug)}
                         target="_blank"
@@ -384,7 +470,8 @@ export default function LeadPaginasHtml({
                         {urlDe(p.slug).replace(/^https?:\/\//, '')}
                       </a>
                       <p className="text-[11px] text-gray-400">
-                        {p.is_active ? 'Activa' : 'Pausada'} · {n} respuesta{n === 1 ? '' : 's'} · {fecha(p.updated_at)}
+                        {p.is_active ? 'Activa' : 'Pausada'}
+                        {p.tipo === 'formulario' && ` · ${n} respuesta${n === 1 ? '' : 's'}`} · {fecha(p.updated_at)}
                       </p>
                     </div>
                     <button
@@ -403,9 +490,11 @@ export default function LeadPaginasHtml({
                     <button type="button" onClick={() => abrirEditar(p)} className={accion}>
                       <Pencil className="h-3.5 w-3.5" /> Editar
                     </button>
-                    <button type="button" onClick={() => void verRespuestas(p)} className={accion}>
-                      <Inbox className="h-3.5 w-3.5" /> Respuestas
-                    </button>
+                    {(p.tipo === 'formulario' || n > 0) && (
+                      <button type="button" onClick={() => void verRespuestas(p)} className={accion}>
+                        <Inbox className="h-3.5 w-3.5" /> Respuestas
+                      </button>
+                    )}
                     <button type="button" onClick={() => void pausar(p)} disabled={busy === `pausa-${p.id}`} className={accion}>
                       {p.is_active ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                       {p.is_active ? 'Pausar' : 'Activar'}
@@ -415,7 +504,7 @@ export default function LeadPaginasHtml({
                       onClick={() => void borrar(p)}
                       disabled={busy === `borrar-${p.id}`}
                       className={cn(accion, 'text-red-600 hover:bg-red-50')}
-                      title="Borrar la página y sus respuestas"
+                      title={p.tipo === 'formulario' ? 'Borrar el formulario y sus respuestas' : 'Borrar la página'}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -431,14 +520,51 @@ export default function LeadPaginasHtml({
       <Dialog open={!!editing} onOpenChange={(o) => !o && !saving && setEditing(null)}>
         <DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{editing === 'nueva' ? 'Nueva página HTML' : 'Editar página HTML'}</DialogTitle>
+            <DialogTitle>{editing === 'nueva' ? 'Nueva página HTML' : `Editar ${TIPO_LABEL[tipo].toLowerCase()}`}</DialogTitle>
             <DialogDescription>
               {editing === 'nueva'
-                ? 'Pega el HTML y elige el enlace que enviarás al cliente.'
+                ? 'Elige qué es, pega el HTML y el enlace que enviarás a este cliente.'
                 : 'Si cambias el nombre del enlace, el anterior deja de abrir.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Qué es">
+              {TIPOS.map((t) => {
+                const Icon = t.icon
+                const active = tipo === t.id
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => elegirTipo(t.id)}
+                    className={cn(
+                      'flex items-start gap-3 rounded-2xl px-3.5 py-3 text-left transition',
+                      active ? 'bg-emerald-50 ring-2 ring-emerald-500' : 'bg-white ring-1 ring-black/10 hover:ring-black/20'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl',
+                        active ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-500'
+                      )}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-gray-900">{t.label}</span>
+                      <span className="block text-xs leading-snug text-gray-500">{t.desc}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            {editing !== 'nueva' && editing && editing.tipo === 'formulario' && tipo === 'pagina' && (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                Como página de solo ver ya no recogerá respuestas. Las que ya llegaron se quedan guardadas.
+              </p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1.5">
                 <span className="text-xs font-medium text-gray-600">Título (solo lo ves tú)</span>
@@ -484,13 +610,14 @@ export default function LeadPaginasHtml({
               />
             </div>
 
+            {tipo === 'formulario' && (
             <div className="rounded-xl ring-1 ring-black/5">
               <button
                 type="button"
                 onClick={() => setAyuda((v) => !v)}
                 className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-gray-700"
               >
-                Si la página tiene formulario: cómo se guardan las respuestas
+                Cómo hacer que se guarden las respuestas
                 <ChevronDown className={cn('h-4 w-4 transition-transform', ayuda && 'rotate-180')} />
               </button>
               {ayuda && (
@@ -517,6 +644,7 @@ export default function LeadPaginasHtml({
                 </div>
               )}
             </div>
+            )}
 
             {formError && <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{formError}</p>}
           </div>
