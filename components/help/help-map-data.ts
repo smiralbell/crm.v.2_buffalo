@@ -126,8 +126,8 @@ const CRM_NODES: MapNode[] = [
     id: 'm-leads', label: 'Leads', sub: 'contactos y reuniones', group: 'principales', ring: 1,
     logo: { icon: Users, color: BRAND.buffalo },
     what: 'Todos los contactos y leads con su estado, notas, correos y reuniones.',
-    data: ['Entran por formularios de Meta, web y Cal.com', 'Correos de Gmail y reuniones de Fireflies en su historial'],
-    href: '/leads', links: ['meta_leads', 'webforms', 'calcom', 'gmail', 'fireflies', 'm-pipelines'],
+    data: ['Entran por formularios de Meta, web, Cal.com y respuestas positivas de Warmbly', 'Correos de Gmail y reuniones de Fireflies en su historial'],
+    href: '/leads', links: ['meta_leads', 'webforms', 'calcom', 'warmbly_replies', 'gmail', 'fireflies', 'm-pipelines'],
   },
   {
     id: 'm-pipelines', label: 'Pipelines', sub: 'kanban de ventas', group: 'principales', ring: 1,
@@ -141,7 +141,7 @@ const CRM_NODES: MapNode[] = [
     logo: { icon: Megaphone, color: BRAND.buffalo },
     what: 'Panel de marketing: inversión, leads por canal, redes, web, email y planificación.',
     data: ['Meta Ads, Instagram, YouTube y TikTok', 'Search Console y formularios web', 'Email outreach de Warmbly', 'Calendario de publicaciones'],
-    href: '/marketing', links: ['meta_ads', 'instagram', 'zernio', 'warmbly', 'search_console', 'webforms', 'calcom', 'm-blog'],
+    href: '/marketing', links: ['meta_ads', 'instagram', 'zernio', 'warmbly', 'warmbly_replies', 'search_console', 'webforms', 'calcom', 'm-blog'],
   },
   {
     id: 'm-comercial', label: 'Cold calling', sub: 'campañas y llamadas', group: 'principales', ring: 1,
@@ -247,8 +247,19 @@ const CRM_NODES: MapNode[] = [
     id: 'warmbly', label: 'Warmbly', sub: 'email outreach', group: 'marketing', ring: 3,
     logo: { text: 'W', color: '#f97316' },
     what: 'Campañas de correo en frío: envíos, aperturas y respuestas.',
-    data: ['API en mail-marketing.buffaloia.com/v1', 'Respuestas que pasan a leads'],
-    config: 'WARMBLY_API_KEY · WARMBLY_API_URL', href: '/marketing?tab=email', statusKey: 'warmbly', links: ['m-marketing', 'm-leads'],
+    data: ['API en mail-marketing.buffaloia.com/v1 (cada 2 h)', 'Envíos, respuestas por tipo, pasos y buzones por campaña'],
+    config: 'WARMBLY_API_KEY · WARMBLY_API_URL', href: '/marketing?tab=email', statusKey: 'warmbly', links: ['m-marketing', 'warmbly_replies'],
+  },
+  {
+    id: 'warmbly_replies', label: 'Warmbly · positivas', sub: 'webhook firmado', group: 'marketing', ring: 3,
+    logo: { text: 'W', color: '#f97316' },
+    what: 'Cada respuesta positiva de cold email entra al momento como lead caliente y avisa al equipo por correo.',
+    data: [
+      'Webhook /api/webhooks/warmbly (evento campaign.reply_received, firma HMAC)',
+      'Crea o actualiza el lead por email, origen email_warmbly, y guarda asunto y fragmento en su historial',
+      'Registro de llamadas en Marketing → Email outreach',
+    ],
+    config: 'WARMBLY_SIGNING_SECRET', href: '/marketing?tab=email', statusKey: 'warmbly_replies', links: ['m-leads', 'm-marketing'],
   },
   {
     id: 'search_console', label: 'Search Console', sub: 'Google OAuth', group: 'marketing', ring: 3,

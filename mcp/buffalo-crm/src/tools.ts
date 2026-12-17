@@ -47,6 +47,7 @@ Sin el paso 2 no se borra nada. El token caduca en 10 minutos.
 - páginas HTML del lead: onboarding_public_forms (enlace /f/<slug>, tipo formulario|pagina, is_active) y sus respuestas en onboarding_form_submissions (no leas la columna html entera)
 - proyectos, tickets, tareas
 - coldcall campaigns / prospects / calls
+- email outreach (Warmbly): email_outreach_* y warmbly_webhook_calls (respuestas positivas por webhook → lead caliente con origen_principal='email_warmbly' y actividad kind='email' en crm_activities)
 - demos, invoices, finances
 - crm_users, retencion_agent_configs, retencion_monthly_reports
 

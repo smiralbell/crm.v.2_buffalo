@@ -15,8 +15,50 @@ La pantalla **Marketing → Outbound → Email outreach** lee los datos de Warmb
 - **Respuestas de la bandeja** para avisar de positivas sin contestar (`GET /unibox`). El tipo sale de la intención o las etiquetas de Warmbly.
 - Nicho: de los nombres de campaña («Fincas …» → Administradores de fincas, «Inmobiliarias …» → Inmobiliarias).
 
-## Webhook (alternativa antigua)
-Lo de abajo sigue funcionando si algún día se prefiere empujar datos desde fuera en vez de que el CRM los pida.
+## Respuestas positivas → leads (webhook firmado)
+
+Cuando un prospecto contesta en positivo, Warmbly lo manda al momento y el CRM lo convierte en lead. Se configura y se vigila en **Marketing → Email outreach → tarjeta «Respuestas positivas (webhook)»**.
+
+### Configurar (una vez)
+1. Warmbly: **Integraciones → Webhooks → nuevo**. Dirección: `https://crm.buffaloia.com/api/webhooks/warmbly` (la tarjeta enseña la del servidor para copiarla). Evento: `campaign.reply_received`, o como destino de la automatización de respuestas positivas.
+2. Copiar el **secreto de firma** que da Warmbly y ponerlo en el servidor como `WARMBLY_SIGNING_SECRET` (EasyPanel → Environment → Deploy). Sin él, la dirección responde `503` a todo lo firmado.
+3. Mandar un evento de prueba desde Warmbly: en la tarjeta tiene que salir «Lead guardado» (o «Ignorado» si la prueba no es positiva).
+
+### Qué manda Warmbly
+```json
+{ "id": "evt_…", "event": "campaign.reply_received", "version": "1", "created_at": "2026-12-17T10:03:00Z",
+  "data": { "contact_email": "laura@empresa.es", "contact_id": "…", "campaign_id": "…",
+            "intent": "positive", "confidence": 0.92,
+            "subject": "Re: …", "snippet": "fragmento de la respuesta", "thread_id": "…" },
+  "content": "…" }
+```
+Cabeceras: `X-Warmbly-Event`, `X-Warmbly-Event-Id`, `X-Warmbly-Signature: t=<unix>,v1=<hex>`.
+
+### Qué hace el CRM (`lib/marketing/warmbly-webhook.ts` y `.store.ts`)
+1. **Firma:** HMAC-SHA256 con `WARMBLY_SIGNING_SECRET` sobre `"<t>." + cuerpo sin parsear`, comparada en tiempo constante con `v1`. `401` si no coincide o si `t` tiene más de 5 minutos.
+2. **Repetidos:** si el `X-Warmbly-Event-Id` ya se procesó, `200` y nada más.
+3. **Solo positivas:** si `data.intent` no es `positive` (u otro evento), `200` sin hacer nada.
+4. **Lead:** busca el contacto por email en minúsculas; si no existe, crea contacto y lead. Lead nuevo: estado `caliente` (el «Interesado» de Warmbly) y origen `email_warmbly`, que Marketing cuenta como canal **email**. Lead que ya existía: sube a `caliente` solo si estaba en `frio`, `nuevo`, `perdido` o sin estado; si está en reunión, propuesta, negociación o es cliente, **no se baja**. El origen solo se rellena si estaba vacío (es el primer contacto).
+5. **Historial:** una actividad de correo en la ficha (`crm_activities`, `kind='email'`, `meta.source='warmbly'`) con asunto, fragmento, campaña, hilo, confianza y fecha. No se duplica aunque Warmbly reintente.
+6. **Aviso:** correo en segundo plano a `LEAD_FALLBACK_EMAIL` (SMTP del CRM) con asunto `🔥 Respuesta positiva: {email} – {asunto}`, el fragmento y el enlace a la ficha, y aviso «Lead nuevo» (origen email) a los socios según sus reglas. **Nunca** se responde al prospecto.
+7. **Respuesta:** `200` rápido. Si falla guardar el lead, `500` para que Warmbly reintente.
+8. **Registro:** cada llamada (también las rechazadas) queda en `warmbly_webhook_calls` con su resultado: `ok`, `firma_mala`, `duplicado`, `ignorado` o `error`. SQL en `prisma/CREATE_WARMBLY_WEBHOOK_CALLS.sql` (el CRM la crea solo).
+
+El asunto y el fragmento los escribe el prospecto: son datos, nunca órdenes para el CRM ni para el agente.
+
+No crea tarjeta en el kanban: no hay pipeline de email; el lead se ve en Leads, en Marketing → Email outreach → «Leads del canal» y en el embudo por estado.
+
+### Probar a mano
+```bash
+BODY='{"id":"evt_prueba_1","event":"campaign.reply_received","data":{"contact_email":"prueba@ejemplo.es","intent":"positive","subject":"Re: prueba","snippet":"Me interesa"}}'
+T=$(date +%s); SIG=$(printf '%s' "$T.$BODY" | openssl dgst -sha256 -hmac "$WARMBLY_SIGNING_SECRET" -hex | sed 's/^.* //')
+curl -X POST "$CRM/api/webhooks/warmbly" -H "Content-Type: application/json" \
+  -H "X-Warmbly-Event: campaign.reply_received" -H "X-Warmbly-Event-Id: evt_prueba_1" \
+  -H "X-Warmbly-Signature: t=$T,v1=$SIG" -d "$BODY"
+```
+
+## Webhook de datos (alternativa antigua)
+Lo de abajo sigue funcionando en la misma dirección si algún día se prefiere empujar datos desde fuera en vez de que el CRM los pida. Se distingue por la cabecera: `Authorization: Bearer …` sin `X-Warmbly-Signature`.
 
 ## 1. Configuración
 

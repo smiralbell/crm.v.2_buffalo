@@ -2,13 +2,15 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuthAPI, type AuthUser } from '@/lib/auth'
 import { getPool } from '@/lib/db'
 import { getAccessibleProjectIds } from '@/lib/project-access'
-import { envStatus, mcpStatus, syncStatus, type HelpMcp, type HelpStatus, type HelpStatusResponse } from '@/lib/help/status'
+import { envStatus, mcpStatus, syncStatus, webhookStatus, type HelpMcp, type HelpStatus, type HelpStatusResponse } from '@/lib/help/status'
 import { getMetaAdsConfig, getMetaPageConfig } from '@/lib/integrations/meta/config'
 import { hasGmailScope, hasSearchConsoleScope } from '@/lib/integrations/google/oauth'
 import { getBankConnectionStatus } from '@/lib/enable-banking/connection-status'
 import { getInstagramStatus } from '@/lib/marketing/instagram'
 import { getZernioStatus } from '@/lib/marketing/zernio'
 import { getWarmblyStatus } from '@/lib/marketing/warmbly'
+import { warmblySigningSecret } from '@/lib/marketing/warmbly-webhook'
+import { listWarmblyWebhookCalls } from '@/lib/marketing/warmbly-webhook.store'
 import { isWhatsAppAgentEnabled, evolutionApiKey, evolutionBaseUrl } from '@/lib/whatsapp-agent/config'
 import { botToken, isAgentEnabled } from '@/lib/telegram-agent/config'
 
@@ -94,12 +96,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
 
   const meta = getMetaAdsConfig()
   const page = getMetaPageConfig()
-  const [google, bank, instagram, zernio, warmbly, mcps] = await Promise.all([
+  const [google, bank, instagram, zernio, warmbly, warmblyLast, mcps] = await Promise.all([
     googleStatus(),
     bankStatus(),
     safe(async () => syncStatus(await getInstagramStatus()), envStatus(false)),
     safe(async () => syncStatus(await getZernioStatus()), envStatus(false)),
     safe(async () => syncStatus(await getWarmblyStatus()), envStatus(false)),
+    safe(async () => (await listWarmblyWebhookCalls(1))[0] ?? null, null),
     clientMcps(user),
   ])
 
@@ -110,6 +113,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
     instagram,
     zernio,
     warmbly,
+    warmbly_replies: webhookStatus(Boolean(warmblySigningSecret()), warmblyLast, 'Falta WARMBLY_SIGNING_SECRET'),
     enable_banking: bank,
     google_login: envStatus(env('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET')),
     google_drive: envStatus(env('GOOGLE_DRIVE_REFRESH_TOKEN'), 'Facturas y adjuntos en Drive'),

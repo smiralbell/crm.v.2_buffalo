@@ -35,6 +35,23 @@ export function syncStatus(s: { configured: boolean; last_run: string | null; ok
   return { estado: 'ok', detalle: `Última sincronización: ${when}` }
 }
 
+/**
+ * Estado de un webhook entrante con secreto (p. ej. respuestas positivas de Warmbly):
+ * si el secreto está puesto y cómo fue la última llamada recibida.
+ */
+export function webhookStatus(
+  configured: boolean,
+  last: { received_at: string; resultado: string } | null,
+  offText = 'Sin configurar'
+): HelpStatus {
+  if (!configured) return { estado: 'off', detalle: offText }
+  if (!last) return { estado: 'ok', detalle: 'Secreto configurado, todavía no ha llegado ninguna llamada' }
+  const when = new Date(last.received_at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Madrid' })
+  if (last.resultado === 'firma_mala') return { estado: 'aviso', detalle: `La última llamada (${when}) traía una firma que no coincide: revisa el secreto` }
+  if (last.resultado === 'error') return { estado: 'aviso', detalle: `La última llamada (${when}) falló` }
+  return { estado: 'ok', detalle: `Última llamada: ${when}` }
+}
+
 /** Estado de un conector MCP de cliente (retencion_mcp_servers.estado). */
 export function mcpStatus(estado: string | null | undefined): { estado: HelpEstado; detalle: string } {
   switch (estado) {

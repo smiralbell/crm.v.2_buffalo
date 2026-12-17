@@ -26,6 +26,9 @@ describe('normalizeChannel: canales de marketing separados', () => {
   it('mantiene los canales que ya existían', () => {
     expect(normalizeChannel('cold_calling')).toBe('cold_calling')
     expect(normalizeChannel('email outreach')).toBe('email')
+    // Respuestas positivas de Warmbly: Marketing las atribuye a Email outreach
+    expect(normalizeChannel('email_warmbly')).toBe('email')
+    expect(normalizeChannel('warmbly')).toBe('email')
     expect(normalizeChannel('instagram')).toBe('instagram')
     expect(normalizeChannel('whatsapp')).toBe('whatsapp')
     expect(normalizeChannel('referido')).toBe('referral')

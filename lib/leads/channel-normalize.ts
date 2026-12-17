@@ -4,7 +4,7 @@ export function normalizeChannel(origen: string | null | undefined): ChannelKey 
   const o = (origen || '').trim().toLowerCase()
   if (!o) return 'unknown'
   if (o.includes('cold') || o === 'coldcall') return 'cold_calling'
-  if (o.includes('email') || o.includes('mail_marketing') || o.includes('newsletter')) return 'email'
+  if (o.includes('email') || o.includes('mail_marketing') || o.includes('newsletter') || o.includes('warmbly')) return 'email'
   // Paid: los leads de anuncios ya no se mezclan con la web orgánica
   if (o.includes('meta') || o.includes('facebook') || o === 'fb' || o.includes('fb_ads') || o.includes('instagram_ads')) {
     return 'meta_ads'

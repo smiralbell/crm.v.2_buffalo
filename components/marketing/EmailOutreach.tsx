@@ -14,6 +14,7 @@ import {
 } from '@/lib/marketing/email-outreach.types'
 import { ErrorBox, call, field, json } from '@/components/marketing/shared'
 import SyncConnect from '@/components/marketing/SyncConnect'
+import WarmblyWebhookCard from '@/components/marketing/WarmblyWebhookCard'
 import type { DateRange } from '@/lib/marketing/date-range'
 
 const eur = (n: number | null) => (n == null ? '—' : n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }))
@@ -313,6 +314,9 @@ export default function EmailOutreach({
           </div>
         </>
       )}
+
+      {/* Respuestas positivas que manda Warmbly por webhook: entran como leads */}
+      <WarmblyWebhookCard />
 
       <Dialog open={goalOpen} onOpenChange={setGoalOpen}>
         <DialogContent className="max-w-sm">

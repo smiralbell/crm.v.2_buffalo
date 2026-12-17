@@ -72,7 +72,7 @@ export const EVENTS: EventDef[] = [
   {
     key: 'lead_nuevo',
     nombre: 'Lead nuevo',
-    descripcion: 'Entra un lead por el formulario web o por Meta (Facebook / Instagram)',
+    descripcion: 'Entra un lead por el formulario web, por Meta (Facebook / Instagram) o una respuesta positiva de cold email (Warmbly)',
     audience: 'socios',
     filtros: ['origen'],
   },

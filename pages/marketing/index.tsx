@@ -24,6 +24,7 @@ import SyncConnect from '@/components/marketing/SyncConnect'
 import MarkdownContextButton from '@/components/marketing/MarkdownContextButton'
 import TutorialButton from '@/components/marketing/TutorialButton'
 import { SOCIAL_TUTORIAL, WEB_TUTORIAL } from '@/components/marketing/socialTutorial'
+import { EMAIL_TUTORIAL } from '@/components/marketing/emailTutorial'
 import { META_TUTORIAL, type MetaHeader } from '@/components/marketing/MetaAdsDashboard'
 import type { WebTabData } from '@/components/WebMarketingTab'
 import { DEFAULT_WEB_SITES } from '@/lib/marketing/search-console.types'
@@ -420,6 +421,7 @@ export default function MarketingPage() {
             <span className="hidden sm:inline">Objetivo</span>
           </Button>
           <SyncConnect source="warmbly" compact onlyIfProblem onSynced={() => setReloadKey((n) => n + 1)} />
+          <TutorialButton title="Cómo funciona Email outreach" intro="Cinco pasos para entender el cold email en el CRM." steps={EMAIL_TUTORIAL} />
         </>
       )}
       {section === 'meta' && metaHeader && (
