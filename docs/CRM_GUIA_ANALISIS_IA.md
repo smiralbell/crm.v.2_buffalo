@@ -74,7 +74,7 @@ Developers solo ven proyectos en `crm_user_projects` (salvo admin = todos).
 | Onboarding ▾ Demos | `/demos` | Agentes demo WhatsApp/voz |
 | Proyectos ENG3 ▾ Abiertos | `/gestion-proyecto` | Solo `es_buffalo` + onboarding válido |
 | Proyectos ▾ Tickets | `/tickets` | Inbox tickets de clientes |
-| Retención ENG4 | `/retencion` | Proyectos con mensualidad |
+| Retención ENG4 | `/retencion` | Proyectos en producción: cómo va cada cliente, incidencias, tickets, sistema y MCP |
 | Checklist | `/checklist` | Tareas internas inbox/Santi/Sergi |
 | Usuarios | `/usuarios` | Alta developers/comerciales, asignaciones |
 
@@ -243,7 +243,7 @@ Auth por proyecto: `proyectos.webhook_secret`. Callback opcional: `ticket_callba
 
 ### 3.7 Retención (ENG 4)
 
-Lista: `has_mensualidad = true` (+ lead).  
+Lista: proyectos Buffalo en producción (`es_buffalo = true` y `status = active`), tengan o no mensualidad. La portada resume cómo va cada cliente (ver `RETENCION_AGENTE.md`).  
 Detalle: resumen contrato (admin), guía developers, KPIs Engranaje 5 (`engranaje5_data` + `engranaje5_kpis`).
 
 **maint_plan:** `connect` (~10%) | `cloud` (~15%) | NULL.

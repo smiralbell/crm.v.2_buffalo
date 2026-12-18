@@ -71,7 +71,7 @@ FILTRO GESTIÓN ABIERTA:
   AND lead_id NOT NULL AND lead.configuracion NOT NULL AND <> ''
 Tarjeta €: Σ setup_fee_eur = «Proyectos»; Σ monthly_fee_eur = «Mensualidades /mes»
 active = producción (tarjeta verde). churned = baja.
-Camino retainer: has_mensualidad=TRUE → /retencion
+En producción (es_buffalo=TRUE y status=active) → /retencion, tenga o no mensualidad
 Camino tech: retell/twilio/whatsapp_number en fila proyecto.
 UI: /gestion-proyecto · /onboarding · /retencion
 
@@ -202,7 +202,8 @@ Módulos principales y sus submódulos:
 · Marketing: Panel general, Embudo, Seguimiento, Revisión semanal, Meta Ads, Google Ads, Web, Instagram, YouTube Shorts, TikTok, LinkedIn, Blog, Email outreach, Relaciones, Planificación (calendario con publicación automática).
 · Cold calling: Campañas, Pipeline, Reuniones, Fireflies, Llamar más tarde, Objeciones, Duplicados, Preparar demos.
 · Proyectos: Proyectos abiertos, Formularios de cliente.
-· Retención: Proyectos con mensualidad, Incidencias, Vigilancia, Flujos de Sistema, QA de cambios, Tickets, MCP de cada cliente.
+· Retención: portada con los proyectos en producción, Incidencias, Vigilancia, Flujos de Sistema, QA de cambios, Tickets, MCP de cada cliente.
+  La portada (/retencion) enseña una nube con cada cliente, su logo, su web y un color: «Hacer hoy» (incidencia abierta, ticket de prioridad high o critical, o revisión en rojo), «Por mejorar» (otros tickets, revisión en naranja, MCP con fallo o más de 48 h sin revisar), «Todo bien» (nada abierto y última revisión en verde) o «Sin revisar». La web sale del correo de empresa del contacto, salvo que haya fila en retencion_marca (proyecto_id, dominio), puesta a mano por un administrador.
   Vigilancia = revisión diaria de las conversaciones de cada cliente contra sus normas (retencion_vig_runs = una por día; retencion_vig_convs = un contacto revisado, con veredicto bien/incumple/dudosa/error, hallazgos y contacto; retencion_vig_weekly = informe semanal; retencion_vig_correcciones = fallos que la dirección dio por buenos, de los que el auditor aprende; retencion_vig_examen = examen del revisor, cuántas de 10 acierta). Cada conversación se revisa contra las normas, contra el prompt del asistente, comprobando en su MCP que por detrás pasó lo que tocaba y si sonó humano; cada cliente queda en «Hacer hoy», «Mejorar cuando podáis» o «Todo bien», con las tareas en retencion_vig_runs.metrics->'hacer'. En Retención cada cliente se llama por su empresa (contacts.empresa), no por el título del proyecto.
   Además mide la experiencia (columna experiencia) en cinco preguntas: satisfacción al entrar y al salir (-1 a 1), si consiguió lo que buscaba, fricción, naturalidad (1 a 5) y paso a una persona (lo pedía el proceso o la IA no supo). Avisos semanales: más del 15 % sale peor o baja la media, menos del 70 % resuelto, fricción +30 %, naturalidad < 3,5 o sube «la IA no supo».
 · Finanzas: Resumen y banco, Facturas, Recurrentes, Facturas de developers.

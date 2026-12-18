@@ -123,7 +123,7 @@ export default function TicketsPanel({
   return (
     <div className="space-y-5">
       <Dialog open={connectionOpen} onOpenChange={onConnectionOpenChange}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-[28px] border-2 border-white sm:rounded-[28px]">
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto rounded-[28px] border-2 border-white sm:rounded-[28px]">
           <DialogHeader>
             <DialogTitle>Conexión de tickets · {proyectoName}</DialogTitle>
             <DialogDescription>

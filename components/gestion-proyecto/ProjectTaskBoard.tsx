@@ -856,7 +856,7 @@ export default function ProjectTaskBoard<T extends ProjectTask = ProjectTask>(
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-3xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader className="sr-only">
             <DialogTitle>Nueva tarea</DialogTitle>
             <DialogDescription>Columna: {columnLabel(createStatus)}</DialogDescription>
@@ -1054,7 +1054,7 @@ export default function ProjectTaskBoard<T extends ProjectTask = ProjectTask>(
       </Dialog>
 
       <Dialog open={!!viewTask} onOpenChange={(open) => !open && setViewTask(null)}>
-        <DialogContent className="w-[min(96vw,56rem)] max-w-none sm:max-w-none max-h-[90vh] flex flex-col gap-0 overflow-hidden p-0">
+        <DialogContent className="w-[min(96vw,56rem)] max-w-none sm:max-w-none max-h-[90dvh] flex flex-col gap-0 overflow-hidden p-0">
           {viewTask && (
             <>
               <DialogHeader className="shrink-0 px-6 pt-6 pb-4 space-y-2 overflow-hidden min-w-0">

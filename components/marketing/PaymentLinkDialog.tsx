@@ -123,7 +123,7 @@ export default function PaymentLinkDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-xl overflow-y-auto rounded-2xl">
+      <DialogContent className="max-h-[92dvh] max-w-xl overflow-y-auto rounded-2xl">
         <DialogHeader>
           <DialogTitle>Asociar pago a marketing</DialogTitle>
           <DialogDescription>

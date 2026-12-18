@@ -785,7 +785,7 @@ export default function MarketingPlanCalendar({ range }: { range: DateRange }) {
 
       {/* Crear / editar pieza */}
       <Dialog open={!!draft} onOpenChange={(o) => !o && setDraft(null)}>
-        <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto rounded-2xl">
+        <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto rounded-2xl">
           <DialogHeader>
             <DialogTitle>{draft?.id ? 'Editar pieza' : 'Nueva pieza'}</DialogTitle>
             <DialogDescription>

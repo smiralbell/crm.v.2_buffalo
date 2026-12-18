@@ -1051,7 +1051,7 @@ export default function InvoicesPage({
 
         {/* Vista previa del PDF de un developer */}
         <Dialog open={previewInvoice !== null} onOpenChange={(open) => !open && setPreviewInvoice(null)}>
-          <DialogContent className="flex h-[90vh] max-w-4xl flex-col gap-3 p-4 sm:p-6">
+          <DialogContent className="flex h-[90dvh] max-w-4xl flex-col gap-3 p-4 sm:p-6">
             <DialogHeader>
               <DialogTitle>{previewInvoice?.invoice_number}</DialogTitle>
               <DialogDescription>

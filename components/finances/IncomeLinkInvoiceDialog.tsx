@@ -156,7 +156,7 @@ export default function IncomeLinkInvoiceDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md max-h-[90vh] flex flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="sm:max-w-md max-h-[90dvh] flex flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="shrink-0 px-6 pt-6 pb-3">
           <DialogTitle>Vincular factura emitida</DialogTitle>
         </DialogHeader>

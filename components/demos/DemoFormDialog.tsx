@@ -379,7 +379,7 @@ export default function DemoFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-2xl">
+      <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto rounded-2xl">
         <DialogHeader>
           <DialogTitle>{demo ? 'Editar demo' : 'Nueva demo'}</DialogTitle>
           <DialogDescription>

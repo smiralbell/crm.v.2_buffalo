@@ -242,7 +242,7 @@ export default function DemoOutboundFormConfigDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Configurar formulario outbound</DialogTitle>
           <DialogDescription>{stepDescription}</DialogDescription>

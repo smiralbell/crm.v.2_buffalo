@@ -97,7 +97,7 @@ export default function CalendarEventDetailDialog({ event, onClose, onNotesSaved
 
   return (
     <Dialog open={Boolean(event)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md rounded-3xl border-gray-200 p-0 overflow-hidden gap-0 max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-md rounded-3xl border-gray-200 p-0 overflow-hidden gap-0 max-h-[90dvh] flex flex-col">
         <div className="bg-gradient-to-br from-gray-900 to-gray-800 px-5 py-4 text-white shrink-0">
           <DialogHeader>
             <DialogTitle className="text-base font-semibold leading-snug pr-6 text-white">

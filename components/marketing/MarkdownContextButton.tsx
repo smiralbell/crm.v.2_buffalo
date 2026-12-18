@@ -73,7 +73,7 @@ export default function MarkdownContextButton({
               Todo lo que se ve en esta pantalla, en texto, para pegarlo en Claude y pedirle un análisis. No lleva emails ni teléfonos.
             </DialogDescription>
           </DialogHeader>
-          <pre className="max-h-[55vh] overflow-auto whitespace-pre-wrap rounded-xl border border-gray-100 bg-gray-50 p-4 font-mono text-[11px] leading-relaxed text-gray-700">
+          <pre className="max-h-[55dvh] overflow-auto whitespace-pre-wrap rounded-xl border border-gray-100 bg-gray-50 p-4 font-mono text-[11px] leading-relaxed text-gray-700">
             {text}
           </pre>
           <div className="flex flex-wrap justify-end gap-2">

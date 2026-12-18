@@ -163,7 +163,7 @@ export default function NewExpense({ concepts }: NewExpenseProps) {
 
   return (
     <Layout>
-      <div className="min-h-[calc(100vh-80px)] flex flex-col items-center pt-8">
+      <div className="min-h-[calc(100dvh-80px-var(--tabbar-h))] flex flex-col items-center pt-8">
         <div className="w-full max-w-xl space-y-6">
           <div className="flex items-center gap-4">
             <Link href="/finances/expenses">

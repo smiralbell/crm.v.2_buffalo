@@ -518,7 +518,7 @@ export default function LeadPaginasHtml({
 
       {/* Crear / editar */}
       <Dialog open={!!editing} onOpenChange={(o) => !o && !saving && setEditing(null)}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl sm:max-w-3xl">
+        <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-2xl sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>{editing === 'nueva' ? 'Nueva página HTML' : `Editar ${TIPO_LABEL[tipo].toLowerCase()}`}</DialogTitle>
             <DialogDescription>
@@ -662,7 +662,7 @@ export default function LeadPaginasHtml({
 
       {/* Respuestas */}
       <Dialog open={!!viendo} onOpenChange={(o) => !o && setViendo(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Respuestas · {viendo?.title}</DialogTitle>
             <DialogDescription>Lo que ha rellenado el cliente en la página, de más reciente a más antigua.</DialogDescription>

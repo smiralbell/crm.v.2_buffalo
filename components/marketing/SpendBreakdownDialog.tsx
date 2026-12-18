@@ -47,7 +47,7 @@ export default function SpendBreakdownDialog({ open, onOpenChange, range }: { op
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-h-[88dvh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Desglose de la inversión</DialogTitle>
           <DialogDescription>

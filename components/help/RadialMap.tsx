@@ -336,7 +336,7 @@ export function NodeSheet({
   const related = nodes.filter((n) => relatedIds.has(n.id) && n.id !== node.id)
   return (
     <aside
-      className="fixed inset-x-0 bottom-0 z-30 max-h-[78dvh] overflow-y-auto rounded-t-3xl border border-gray-200 bg-white shadow-2xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-4 sm:max-h-[calc(100%-2rem)] sm:w-[360px] sm:rounded-3xl"
+      className="fixed inset-x-0 bottom-0 z-30 max-h-[78dvh] overflow-y-auto rounded-t-3xl border border-gray-200 bg-white pb-[env(safe-area-inset-bottom,0px)] shadow-2xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-4 sm:max-h-[calc(100%-2rem)] sm:w-[360px] sm:rounded-3xl"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-gray-200 sm:hidden" />

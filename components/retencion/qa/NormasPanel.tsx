@@ -50,7 +50,7 @@ function Tutorial({ onClose }: { onClose: () => void }) {
       <div className={s.tourModal} role="dialog" aria-label="Tutorial de las normas" onClick={(e) => e.stopPropagation()}>
         <span className={s.eyebrow}>Normas</span>
         <h2 className="text-2xl font-semibold tracking-tight text-gray-900">Cómo funcionan las normas</h2>
-        <div className="flex max-h-[55vh] flex-col gap-4 overflow-y-auto pr-1">
+        <div className="flex max-h-[55dvh] flex-col gap-4 overflow-y-auto pr-1">
           {PASOS_TUTORIAL.map((p) => (
             <div key={p.t} className="flex flex-col gap-0.5">
               <p className="text-sm font-semibold text-gray-900">{p.t}</p>

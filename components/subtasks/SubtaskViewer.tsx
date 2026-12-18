@@ -121,7 +121,7 @@ export default function SubtaskViewer({
 
   return (
     <Dialog open={!!current} onOpenChange={(open) => !open && go(null)}>
-      <DialogContent className="flex max-h-[92vh] w-[min(96vw,52rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none">
+      <DialogContent className="flex max-h-[92dvh] w-[min(96vw,52rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none">
         {current && (
           <>
             <div className="shrink-0 border-b border-gray-100 px-6 pb-4 pt-6 pr-12">
@@ -175,7 +175,7 @@ export default function SubtaskViewer({
                     maxLength={MAX_SUBTASK_DESCRIPTION}
                     autoFocus
                     placeholder={'Explica qué hay que hacer.\n\nPuedes usar formato:\n## Título\n- punto de una lista\n**negrita**, enlaces https://…'}
-                    className="min-h-[45vh] w-full flex-1 resize-y rounded-xl border border-gray-200 px-4 py-3 text-[15px] leading-7 text-gray-800 outline-none placeholder:text-gray-400 focus:border-gray-400"
+                    className="min-h-[45dvh] w-full flex-1 resize-y rounded-xl border border-gray-200 px-4 py-3 text-[15px] leading-7 text-gray-800 outline-none placeholder:text-gray-400 focus:border-gray-400"
                   />
                   <p className="text-xs text-gray-400">
                     Formato: <code>## Título</code>, <code>- lista</code>, <code>1. pasos</code>, <code>**negrita**</code>,

@@ -124,7 +124,7 @@ export default function IncidentsPanel({
   const webhookDialog = (
     <>
       <Dialog open={webhookOpen} onOpenChange={onWebhookOpenChange}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-[28px] border-2 border-white sm:rounded-[28px]">
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto rounded-[28px] border-2 border-white sm:rounded-[28px]">
           <DialogHeader>
             <DialogTitle>Conexión de incidencias · {proyectoName}</DialogTitle>
             <DialogDescription>

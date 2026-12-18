@@ -665,7 +665,7 @@ export default function FlowCanvas({
                             {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} Copiar JSON
                           </button>
                         </div>
-                        <pre className="max-h-[50vh] overflow-auto rounded-2xl bg-gray-950 p-3 text-xs leading-relaxed text-gray-100">
+                        <pre className="max-h-[50dvh] overflow-auto rounded-2xl bg-gray-950 p-3 text-xs leading-relaxed text-gray-100">
                           {JSON.stringify(lastRun.output, null, 2)}
                         </pre>
                       </>

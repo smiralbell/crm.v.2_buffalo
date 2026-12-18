@@ -5,6 +5,8 @@ import { isDeveloperViewer, stripRetencionListRowForDeveloper } from '@/lib/rete
 import { prisma } from '@/lib/prisma'
 import { RETENCION_ELIGIBLE_SQL } from '@/lib/retencion/eligibility'
 import { nombresDeCliente } from '@/lib/retencion/empresa'
+import { SIN_LEER, type ResumenProyecto } from '@/lib/retencion/resumen'
+import { dominiosDeCliente, resumenDeProyectos } from '@/lib/retencion/resumen-datos'
 
 type ProyectoRow = {
   id: string
@@ -77,7 +79,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const leadMap = new Map(leads.map((l) => [l.id, l]))
 
     // El título de cada fila es la empresa (como la conocen los socios)
-    const nombres = await nombresDeCliente(proyectos.map((p) => p.id))
+    const ids = proyectos.map((p) => p.id)
+    const [nombres, dominios, resumenes] = await Promise.all([
+      nombresDeCliente(ids),
+      // Si falla la web o el estado, los proyectos se siguen viendo
+      dominiosDeCliente(ids).catch((e) => {
+        console.error('[retencion/proyectos] web', e)
+        return new Map<string, string>()
+      }),
+      resumenDeProyectos(ids).catch((e) => {
+        console.error('[retencion/proyectos] estado', e)
+        return new Map<string, ResumenProyecto>()
+      }),
+    ])
 
     const rows = proyectos.map((p) => {
       const lead = p.lead_id ? leadMap.get(p.lead_id) : null
@@ -98,6 +112,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             p.updated_at instanceof Date ? p.updated_at.toISOString() : String(p.updated_at),
           contact: lead?.contact ?? null,
           lead_estado: lead?.estado ?? null,
+          dominio: dominios.get(p.id) ?? null,
+          resumen: resumenes.get(p.id) ?? SIN_LEER,
         },
         user
       )

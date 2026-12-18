@@ -216,7 +216,7 @@ function AddConnectorDialog({
     headers.every((h) => (!h.name.trim() && !h.value) || (h.name.trim() && h.value))
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={() => !busy && onClose()}>
+    <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-black/30 p-4" onClick={() => !busy && onClose()}>
       <div
         className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}

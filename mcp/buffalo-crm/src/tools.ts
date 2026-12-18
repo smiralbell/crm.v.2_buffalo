@@ -50,6 +50,7 @@ Sin el paso 2 no se borra nada. El token caduca en 10 minutos.
 - email outreach (Warmbly): email_outreach_* y warmbly_webhook_calls (respuestas positivas por webhook → lead caliente con origen_principal='email_warmbly' y actividad kind='email' en crm_activities)
 - demos, invoices, finances
 - crm_users, retencion_agent_configs, retencion_monthly_reports
+- portada de Retención (/retencion): estado de cada cliente en producción según retencion_incidents, tickets y la última retencion_vig_runs; su web, en retencion_marca (si no hay fila, la del correo de empresa del contacto)
 
 ## Modelo de negocio
 ENG1 Marketing → ENG2 Onboarding → ENG3 Proyectos (es_buffalo) → ENG4 Retención (mensualidad)

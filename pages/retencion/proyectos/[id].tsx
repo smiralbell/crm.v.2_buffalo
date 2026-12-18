@@ -73,7 +73,7 @@ export default function RetencionProyectoDetailPage() {
 
   return (
     <Layout>
-      <div className={`w-full ${sistema ? 'flex h-[calc(100dvh-8.5rem)] flex-col md:h-[calc(100dvh-6.25rem)] md:-my-7 md:pt-7' : 'space-y-4 pb-12'}`}>
+      <div className={`w-full ${sistema ? 'flex h-[calc(100dvh-5.25rem-var(--tabbar-h)-env(safe-area-inset-top,0px))] flex-col md:h-[calc(100dvh-6.25rem)] md:-my-7 md:pt-7' : 'space-y-4 pb-12'}`}>
         {proyecto && (
           <div className="relative flex shrink-0 items-center justify-center gap-1 border-b border-gray-200 bg-transparent">
             <Link

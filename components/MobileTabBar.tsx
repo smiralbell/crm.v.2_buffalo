@@ -181,8 +181,8 @@ export default function MobileTabBar() {
         />
         <div
           className={cn(
-            'mobile-drawer absolute inset-y-0 right-0 w-[min(18rem,88vw)] shadow-2xl transition-transform duration-300 ease-out shell-sidebar',
-            menuOpen ? 'translate-x-0' : 'translate-x-full'
+            'mobile-drawer absolute inset-y-0 right-0 w-[min(18rem,88vw)] transition-transform duration-300 ease-out shell-sidebar',
+            menuOpen ? 'translate-x-0 shadow-2xl' : 'translate-x-full'
           )}
         >
           <Sidebar variant="mobile" onNavigate={() => setMenuOpen(false)} />
@@ -245,7 +245,7 @@ export default function MobileTabBar() {
 
       <nav
         aria-label="Navegación principal"
-        className="mobile-tabbar fixed inset-x-0 bottom-0 z-50 border-t border-border bg-card/95 backdrop-blur-md md:hidden"
+        className="mobile-tabbar fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur-md md:hidden"
       >
         <div className="flex h-14 items-stretch">
           {tabs.map((tab) => {

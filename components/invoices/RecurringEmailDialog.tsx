@@ -260,7 +260,7 @@ export default function RecurringEmailDialog({ recurringId, name, nextIssueDate,
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[92vh] max-w-5xl flex-col gap-0 overflow-hidden rounded-3xl p-0">
+      <DialogContent className="flex max-h-[92dvh] max-w-5xl flex-col gap-0 overflow-hidden rounded-3xl p-0">
         <div className="border-b border-gray-100 px-6 pb-4 pt-6">
           <div className="flex items-start justify-between gap-4 pr-8">
             <div className="min-w-0">

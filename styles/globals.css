@@ -171,9 +171,13 @@ body {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .mobile-main {
-    padding-bottom: var(--tabbar-h);
+    padding-bottom: calc(var(--tabbar-h) + 0.75rem);
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
+  }
+  /* Con el botón flotante «Contexto», hueco extra para que no tape lo último de la ficha. */
+  .mobile-main:has(+ .lead-shortcuts) {
+    padding-bottom: calc(var(--tabbar-h) + 4rem);
   }
   /* La cabecera móvil ya tiene «volver»: ocultar las flechas sueltas de cada página. */
   .mobile-main a:has(> svg.lucide-arrow-left:only-child),

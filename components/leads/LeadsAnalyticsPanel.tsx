@@ -123,7 +123,7 @@ function LeadListDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg rounded-2xl max-h-[85vh] flex flex-col">
+      <DialogContent className="max-w-lg rounded-2xl max-h-[85dvh] flex flex-col">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -133,7 +133,7 @@ function LeadListDialog({
         {items.length === 0 ? (
           <p className="py-8 text-center text-sm text-gray-400">No hay leads en este grupo</p>
         ) : (
-          <ul className="overflow-y-auto -mx-2 px-2 space-y-1 max-h-[55vh]">
+          <ul className="overflow-y-auto -mx-2 px-2 space-y-1 max-h-[55dvh]">
             {items.map((item) => (
               <li key={item.id}>
                 <Link

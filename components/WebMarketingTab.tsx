@@ -429,7 +429,7 @@ export default function WebMarketingTab({
               {rangeLabel(g.range)} · {int(g.totals?.clicks)} clics · {int(g.totals?.impressions)} impresiones · posición media {dec(g.totals?.position)}. Pulsa una columna para ordenar.
             </DialogDescription>
           </DialogHeader>
-          <div className="max-h-[60vh] overflow-auto">
+          <div className="max-h-[60dvh] overflow-auto">
             {g.connected ? (
               <GscTable key={detail ?? 'x'} rows={detail === 'page' ? pages : queries} kind={detail ?? 'query'} />
             ) : (

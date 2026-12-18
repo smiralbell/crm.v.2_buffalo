@@ -117,7 +117,7 @@ function PostsTable({ posts, initialSort, showNetwork }: { posts: SocialPostRow[
   )
   if (!posts.length) return <p className="py-8 text-center text-sm text-gray-400">Sin publicaciones en estas fechas.</p>
   return (
-    <div className="max-h-[60vh] overflow-auto">
+    <div className="max-h-[60dvh] overflow-auto">
       <table className="w-full min-w-[760px] text-sm">
         <thead className="sticky top-0 bg-white">
           <tr className="text-left text-[11px] uppercase tracking-wide text-gray-400">
@@ -693,7 +693,7 @@ export default function SocialMedia({
               {data.lead_items.length === 0 ? (
                 <p className="py-8 text-center text-sm text-gray-400">Ningún lead en estas fechas.</p>
               ) : (
-                <ul className="max-h-[60vh] divide-y divide-gray-50 overflow-auto">
+                <ul className="max-h-[60dvh] divide-y divide-gray-50 overflow-auto">
                   {data.lead_items.map((l) => (
                     <li key={l.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                       <Link href={`/leads/${l.id}`} className="min-w-0">

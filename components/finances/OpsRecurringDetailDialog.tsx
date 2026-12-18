@@ -53,7 +53,7 @@ export default function OpsRecurringDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden p-0 gap-0 sm:rounded-2xl flex flex-col">
+      <DialogContent className="max-w-2xl max-h-[90dvh] overflow-hidden p-0 gap-0 sm:rounded-2xl flex flex-col">
         <DialogHeader className="border-b border-slate-100 px-6 py-5 shrink-0">
           <DialogTitle className="text-lg font-semibold text-slate-900">
             Gastos recurrentes por mes

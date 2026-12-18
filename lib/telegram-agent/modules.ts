@@ -171,6 +171,7 @@ export const AGENT_MODULES: AgentModule[] = [
       'retencion_incidents',
       'retencion_watch_runs',
       'retencion_watch_memory',
+      'retencion_marca',
       'ops_alert_messages',
     ],
     herramientas: [
@@ -180,7 +181,8 @@ export const AGENT_MODULES: AgentModule[] = [
     ],
     guia: `- Las tareas del equipo están en Tareas (herramientas de tareas), no en un checklist.
 - Para responder a un ticket usa ticket_reply (queda en ticket_updates).
-- Tickets sin resolver = status IN ('open','in_progress'). Cuéntalos ahora en tickets, no uses cifras guardadas.`,
+- Tickets sin resolver = status IN ('open','in_progress'). Cuéntalos ahora en tickets, no uses cifras guardadas.
+- La web de cada cliente: retencion_marca.dominio si está puesta a mano; si no, el dominio del correo de empresa del contacto. Se cambia en la portada de Retención (lápiz junto a la web).`,
   },
   {
     key: 'vigilancia',

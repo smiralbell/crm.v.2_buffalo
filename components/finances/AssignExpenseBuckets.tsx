@@ -136,7 +136,7 @@ export default function AssignExpenseBuckets({
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-hidden p-0 gap-0 sm:rounded-2xl flex flex-col">
+        <DialogContent className="max-w-3xl max-h-[90dvh] overflow-hidden p-0 gap-0 sm:rounded-2xl flex flex-col">
           <DialogHeader className="border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-slate-50 px-6 py-5 shrink-0">
             <div className="flex flex-col items-center gap-2 pr-6 text-center">
               <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white shrink-0">

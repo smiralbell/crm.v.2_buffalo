@@ -349,7 +349,7 @@
   position: fixed;
   z-index: 60;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(var(--tabbar-h, 0px) + 24px);
   transform: translateX(-50%);
   width: min(440px, calc(100% - 32px));
   border-radius: 28px;

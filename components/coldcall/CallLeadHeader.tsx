@@ -200,7 +200,7 @@ function LeadDetailsDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col gap-0 p-0 overflow-hidden">
+      <DialogContent className="sm:max-w-2xl max-h-[85dvh] flex flex-col gap-0 p-0 overflow-hidden">
         <DialogHeader className="px-6 pt-6 pb-4 border-b border-gray-100 shrink-0">
           <DialogTitle className="text-lg">Datos del lead — {nombre}</DialogTitle>
         </DialogHeader>
