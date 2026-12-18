@@ -1,4 +1,5 @@
 const path = require('path')
+const { PHASE_DEVELOPMENT_SERVER } = require('next/constants')
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -19,6 +20,9 @@ const nextConfig = {
     '@fullcalendar/timegrid',
     '@fullcalendar/interaction',
   ],
+  // Solo afecta a `npm run dev`: por defecto Next olvida cada pantalla al minuto y la vuelve a
+  // compilar al volver a ella. Así se quedan listas mientras se trabaja.
+  onDemandEntries: { maxInactiveAge: 2 * 60 * 60 * 1000, pagesBufferLength: 40 },
   // Tickets ya no tiene listado propio: se entra desde cada proyecto de Retención.
   async redirects() {
     return [
@@ -40,5 +44,13 @@ const nextConfig = {
   },
 }
 
-module.exports = nextConfig
+// En local (`npm run dev`) los procesos de fondo no arrancan: ya los ejecuta el servidor real y
+// duplicarlos publica o envía dos veces, además de frenar mucho la carga. LOCAL_JOBS=1 los activa.
+module.exports = (phase) => ({
+  ...nextConfig,
+  env: {
+    CRM_BACKGROUND_JOBS:
+      phase === PHASE_DEVELOPMENT_SERVER && process.env.LOCAL_JOBS !== '1' ? '0' : '1',
+  },
+})
 

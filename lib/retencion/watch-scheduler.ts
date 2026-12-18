@@ -5,6 +5,7 @@ declare global {
 }
 
 export function startRetencionWatchScheduler(): void {
+  if (process.env.CRM_BACKGROUND_JOBS === '0') return
   if (globalThis.__buffaloRetencionWatch) return
   if (process.env.RETENCION_WATCH === '0') return
   globalThis.__buffaloRetencionWatch = true

@@ -33,23 +33,26 @@ export const CORE_SCHEMA_STATEMENTS: string[] = [
   ...HOURS_SCHEMA_STATEMENTS,
 ]
 
-let pending: Promise<void> | null = null
+// En globalThis (y por contenido): en local cada recompilación reinicia los módulos y repetía todo el SQL.
+const g = globalThis as unknown as { __crmCoreSchema?: { key: string; run: Promise<void> } | null }
+const SCHEMA_KEY = CORE_SCHEMA_STATEMENTS.join('\n')
 
 /**
  * Aplica el esquema una vez. Si falla, se reintenta en la siguiente llamada.
  * Un fallo no bloquea la app: las consultas siguen y muestran su propio error.
  */
 export function ensureCoreSchema(): Promise<void> {
-  if (!pending) {
-    pending = (async () => {
+  if (g.__crmCoreSchema?.key !== SCHEMA_KEY) {
+    const run = (async () => {
       const client = getPrismaClient()
       for (const sql of CORE_SCHEMA_STATEMENTS) {
         await client.$executeRawUnsafe(sql)
       }
     })().catch((e) => {
-      pending = null
+      g.__crmCoreSchema = null
       console.error('[schema] no se pudo aplicar el esquema automático:', e instanceof Error ? e.message : e)
     })
+    g.__crmCoreSchema = { key: SCHEMA_KEY, run }
   }
-  return pending
+  return g.__crmCoreSchema.run
 }

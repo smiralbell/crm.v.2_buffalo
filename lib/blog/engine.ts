@@ -495,6 +495,7 @@ const g = globalThis as unknown as { __blogTimer?: NodeJS.Timeout }
 
 /** Arranca el programador la primera vez que se usa el módulo. En EasyPanel también se puede llamar a /api/blog/cron. */
 export function ensureRunner() {
+  if (process.env.CRM_BACKGROUND_JOBS === '0') return
   if (g.__blogTimer || process.env.BLOG_SCHEDULER === '0') return
   g.__blogTimer = setInterval(() => void tick('programado').catch(() => undefined), 10 * 60 * 1000)
 }

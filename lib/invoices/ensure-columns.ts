@@ -32,22 +32,25 @@ const STATEMENTS = [
    END $$`,
 ]
 
-let pending: Promise<void> | null = null
+// En globalThis (y por contenido): en local cada recompilación reinicia los módulos y repetía todo el SQL.
+const g = globalThis as unknown as { __crmInvoiceSchema?: { key: string; run: Promise<void> } | null }
+const SCHEMA_KEY = STATEMENTS.join('\n')
 
 /** Añade columnas nuevas sin modificar filas ya guardadas. Idempotente. */
 export function ensureInvoiceDocumentColumns(): Promise<void> {
   if (!process.env.DATABASE_URL) return Promise.resolve()
-  if (pending) return pending
+  if (g.__crmInvoiceSchema?.key === SCHEMA_KEY) return g.__crmInvoiceSchema.run
 
-  pending = (async () => {
+  const run = (async () => {
     const pool = getPool()
     for (const statement of STATEMENTS) {
       await pool.query(statement)
     }
   })().catch((error) => {
-    pending = null
+    g.__crmInvoiceSchema = null
     throw error
   })
 
-  return pending
+  g.__crmInvoiceSchema = { key: SCHEMA_KEY, run }
+  return run
 }
