@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { haceCuanto, resumirProyecto, saludGeneral, SIN_DATOS, type DatosResumen } from './resumen'
+import { haceCuanto, resumirProyecto, saludGeneral, SIN_DATOS, textoUltimaConsulta, type DatosResumen } from './resumen'
 import { dominioDeCorreo, esIpPrivada, iconosDeHtml, limpiarDominio, siglas } from './marca'
 
 const ahora = new Date('2026-12-18T10:00:00Z')
 const rev = (p: Partial<NonNullable<DatosResumen['revision']>> = {}) => ({
-  dia: '2026-12-17', at: '2026-12-18T07:30:00Z', estado: 'verde' as const, razones: [], total: 12, revisadas: 12, avisos: 0, ...p,
+  dia: '2026-12-17', at: '2026-12-18T07:30:00Z', estado: 'verde' as const, razones: [], total: 12, revisadas: 12, verificable: true, motivo: null, avisos: 0, ...p,
 })
 const r = (p: Partial<DatosResumen>) => resumirProyecto({ ...SIN_DATOS, vigilancia_activa: true, ...p }, ahora)
 
@@ -19,6 +19,27 @@ describe('resumen de un proyecto en Retención', () => {
     expect(r({ revision: rev(), incidencias: 2 })).toMatchObject({ salud: 'hoy', motivos: ['2 incidencias abiertas'] })
     expect(r({ revision: rev(), tickets: 1, tickets_urgentes: 1 })).toMatchObject({ salud: 'hoy', motivos: ['1 ticket urgente'] })
     expect(r({ revision: rev(), tickets: 1 })).toMatchObject({ salud: 'mejorar', motivos: ['1 ticket sin resolver'] })
+  })
+
+  it('«no se pudo contar» no se enseña como cero conversaciones', () => {
+    const p = r({ incidencias: 1, revision: rev({ estado: 'gris', total: 0, revisadas: 0, verificable: false, motivo: 'La lista da error' }) })
+    expect(p.revision).toMatchObject({ total: null, motivo: 'La lista da error' })
+    expect(p.motivos).toEqual(['1 incidencia abierta', 'la última revisión no pudo contar las conversaciones'])
+    expect(r({ revision: rev({ total: 0, revisadas: 0 }) }).revision).toMatchObject({ total: 0, motivo: null })
+    expect(r({ revision: rev(), mcp_sin_sesion: 1 }).salud).toBe('mejorar')
+  })
+
+  it('la última consulta es la más reciente entre el MCP y Vigilancia', () => {
+    const t = (vig: string | null, viva: Parameters<typeof textoUltimaConsulta>[1]) => textoUltimaConsulta(vig, viva, ahora)
+    const viva = (at: string | null, solo_dia = false, motivo: string | null = null) => ({ at, solo_dia, motivo })
+    expect(t('2026-12-17T16:00:00Z', viva('2026-12-18T09:40:00Z'))).toBe('hace 20 min')
+    expect(t('2026-12-18T07:00:00Z', viva('2026-12-17T09:40:00Z'))).toBe('hace 3 h')
+    expect(t('2026-12-18T07:00:00Z', viva('2026-12-18T00:00:00Z', true))).toBe('hace 3 h')
+    expect(t('2026-12-17T16:00:00Z', viva('2026-12-18T00:00:00Z', true))).toBe('hoy')
+    expect(t(null, viva('2026-12-17T00:00:00Z', true))).toBe('ayer')
+    expect(t(null, undefined)).toBe('preguntando…')
+    expect(t(null, viva(null, false, 'sin MCP'))).toBe('sin MCP')
+    expect(t(null, null)).toBe('el MCP no contesta')
   })
 
   it('una incidencia ya resuelta no deja el proyecto en rojo', () => {

@@ -22,6 +22,8 @@ export type DatosResumen = {
   /** Conectores MCP del cliente y cuántos no responden */
   mcp: number
   mcp_con_fallo: number
+  /** Conectores a los que les falta iniciar sesión */
+  mcp_sin_sesion: number
   /** La última persona que habló con el sistema, según Vigilancia */
   ultima_consulta: string | null
   vigilancia_activa: boolean
@@ -32,6 +34,10 @@ export type DatosResumen = {
     razones: string[]
     total: number | null
     revisadas: number | null
+    /** false: la revisión no pudo contar las conversaciones, así que su total no vale */
+    verificable: boolean
+    /** Por qué no pudo */
+    motivo: string | null
     /** Incumplimientos y dudas de esa revisión */
     avisos: number
   } | null
@@ -42,7 +48,8 @@ export type ResumenProyecto = {
   /** Por qué tiene ese color, de lo más importante a lo menos */
   motivos: string[]
   ultima_consulta: string | null
-  revision: { dia: string; at: string; total: number | null; revisadas: number | null } | null
+  /** total null: no se pudo contar; el motivo dice por qué */
+  revision: { dia: string; at: string; total: number | null; revisadas: number | null; motivo: string | null } | null
   vigilancia_activa: boolean
   /** null: no se ha podido contar */
   incidencias: number | null
@@ -68,6 +75,7 @@ export const SIN_DATOS: DatosResumen = {
   tickets_urgentes: 0,
   mcp: 0,
   mcp_con_fallo: 0,
+  mcp_sin_sesion: 0,
   ultima_consulta: null,
   vigilancia_activa: false,
   revision: null,
@@ -102,10 +110,13 @@ export function resumirProyecto(d: DatosResumen, ahora: Date = new Date()): Resu
   const normales = d.tickets - d.tickets_urgentes
   if (normales > 0) mejorar.push(n(normales, 'ticket sin resolver', 'tickets sin resolver'))
   if (d.mcp_con_fallo) mejorar.push(n(d.mcp_con_fallo, 'conexión MCP con fallo', 'conexiones MCP con fallo'))
+  if (d.mcp_sin_sesion) mejorar.push('falta iniciar sesión en el MCP')
   if (d.vigilancia_activa && vieja) mejorar.push('hace más de dos días que no se revisa')
 
   let salud: Salud
   let motivos = [...hoy, ...mejorar]
+  // No cambia el color, pero se dice: sin contar, la revisión no ha comprobado nada
+  if (motivos.length && r && !r.verificable) motivos.push('la última revisión no pudo contar las conversaciones')
   if (hoy.length) salud = 'hoy'
   else if (mejorar.length) salud = 'mejorar'
   else if (r && !vieja && r.estado !== 'gris' && r.estado !== null) {
@@ -126,7 +137,7 @@ export function resumirProyecto(d: DatosResumen, ahora: Date = new Date()): Resu
     salud,
     motivos,
     ultima_consulta: d.ultima_consulta,
-    revision: r ? { dia: r.dia, at: r.at, total: r.total, revisadas: r.revisadas } : null,
+    revision: r ? { dia: r.dia, at: r.at, total: r.verificable ? r.total : null, revisadas: r.revisadas, motivo: r.verificable ? null : r.motivo || 'No se pudieron contar las conversaciones' } : null,
     vigilancia_activa: d.vigilancia_activa,
     incidencias: d.incidencias,
     tickets: d.tickets,
@@ -151,9 +162,34 @@ export function haceCuanto(iso: string | null, ahora: Date = new Date()): string
   return t.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', timeZone: 'Europe/Madrid' })
 }
 
+/** Lo que contesta el MCP del cliente: la última consulta o por qué no se sabe. */
+export type UltimaViva = { at: string | null; /** El MCP da el día, pero no la hora */ solo_dia: boolean; motivo: string | null }
+
+/** «hoy», «ayer», «hace 4 días»: para fechas sin hora. */
+function haceDias(iso: string, ahora: Date): string {
+  const hoy = ahora.toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
+  const dias = Math.round((Date.parse(hoy) - Date.parse(iso.slice(0, 10))) / 86_400_000)
+  return dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${dias} días`
+}
+
+/**
+ * Lo que se enseña en «Última consulta»: la más reciente entre lo que dice el MCP ahora y lo que vio
+ * Vigilancia. `viva` sin definir: todavía se está preguntando; null: no ha contestado.
+ */
+export function textoUltimaConsulta(deVigilancia: string | null, viva: UltimaViva | null | undefined, ahora: Date = new Date()): string {
+  const v = viva?.at
+  // Una fecha sin hora solo gana si es de un día posterior: en el mismo día, Vigilancia sabe la hora
+  if (v && viva && (!deVigilancia || (viva.solo_dia ? v.slice(0, 10) > deVigilancia.slice(0, 10) : v > deVigilancia))) {
+    return viva.solo_dia ? haceDias(v, ahora) : haceCuanto(v, ahora)
+  }
+  if (deVigilancia) return haceCuanto(deVigilancia, ahora)
+  if (viva === undefined) return 'preguntando…'
+  return viva?.motivo || 'el MCP no contesta'
+}
+
 /** Del que peor está al que mejor */
 export const ORDEN_SALUD: Salud[] = ['hoy', 'mejorar', 'sin_datos', 'bien']
-/** El estado de todos a la vez (el color de la nube): el del que peor está. */
+/** El estado de todos a la vez (el punto de la portada): el del que peor está. */
 export function saludGeneral(lista: Salud[]): Salud {
   return ORDEN_SALUD.find((s) => lista.includes(s)) ?? 'sin_datos'
 }

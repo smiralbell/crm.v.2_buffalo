@@ -160,7 +160,7 @@ const CRM_NODES: MapNode[] = [
   {
     id: 'm-retencion', label: 'Retención', sub: 'producción y vigilancia', group: 'principales', ring: 1,
     logo: { icon: ShieldCheck, color: BRAND.buffalo },
-    what: 'Los proyectos en producción, colgando de una nube: de cada cliente se ve el logo, la web y cómo va hoy. Al pulsar la caja se abre entero: incidencias, tickets, sistema y MCP.',
+    what: 'Los proyectos en producción, en cajas o en tabla: de cada cliente se ve el logo, la web, cómo va hoy y la última consulta, preguntada a su MCP. Al pulsarlo se abre entero: incidencias, tickets, sistema y MCP.',
     data: ['Estado de cada cliente: «Hacer hoy», «Por mejorar», «Todo bien» o «Sin revisar»', 'Incidencias que mandan los sistemas de los clientes', 'Informes de vigilancia y QA sobre el repositorio (GitHub)'],
     href: '/retencion', links: ['m-tickets', 'github', 'openrouter'],
   },

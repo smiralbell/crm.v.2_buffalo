@@ -1,22 +1,26 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { AlertCircle, RefreshCw } from 'lucide-react'
+import { AlertCircle, LayoutGrid, RefreshCw, Table2 } from 'lucide-react'
 import Layout from '@/components/Layout'
 import { useAuth } from '@/components/AuthContext'
 import TutorialButton, { type TutorialStep } from '@/components/marketing/TutorialButton'
-import NubeProyectos, { type ProyectoNube } from '@/components/retencion/NubeProyectos'
+import CajasProyectos, { TONO, type ProyectoCaja } from '@/components/retencion/CajasProyectos'
+import TablaProyectos from '@/components/retencion/TablaProyectos'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import type { ResumenProyecto } from '@/lib/retencion/resumen'
+import { saludGeneral, type ResumenProyecto, type UltimaViva } from '@/lib/retencion/resumen'
+import { cn } from '@/lib/utils'
 
 interface RetencionRow {
   id: string
   name: string
   empresa: string | null
+  config_ref: string | null
+  status: string
   service_type: string
   setup_fee_eur: number | null
   monthly_fee_eur: number | null
-  contact: { nombre: string | null; empresa: string | null } | null
+  contact: { nombre: string | null; empresa: string | null; email: string | null } | null
   dominio: string | null
   resumen: ResumenProyecto
 }
@@ -33,13 +37,36 @@ const serviceLabel: Record<string, string> = {
   geo_seo: 'SEO y GEO',
 }
 
+const statusLabel: Record<string, string> = {
+  development: 'En desarrollo',
+  active: 'Activo',
+  paused: 'Pausado',
+  churned: 'Baja',
+}
+
+type Vista = 'cajas' | 'tabla'
+const VISTAS = [
+  { id: 'cajas', nombre: 'Cajas', icono: LayoutGrid },
+  { id: 'tabla', nombre: 'Tabla', icono: Table2 },
+] as const
+const VISTA_GUARDADA = 'retencion:vista'
+
+function frase(lista: ResumenProyecto[]): string {
+  const cuantos = (s: ResumenProyecto['salud']) => lista.filter((r) => r.salud === s).length
+  const hoy = cuantos('hoy')
+  if (hoy) return `${hoy} ${hoy === 1 ? 'necesita' : 'necesitan'} algo hoy`
+  if (cuantos('mejorar')) return `${cuantos('mejorar')} por mejorar`
+  if (cuantos('sin_datos')) return `${cuantos('sin_datos')} sin revisar`
+  return 'todo bien'
+}
+
 const TUTORIAL: TutorialStep[] = [
   {
-    title: 'La nube y los cables',
+    title: 'Cajas o tabla',
     body: (
       <>
-        <p>La nube son los sistemas de Buffalo y de ella cuelga cada proyecto en producción. Debajo de la nube se lee cómo va todo.</p>
-        <p>Cada cable lleva el color de su proyecto. La nube coge el color del que peor está.</p>
+        <p>Cada caja es un proyecto en producción, con su logo y cómo va hoy. Salen primero los que necesitan algo.</p>
+        <p>Con los botones de arriba cambias a <b>Tabla</b>: una lista con el contacto, el proyecto y el estado. Se recuerda la última que elegiste en este navegador.</p>
       </>
     ),
   },
@@ -48,7 +75,7 @@ const TUTORIAL: TutorialStep[] = [
     body: (
       <>
         <p><b>Hacer hoy</b> (rojo): hay una incidencia abierta, un ticket urgente, o la última revisión encontró algo grave.</p>
-        <p><b>Por mejorar</b> (ámbar): tickets sin resolver, conversaciones mejorables, una conexión MCP con fallo o más de dos días sin revisar.</p>
+        <p><b>Por mejorar</b> (ámbar): tickets sin resolver, conversaciones mejorables, una conexión MCP con fallo o sin iniciar sesión, o más de dos días sin revisar.</p>
         <p><b>Todo bien</b> (verde): nada abierto y la última revisión salió bien. <b>Sin revisar</b> (gris): no hay nada abierto, pero Vigilancia no ha podido comprobar las conversaciones.</p>
       </>
     ),
@@ -57,8 +84,8 @@ const TUTORIAL: TutorialStep[] = [
     title: 'Los datos de la caja',
     body: (
       <>
-        <p><b>Última consulta</b>: cuándo habló con el sistema la última persona, según la última revisión de Vigilancia.</p>
-        <p><b>Última revisión</b>: cuándo se revisó y cuántos contactos se leyeron del total.</p>
+        <p><b>Última consulta</b>: cuándo habló con el sistema la última persona. Se le pregunta a su MCP al abrir la pantalla. Si no se sabe, pone por qué. Algunos sistemas solo dan el día, sin la hora.</p>
+        <p><b>Última revisión</b>: cuándo se revisó y cuántos contactos se leyeron del total. Si pone «no pudo contar», la revisión no supo listar las conversaciones: entra en Sistema y pulsa «Volver a detectar».</p>
         <p><b>Incidencias</b> y <b>tickets</b> se cuentan en este momento. Pulsa una de esas filas para ir directo a ella.</p>
       </>
     ),
@@ -84,7 +111,9 @@ export default function RetencionPage() {
   const [rows, setRows] = useState<RetencionRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [editando, setEditando] = useState<ProyectoNube | null>(null)
+  const [editando, setEditando] = useState<ProyectoCaja | null>(null)
+  const [vista, setVista] = useState<Vista>('cajas')
+  const [ultimas, setUltimas] = useState<Record<string, UltimaViva | null>>({})
   const [web, setWeb] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [errorWeb, setErrorWeb] = useState('')
@@ -94,8 +123,17 @@ export default function RetencionPage() {
       const r = await fetch('/api/retencion/proyectos')
       const d = await r.json()
       if (!r.ok) throw new Error(d.error || 'No se han podido cargar los proyectos.')
-      setRows(d.proyectos || [])
+      const lista: RetencionRow[] = d.proyectos || []
+      setRows(lista)
       setError('')
+      // Aparte y sin esperar: hay MCP que tardan en contestar
+      for (const p of lista) {
+        void fetch(`/api/retencion/proyectos/${p.id}/ultima-consulta`)
+          .then(async (x) => (x.ok ? ((await x.json()).ultima as UltimaViva | null) : null))
+          .catch(() => null)
+          // Si esta vez no contesta, se queda lo último que se supo
+          .then((u) => setUltimas((l) => ({ ...l, [p.id]: u ?? l[p.id] ?? null })))
+      }
     } catch (e) {
       // Si ya había proyectos en pantalla, se quedan: solo se avisa
       setError(e instanceof Error ? e.message : 'No se han podido cargar los proyectos.')
@@ -111,6 +149,23 @@ export default function RetencionPage() {
     }, 60_000)
     return () => clearInterval(t)
   }, [load])
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(VISTA_GUARDADA) === 'tabla') setVista('tabla')
+    } catch {
+      /* sin almacenamiento: cajas */
+    }
+  }, [])
+
+  const elegirVista = (v: Vista) => {
+    setVista(v)
+    try {
+      localStorage.setItem(VISTA_GUARDADA, v)
+    } catch {
+      /* no se recuerda, pero se cambia */
+    }
+  }
 
   const guardarWeb = async (e: FormEvent) => {
     e.preventDefault()
@@ -134,7 +189,7 @@ export default function RetencionPage() {
     }
   }
 
-  const proyectos: ProyectoNube[] = rows.map((r) => ({
+  const proyectos: ProyectoCaja[] = rows.map((r) => ({
     id: r.id,
     titulo: r.empresa || r.contact?.empresa || r.contact?.nombre || r.name,
     proyecto: r.name,
@@ -144,6 +199,7 @@ export default function RetencionPage() {
       ? [r.setup_fee_eur != null && `${fmt(r.setup_fee_eur)} alta`, r.monthly_fee_eur != null && `${fmt(r.monthly_fee_eur)}/mes`].filter(Boolean).join(' · ') || null
       : null,
     resumen: r.resumen,
+    ultima: ultimas[r.id],
   }))
 
   const tutorial = <TutorialButton title="Cómo funciona Retención" intro="Todos los proyectos en producción, de un vistazo." steps={TUTORIAL} />
@@ -163,28 +219,76 @@ export default function RetencionPage() {
         )}
 
         {loading ? (
-          <div className="flex flex-col items-center gap-16 pt-6" aria-label="Cargando proyectos">
-            <div className="h-36 w-64 animate-pulse rounded-full bg-gray-200/70" />
-            <div className="grid w-full gap-5 sm:grid-cols-2 xl:grid-cols-3">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="h-80 animate-pulse rounded-3xl bg-gray-200/60" />
-              ))}
-            </div>
+          <div className="grid gap-5 pt-14 sm:grid-cols-2 xl:grid-cols-3" aria-label="Cargando proyectos">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-80 animate-pulse rounded-3xl bg-gray-200/60" />
+            ))}
           </div>
         ) : proyectos.length > 0 ? (
-          <NubeProyectos
-            proyectos={proyectos}
-            acciones={tutorial}
-            onEditarWeb={
-              isAdmin
-                ? (p) => {
-                    setWeb(p.dominio || '')
-                    setErrorWeb('')
-                    setEditando(p)
+          <>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <p className="mr-auto flex items-center gap-2 text-sm text-gray-500">
+                <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONO[saludGeneral(rows.map((r) => r.resumen.salud))].punto)} />
+                <span>
+                  <span className="font-medium text-gray-900">
+                    {rows.length} {rows.length === 1 ? 'proyecto' : 'proyectos'} en marcha
+                  </span>{' '}
+                  · {frase(rows.map((r) => r.resumen))}
+                </span>
+              </p>
+              <div className="flex rounded-xl bg-white p-1 shadow-sm ring-1 ring-black/5" role="group" aria-label="Cómo ver los proyectos">
+                {VISTAS.map(({ id, nombre, icono: Icono }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={vista === id}
+                    onClick={() => elegirVista(id)}
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors',
+                      vista === id ? 'bg-gray-900 text-white' : 'text-gray-500 hover:text-gray-900'
+                    )}
+                  >
+                    <Icono className="h-4 w-4" />
+                    {nombre}
+                  </button>
+                ))}
+              </div>
+              {tutorial}
+            </div>
+            {vista === 'tabla' ? (
+              <TablaProyectos
+                conPrecios={isAdmin}
+                filas={rows.map((r, i) => {
+                  const { titulo, servicio } = proyectos[i]
+                  return {
+                    id: r.id,
+                    empresa: titulo,
+                    persona: r.contact?.nombre && r.contact.nombre !== titulo ? r.contact.nombre : null,
+                    email: r.contact?.email ?? null,
+                    proyecto: r.name,
+                    referencia: r.config_ref,
+                    servicio,
+                    estado: statusLabel[r.status] || r.status,
+                    alta: r.setup_fee_eur != null ? fmt(r.setup_fee_eur) : null,
+                    mensualidad: r.monthly_fee_eur != null ? fmt(r.monthly_fee_eur) : null,
                   }
-                : undefined
-            }
-          />
+                })}
+              />
+            ) : (
+              <CajasProyectos
+                proyectos={proyectos}
+                onEditarWeb={
+                  isAdmin
+                    ? (p) => {
+                        setWeb(p.dominio || '')
+                        setErrorWeb('')
+                        setEditando(p)
+                      }
+                    : undefined
+                }
+              />
+            )}
+          </>
         ) : (
           !error && (
             <div className="relative rounded-3xl bg-white px-6 py-20 text-center shadow-sm ring-1 ring-black/5">

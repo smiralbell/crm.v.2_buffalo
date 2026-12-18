@@ -11,10 +11,12 @@ La mensualidad no cuenta. Los developers solo ven los proyectos que tienen asign
 
 ## La portada (`/retencion`)
 
-Una nube con un cable a cada proyecto y, debajo, su caja: logo, empresa, web, estado y cifras. Al pulsarla se abre el proyecto.
+Una caja por proyecto (logo, empresa, web, estado y cifras) o, si se elige, una tabla. La vista elegida se recuerda en el navegador. Al pulsar se abre el proyecto.
 
-- **Estado** (`lib/retencion/resumen.ts`, reglas fijas): «Hacer hoy» con una incidencia abierta, un ticket de prioridad `high` o `critical`, o una revisión en rojo; «Por mejorar» con otros tickets, revisión en naranja, un MCP con fallo o más de 48 h sin revisar; «Todo bien» con nada abierto y la última revisión en verde; «Sin revisar» en el resto.
-- Las **incidencias y los tickets** se cuentan al momento. La **última consulta** es la última conversación que vio Vigilancia.
+- **Estado** (`lib/retencion/resumen.ts`, reglas fijas): «Hacer hoy» con una incidencia abierta, un ticket de prioridad `high` o `critical`, o una revisión en rojo; «Por mejorar» con otros tickets, revisión en naranja, un MCP con fallo o sin iniciar sesión, o más de 48 h sin revisar; «Todo bien» con nada abierto y la última revisión en verde; «Sin revisar» en el resto.
+- Las **incidencias y los tickets** se cuentan al momento.
+- La **última consulta** se pregunta al MCP del cliente al abrir la pantalla (`lib/retencion/ultima-consulta.ts`, sin IA, se guarda 5 minutos): con las fuentes que detectó Vigilancia o, si no sirven, con cualquier herramienta que liste llamadas o conversaciones sin argumentos. Se enseña la más reciente entre esa y la que vio Vigilancia; si no se sabe, el motivo.
+- «No pudo contar» en la última revisión es `coverage.verificable = false`: no es lo mismo que cero conversaciones.
 - La **web** sale del correo de empresa del contacto. Un administrador la cambia con el lápiz (`retencion_marca`, SQL en `prisma/CREATE_RETENCION_MARCA.sql`; se crea sola).
 - El **logo** lo lee el servidor de la propia web del cliente (`lib/retencion/marca-logo.ts`): solo https y direcciones públicas, sin servicios de terceros. Se guarda un día en memoria.
 

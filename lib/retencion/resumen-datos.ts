@@ -32,8 +32,9 @@ export async function resumenDeProyectos(ids: string[]): Promise<Map<string, Res
          FROM tickets WHERE project_id::text = ANY($1::text[]) AND status IN ('open','in_progress') GROUP BY 1`,
       ids
     ),
-    filas<{ id: string; n: number; fallo: number }>(
-      `SELECT proyecto_id::text AS id, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE estado IN ('error','bloqueado'))::int AS fallo
+    filas<{ id: string; n: number; fallo: number; pendiente: number }>(
+      `SELECT proyecto_id::text AS id, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE estado IN ('error','bloqueado'))::int AS fallo,
+              COUNT(*) FILTER (WHERE estado = 'pendiente')::int AS pendiente
          FROM retencion_mcp_servers WHERE proyecto_id::text = ANY($1::text[]) GROUP BY 1`,
       ids
     ),
@@ -67,6 +68,7 @@ export async function resumenDeProyectos(ids: string[]): Promise<Map<string, Res
         tickets_urgentes: t?.urgentes ?? 0,
         mcp: m?.n ?? 0,
         mcp_con_fallo: m?.fallo ?? 0,
+        mcp_sin_sesion: m?.pendiente ?? 0,
         ultima_consulta: iso(de(consultas)?.at),
         vigilancia_activa: Boolean(de(config)),
         revision: r
@@ -77,6 +79,8 @@ export async function resumenDeProyectos(ids: string[]): Promise<Map<string, Res
               razones: Array.isArray(r.razones) ? (r.razones as string[]) : [],
               total: r.coverage?.total ?? null,
               revisadas: r.coverage?.revisadas ?? null,
+              verificable: r.coverage?.verificable !== false,
+              motivo: r.coverage?.motivo ?? null,
               avisos: (r.metrics?.incumplen ?? 0) + (r.metrics?.dudosas ?? 0),
             }
           : null,
