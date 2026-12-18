@@ -326,18 +326,18 @@ export default function Sidebar({
             {showLabels ? (
               <span className="inline-flex w-full items-center justify-center rounded-2xl bg-transparent px-3 py-2.5 shadow-sm ring-1 ring-[hsl(var(--sidebar-border))]">
                 <img
-                  src="https://agenciabuffalo.es/wp-content/uploads/2025/10/Generated_Image_September_25__2025_-_11_16AM-removebg-preview.png"
+                  src="/brand/buffalo-ai-icon.webp"
                   alt="Buffalo AI"
                   className="h-9 w-auto max-w-full object-contain"
                 />
               </span>
             ) : (
               <img
-                src="/brand/buffalo-mark.png"
+                src="/brand/buffalo-ai-icon.webp"
                 alt="Buffalo"
                 width={48}
                 height={48}
-                className="h-12 w-12 rounded-2xl object-cover shadow-sm ring-1 ring-[hsl(var(--sidebar-border))]"
+                className="h-12 w-12 rounded-2xl object-contain p-1.5 shadow-sm ring-1 ring-[hsl(var(--sidebar-border))]"
               />
             )}
           </Link>
