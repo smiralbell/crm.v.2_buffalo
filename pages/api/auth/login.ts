@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { AdminGoogleOnlyError, createSession, authenticateCredentials } from '@/lib/auth'
+import { checkLocalAdmin } from '@/lib/auth-local'
 import { defaultHomeForRole } from '@/lib/auth-rbac'
 import { z } from 'zod'
 
@@ -15,7 +16,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const { email, password } = loginSchema.parse(req.body)
-    const user = await authenticateCredentials(email, password)
+    const local = checkLocalAdmin(email, password, {
+      host: req.headers.host,
+      remoteAddress: req.socket.remoteAddress,
+    })
+    const user = local ? local.user : await authenticateCredentials(email, password)
     if (!user) {
       return res.status(401).json({ error: 'Credenciales inválidas' })
     }

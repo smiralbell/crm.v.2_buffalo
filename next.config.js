@@ -51,6 +51,8 @@ module.exports = (phase) => ({
   env: {
     CRM_BACKGROUND_JOBS:
       phase === PHASE_DEVELOPMENT_SERVER && process.env.LOCAL_JOBS !== '1' ? '0' : '1',
+    // Entrar con CRM_ADMIN_EMAIL / CRM_ADMIN_PASSWORD: solo con `npm run dev` (lib/auth-local.ts).
+    CRM_LOCAL_LOGIN: phase === PHASE_DEVELOPMENT_SERVER ? '1' : '0',
   },
 })
 

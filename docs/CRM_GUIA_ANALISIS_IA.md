@@ -46,7 +46,7 @@ Sin onboarding configurado válido, un proyecto **no** debe contar como Buffalo 
 
 | Rol | Origen | Home | Ve principalmente |
 |-----|--------|------|-------------------|
-| `admin` | Env `CRM_ADMIN_EMAIL` / `CRM_ADMIN_PASSWORD` (id lógico 0) o `crm_users.role=admin` | `/dashboard` | Todo |
+| `admin` | `crm_users.role=admin` con Google; solo en local (`npm run dev`), env `CRM_ADMIN_EMAIL` / `CRM_ADMIN_PASSWORD` (id lógico 0) | `/dashboard` | Todo |
 | `developer` | `crm_users` | `/developer` | Proyectos asignados, tickets, retención (guía/KPIs), facturas freelance |
 | `comercial` | `crm_users` | `/comercial` | Cold calling, pipeline cold call, reuniones, facturas freelance |
 

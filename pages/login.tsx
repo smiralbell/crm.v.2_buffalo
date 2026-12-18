@@ -75,7 +75,11 @@ export default function Login() {
       <Card className="w-full max-w-md rounded-3xl border-border shadow-sm bg-card">
         <CardHeader className="space-y-1">
           <CardTitle className="text-2xl font-bold tracking-tight text-foreground">CRM Buffalo</CardTitle>
-          <CardDescription>Admins: con Google · Equipo: con email y contraseña</CardDescription>
+          <CardDescription>
+            {process.env.CRM_LOCAL_LOGIN === '1'
+              ? 'En local: entra con CRM_ADMIN_EMAIL y CRM_ADMIN_PASSWORD de tu .env'
+              : 'Admins: con Google · Equipo: con email y contraseña'}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <Button
