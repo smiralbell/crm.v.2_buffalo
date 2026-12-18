@@ -44,7 +44,7 @@ child.stdout.on('data', (chunk) => {
   }
 })
 
-/** De una en una, para no saturar el equipo ni frenar lo que se esté abriendo a mano. */
+/** De una en una y con una pausa entre medias, para dar paso a lo que se esté abriendo a mano. */
 async function warmUp() {
   const start = Date.now()
   for (const page of PAGES) {
@@ -54,6 +54,7 @@ async function warmUp() {
     } catch {
       // Una pantalla que falla al prepararse mostrará su error al abrirla.
     }
+    await new Promise((resolve) => setTimeout(resolve, 1000))
   }
   console.log(` ✓ Pantallas del menú listas en ${Math.round((Date.now() - start) / 1000)} s`)
 }
