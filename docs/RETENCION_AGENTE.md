@@ -19,6 +19,18 @@ Una caja por proyecto (logo, empresa, web, estado y cifras) o, si se elige, una 
 - «No pudo contar» en la última revisión es `coverage.verificable = false`: no es lo mismo que cero conversaciones.
 - La **web** sale del correo de empresa del contacto. Un administrador la cambia con el lápiz (`retencion_marca`, SQL en `prisma/CREATE_RETENCION_MARCA.sql`; se crea sola).
 - El **logo** lo lee el servidor de la propia web del cliente (`lib/retencion/marca-logo.ts`): solo https y direcciones públicas, sin servicios de terceros. Se guarda un día en memoria.
+- **MCP único** (botón de la portada, solo admin): un solo servidor MCP que reúne el MCP de todos los clientes en producción, para conectarlo una vez en ChatGPT, Claude o Cursor. Ver más abajo.
+
+## MCP único de clientes
+
+Un servidor MCP propio del CRM (`/api/mcp/clientes/<token>`, Streamable HTTP sin sesión) que publica las herramientas de todos los MCP de clientes conectados en Retención.
+
+- **Qué entra**: cada fila de `retencion_mcp_servers` con `estado = 'conectado'` de un proyecto en producción, sin las herramientas apagadas en ese proyecto. Las que están pendientes de iniciar sesión, con error o bloqueadas no salen (salen en `listar_clientes` con el motivo).
+- **Nombres**: cada herramienta lleva delante el cliente (su empresa, sin tildes): `prestapro__listar_llamadas`, `preico__listar_leads`, `elias_y_munoz__resumen`. Si un cliente tiene varios MCP se añade el nombre del conector. Además hay `listar_clientes`.
+- **Solo lectura**: cada llamada pasa por `callMcpTool`, que vuelve a comprobar en vivo que el MCP del cliente sigue siendo de solo lectura, y se reutiliza la conexión y el ritmo de cada cliente. Todas las herramientas se publican con `readOnlyHint: true`.
+- **Acceso**: un enlace secreto. El token va en la URL (ChatGPT y Claude solo piden la URL) o en `Authorization: Bearer <token>` llamando a `/api/mcp/clientes`. Se guarda cifrado y con su huella SHA-256 en `retencion_mcp_unificado` (una fila, SQL en `prisma/CREATE_RETENCION_MCP_UNIFICADO.sql`; se crea sola), con el último uso y el número de consultas. «Cambiar enlace» invalida el anterior al momento; «Desactivar» borra la fila.
+- **Conectarlo**: en ChatGPT, Ajustes → Aplicaciones y conectores → Ajustes avanzados → modo desarrollador → Crear, con la URL y «Sin autenticación». En Claude, Ajustes → Conectores → Añadir conector personalizado.
+- Código: `lib/retencion/mcp/unificado.ts` (servidor y nombres, con test), `unificado-store.ts` (enlace y lista), `unificado-http.ts` (entrada HTTP), `pages/api/retencion/mcp-unificado.ts` (pantalla) y `components/retencion/McpUnificado.tsx`.
 
 ## Modelo mental (3 fases)
 

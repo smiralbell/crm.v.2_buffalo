@@ -4,6 +4,7 @@ import Layout from '@/components/Layout'
 import { useAuth } from '@/components/AuthContext'
 import TutorialButton, { type TutorialStep } from '@/components/marketing/TutorialButton'
 import CajasProyectos, { TONO, type ProyectoCaja } from '@/components/retencion/CajasProyectos'
+import McpUnificado from '@/components/retencion/McpUnificado'
 import TablaProyectos from '@/components/retencion/TablaProyectos'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -93,6 +94,16 @@ const TUTORIAL: TutorialStep[] = [
   {
     title: 'Abrir un proyecto',
     body: <p>Pulsa en cualquier parte de la caja y se abre el proyecto entero: incidencias, tickets, sistema y MCP.</p>,
+  },
+  {
+    title: 'MCP único (solo administradores)',
+    body: (
+      <>
+        <p>El botón <b>MCP único</b> da un enlace que reúne el MCP de todos los clientes. Lo pegas una vez en ChatGPT o Claude y preguntas por cualquiera: «¿cuántas llamadas tuvo PrestaPro ayer?».</p>
+        <p>Cada herramienta lleva delante el cliente (por ejemplo <code>preico__listar_leads</code>). Solo entran los MCP conectados y nunca se escribe nada: todo es de lectura.</p>
+        <p>El enlace es la contraseña. Si se filtra, pulsa <b>Cambiar enlace</b> y el anterior deja de funcionar al momento.</p>
+      </>
+    ),
   },
   {
     title: 'El logo y la web',
@@ -253,6 +264,7 @@ export default function RetencionPage() {
                   </button>
                 ))}
               </div>
+              {isAdmin && <McpUnificado />}
               {tutorial}
             </div>
             {vista === 'tabla' ? (

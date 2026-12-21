@@ -51,6 +51,7 @@ Sin el paso 2 no se borra nada. El token caduca en 10 minutos.
 - demos, invoices, finances
 - crm_users, retencion_agent_configs, retencion_monthly_reports
 - portada de Retención (/retencion): estado de cada cliente en producción según retencion_incidents, tickets y la última retencion_vig_runs; su web, en retencion_marca (si no hay fila, la del correo de empresa del contacto)
+- MCP de clientes: retencion_mcp_servers (uno o más por proyecto, solo lectura). El «MCP único» (/api/mcp/clientes/<token>) los reúne para ChatGPT o Claude; su enlace está cifrado en retencion_mcp_unificado: no lo leas ni lo cambies por SQL, se gestiona en Retención → MCP único
 
 ## Modelo de negocio
 ENG1 Marketing → ENG2 Onboarding → ENG3 Proyectos (es_buffalo) → ENG4 Retención (mensualidad)

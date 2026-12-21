@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuthAPI, type AuthUser } from '@/lib/auth'
 import { getPool } from '@/lib/db'
 import { getAccessibleProjectIds } from '@/lib/project-access'
+import { leerMcpUnificado } from '@/lib/retencion/mcp/unificado-store'
 import { envStatus, mcpStatus, syncStatus, webhookStatus, type HelpMcp, type HelpStatus, type HelpStatusResponse } from '@/lib/help/status'
 import { getMetaAdsConfig, getMetaPageConfig } from '@/lib/integrations/meta/config'
 import { hasGmailScope, hasSearchConsoleScope } from '@/lib/integrations/google/oauth'
@@ -96,7 +97,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
 
   const meta = getMetaAdsConfig()
   const page = getMetaPageConfig()
-  const [google, bank, instagram, zernio, warmbly, warmblyLast, mcps] = await Promise.all([
+  const [google, bank, instagram, zernio, warmbly, warmblyLast, mcps, unico] = await Promise.all([
     googleStatus(),
     bankStatus(),
     safe(async () => syncStatus(await getInstagramStatus()), envStatus(false)),
@@ -104,6 +105,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
     safe(async () => syncStatus(await getWarmblyStatus()), envStatus(false)),
     safe(async () => (await listWarmblyWebhookCalls(1))[0] ?? null, null),
     clientMcps(user),
+    safe(leerMcpUnificado, null),
   ])
 
   const status: Record<string, HelpStatus> = {
@@ -138,6 +140,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
     github: envStatus(env('GITHUB_TOKEN')),
     cdmon: envStatus(env('CDMON_FTP_HOST', 'CDMON_FTP_USER')),
     webforms: envStatus(env('WEBFORM_ALLOWED_ORIGINS'), 'Formularios web aceptados'),
+    mcp_unico: unico
+      ? { estado: 'ok', detalle: unico.ultimo_uso ? `Enlace activo · último uso ${new Date(unico.ultimo_uso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })}` : 'Enlace activo, todavía sin usar' }
+      : { estado: 'off', detalle: 'Sin enlace: créalo en Retención → MCP único' },
     // Funciona sin variable (usa el dominio del CRM), pero así el cliente vería la entrada al CRM.
     paginas_html:
       env('FORMS_PUBLIC_HOST') || env('NEXT_PUBLIC_FORMS_BASE_URL') || env('FORMS_BASE_URL')
