@@ -2,7 +2,9 @@ import { prisma } from '@/lib/prisma'
 import { query } from '@/lib/db'
 import { loadExpenseTransactionsForPeriod } from '@/lib/finance/expense-sources'
 import { detectRecurringExpenses, recurringOpsMonthly } from '@/lib/finance/recurring-expenses'
-import { periodBounds, listRecentPeriods } from '@/lib/leads/analytics'
+import { rangeBounds } from '@/lib/leads/analytics'
+import { toIsoDay, type DateRange } from '@/lib/marketing/date-range'
+import { timelineWindow } from '@/lib/finance/timeline-window'
 import {
   CLIENT_INVOICE_WHERE,
   FISCAL_INVOICE_WHERE,
@@ -13,12 +15,9 @@ import type {
   FinanceDashboardAnalytics,
   FinanceMonthPoint,
   ProjectMoneyBucket,
-  PipelineOpenDeal,
 } from '@/lib/finance/dashboard-analytics.types'
 
 export type { FinanceDashboardAnalytics } from '@/lib/finance/dashboard-analytics.types'
-export { currentFinancePeriod } from '@/lib/finance/dashboard-analytics.types'
-export { listRecentPeriods }
 
 function money(n: unknown): number {
   const v = Number(n)
@@ -64,8 +63,8 @@ async function sumInvoiced(start: Date, end: Date): Promise<number> {
 }
 
 async function sumBankOutflows(start: Date, end: Date): Promise<number> {
-  const startStr = start.toISOString().slice(0, 10)
-  const endStr = end.toISOString().slice(0, 10)
+  const startStr = toIsoDay(start)
+  const endStr = toIsoDay(end)
   try {
     const { rows } = await query<{ total: string }>(
       `SELECT COALESCE(SUM(ABS(amount)), 0)::text AS total
@@ -80,8 +79,8 @@ async function sumBankOutflows(start: Date, end: Date): Promise<number> {
 }
 
 async function sumMensualidadCobrada(start: Date, end: Date): Promise<number> {
-  const startStr = start.toISOString().slice(0, 10)
-  const endStr = end.toISOString().slice(0, 10)
+  const startStr = toIsoDay(start)
+  const endStr = toIsoDay(end)
   try {
     const { rows } = await query<{ total: string }>(
       `SELECT COALESCE(SUM(amount), 0)::text AS total
@@ -98,8 +97,8 @@ async function sumMensualidadCobrada(start: Date, end: Date): Promise<number> {
 }
 
 async function sumCollected(start: Date, end: Date): Promise<number> {
-  const startStr = start.toISOString().slice(0, 10)
-  const endStr = end.toISOString().slice(0, 10)
+  const startStr = toIsoDay(start)
+  const endStr = toIsoDay(end)
   try {
     const { rows } = await query<{ total: string }>(
       `SELECT COALESCE(SUM(bt.amount), 0)::text AS total
@@ -122,8 +121,6 @@ async function currentClientsPortfolio(): Promise<{
   count: number
   setup_eur: number
   monthly_eur: number
-  avg_setup: number
-  avg_monthly: number
 }> {
   try {
     const rows = await prisma.$queryRawUnsafe<
@@ -146,11 +143,9 @@ async function currentClientsPortfolio(): Promise<{
       count: n,
       setup_eur: setup,
       monthly_eur: mrr,
-      avg_setup: n > 0 ? money(setup / n) : 4500,
-      avg_monthly: n > 0 ? money(mrr / n) : 350,
     }
   } catch {
-    return { count: 0, setup_eur: 0, monthly_eur: 0, avg_setup: 4500, avg_monthly: 350 }
+    return { count: 0, setup_eur: 0, monthly_eur: 0 }
   }
 }
 
@@ -231,18 +226,19 @@ async function recurringMonthly(start: Date, end: Date): Promise<number> {
   }
 }
 
-async function buildTimeline(count = 12): Promise<FinanceMonthPoint[]> {
-  const now = new Date()
-  const oldest = new Date(now.getFullYear(), now.getMonth() - (count - 1), 1)
-  const startStr = oldest.toISOString().slice(0, 10)
-  const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999)
-  const endStr = endOfMonth.toISOString().slice(0, 10)
+async function buildTimeline(range: DateRange): Promise<FinanceMonthPoint[]> {
+  const months = timelineWindow(range)
+  const [fy, fm] = months[0].split('-').map(Number)
+  const [ly, lm] = months[months.length - 1].split('-').map(Number)
+  const oldest = new Date(fy, fm - 1, 1)
+  const startStr = toIsoDay(oldest)
+  const endOfMonth = new Date(ly, lm, 0, 23, 59, 59, 999)
+  const endStr = toIsoDay(endOfMonth)
 
   const emptyMonths = new Map<string, FinanceMonthPoint>()
-  for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-    const label = d.toLocaleDateString('es-ES', { month: 'short', year: '2-digit' })
+  for (const value of months) {
+    const [y, m] = value.split('-').map(Number)
+    const label = new Date(y, m - 1, 1).toLocaleDateString('es-ES', { month: 'short', year: '2-digit' })
     emptyMonths.set(value, {
       period: value,
       label: label.charAt(0).toUpperCase() + label.slice(1),
@@ -325,97 +321,9 @@ async function buildTimeline(count = 12): Promise<FinanceMonthPoint[]> {
   return Array.from(emptyMonths.values())
 }
 
-/** Etapas comerciales abiertas / pendientes de cobro */
-const OPEN_PIPELINE_STAGES = [
-  'REUNIÓN',
-  'PROPUESTA ENVIADA',
-  'PROPUESTA CREADA',
-  'NEGOCIANDO',
-  'CONTRATO FIRMADO',
-  'FACTURA EMITIDA',
-  'ACEPTADO',
-]
-
-async function loadOpenPipelineDeals(avgMonthly: number): Promise<PipelineOpenDeal[]> {
-  try {
-    const rows = await prisma.$queryRawUnsafe<
-      {
-        card_id: string
-        stage: string
-        amount: number | null
-        entity_id: string
-        contact_id: number | null
-        name: string | null
-        empresa: string | null
-        lead_valor: number | null
-        setup_fee: number | null
-        monthly_fee: number | null
-      }[]
-    >(
-      `
-      SELECT DISTINCT ON (COALESCE(c.id::text, pc.entity_id))
-        pc.id::text AS card_id,
-        pc.stage,
-        pc.amount::float8 AS amount,
-        pc.entity_id,
-        c.id AS contact_id,
-        COALESCE(NULLIF(TRIM(c.nombre), ''), 'Sin nombre') AS name,
-        NULLIF(TRIM(c.empresa), '') AS empresa,
-        l.valor::float8 AS lead_valor,
-        p.setup_fee_eur::float8 AS setup_fee,
-        p.monthly_fee_eur::float8 AS monthly_fee
-      FROM pipeline_cards pc
-      LEFT JOIN contacts c
-        ON c.id::text = pc.entity_id
-       AND (pc.entity_type = 'contact' OR pc.entity_type IS NULL OR pc.entity_type = '')
-      LEFT JOIN leads l ON l.contact_id = c.id
-      LEFT JOIN proyectos p ON p.lead_id = l.id
-      WHERE pc.deleted_at IS NULL
-        AND pc.stage = ANY($1::text[])
-      ORDER BY
-        COALESCE(c.id::text, pc.entity_id),
-        CASE pc.stage
-          WHEN 'FACTURA EMITIDA' THEN 1
-          WHEN 'CONTRATO FIRMADO' THEN 2
-          WHEN 'ACEPTADO' THEN 3
-          WHEN 'NEGOCIANDO' THEN 4
-          WHEN 'PROPUESTA ENVIADA' THEN 5
-          WHEN 'PROPUESTA CREADA' THEN 6
-          WHEN 'REUNIÓN' THEN 7
-          ELSE 8
-        END,
-        COALESCE(pc.amount, p.setup_fee_eur, l.valor, 0) DESC
-      `,
-      OPEN_PIPELINE_STAGES
-    )
-
-    return rows.map((r) => {
-      const setup = money(r.setup_fee ?? r.amount ?? r.lead_valor ?? 0)
-      const monthly = money(r.monthly_fee ?? avgMonthly)
-      return {
-        card_id: r.card_id,
-        contact_id: r.contact_id,
-        name: r.name || 'Sin nombre',
-        empresa: r.empresa,
-        stage: r.stage,
-        setup_eur: setup,
-        monthly_eur: monthly,
-        has_price: setup > 0,
-      }
-    })
-  } catch (err) {
-    console.warn('[finance/dashboard-analytics] pipeline_open failed', err)
-    return []
-  }
-}
-
-/**
- * Analítica financiera para el dashboard (mes YYYY-MM).
- */
-export async function getFinanceDashboardAnalytics(
-  period: string
-): Promise<FinanceDashboardAnalytics> {
-  const { start, end, label } = periodBounds(period)
+/** Analítica financiera del dashboard para un rango de días (ambos incluidos). */
+export async function getFinanceDashboardAnalytics(range: DateRange): Promise<FinanceDashboardAnalytics> {
+  const { start, end, label } = rangeBounds(range)
 
   const [
     bank_balance_eur,
@@ -438,14 +346,12 @@ export async function getFinanceDashboardAnalytics(
     projectBucket({ mode: 'finished', start, end }),
     sumMensualidadCobrada(start, end),
     recurringMonthly(start, end),
-    buildTimeline(12),
+    buildTimeline(range),
   ])
 
-  const pipeline_open = await loadOpenPipelineDeals(portfolio.avg_monthly)
-
   return {
-    period,
-    period_label: label.charAt(0).toUpperCase() + label.slice(1),
+    range,
+    period_label: label,
     kpis: {
       bank_balance_eur,
       invoiced_eur,
@@ -460,10 +366,5 @@ export async function getFinanceDashboardAnalytics(
       recurring_expenses_eur,
     },
     timeline,
-    averages: {
-      avg_setup_eur: portfolio.avg_setup,
-      avg_monthly_eur: portfolio.avg_monthly,
-    },
-    pipeline_open,
   }
 }

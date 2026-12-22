@@ -91,6 +91,11 @@ export interface AnnualGoalDetail {
   remaining_amount: number
   remaining_pct: number
   months_remaining: number
+  year: number
+  /** Días que faltan para el 31 de diciembre (0 = hoy es el último día) */
+  days_remaining: number
+  /** Parte del año ya pasada, 0-100: la marca «hoy» de la barra */
+  year_elapsed_pct: number
   required_monthly_avg: number
   monthly_target_even: number
   invoiced_this_month: number

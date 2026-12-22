@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { requireAuth } from '@/lib/auth'
 import Layout from '@/components/Layout'
 import { listOpsAlertMessages, type OpsAlertMessage } from '@/lib/ops-alerts-store'
-import { OpsAlertRow } from '@/components/crm/DashboardAlertsPanel'
+import { OpsAlertRow } from '@/components/crm/OpsAlertRow'
 import PushNotificationsCard from '@/components/PushNotificationsCard'
 import { Bell, ChevronLeft, ChevronRight } from 'lucide-react'
 

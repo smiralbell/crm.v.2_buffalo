@@ -3,7 +3,7 @@
  * Fechas en formato YYYY-MM-DD y en hora local, igual que el resto de Meta Ads.
  */
 
-export type RangePreset = '7d' | '30d' | '90d' | 'mes' | 'mes_anterior' | 'mes_entero' | 'mes_siguiente' | 'prox_30d' | 'custom'
+export type RangePreset = '7d' | '30d' | '90d' | 'mes' | 'mes_anterior' | 'mes_entero' | 'mes_siguiente' | 'prox_30d' | 'ano' | 'ano_anterior' | 'custom'
 
 export type DateRange = { since: string; until: string }
 
@@ -13,6 +13,13 @@ export const RANGE_PRESETS: { id: Exclude<RangePreset, 'custom'>; label: string 
   { id: '90d', label: 'Últimos 90 días' },
   { id: 'mes', label: 'Este mes' },
   { id: 'mes_anterior', label: 'Mes anterior' },
+]
+
+/** Dashboard: los mismos atajos y, además, años enteros */
+export const DASHBOARD_PRESETS: { id: Exclude<RangePreset, 'custom'>; label: string }[] = [
+  ...RANGE_PRESETS,
+  { id: 'ano', label: 'Este año' },
+  { id: 'ano_anterior', label: 'Año anterior' },
 ]
 
 /** Planificación mira hacia delante: mes entero, el siguiente o los próximos 30 días */
@@ -61,6 +68,10 @@ export function presetRange(preset: Exclude<RangePreset, 'custom'>, today = new 
       return { since: toIsoDay(new Date(today.getFullYear(), today.getMonth() + 1, 1)), until: toIsoDay(new Date(today.getFullYear(), today.getMonth() + 2, 0)) }
     case 'prox_30d':
       return { since: t, until: shift(t, 29) }
+    case 'ano':
+      return { since: `${today.getFullYear()}-01-01`, until: t }
+    case 'ano_anterior':
+      return { since: `${today.getFullYear() - 1}-01-01`, until: `${today.getFullYear() - 1}-12-31` }
     case 'mes_anterior':
       return {
         since: toIsoDay(new Date(today.getFullYear(), today.getMonth() - 1, 1)),

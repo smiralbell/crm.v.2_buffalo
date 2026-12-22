@@ -62,7 +62,7 @@ Developers solo ven proyectos en `crm_user_projects` (salvo admin = todos).
 
 | Menú | Ruta | Qué hace |
 |------|------|----------|
-| Dashboard | `/dashboard` | KPIs globales: leads, pipeline, facturas, ingresos |
+| Dashboard | `/dashboard` | Objetivo anual, objetivos del equipo (`objetivos_equipo`, `objetivos_equipo_tareas`), analítica financiera y de leads por fechas, embudo de ventas |
 | Leads | `/leads` | Listado/CRUD leads + diálogo editar |
 | Finanzas ▾ Resumen | `/finances` | Executive summary, banco, gráficos |
 | Finanzas ▾ Facturas | `/invoices` | Facturas cliente Buffalo |

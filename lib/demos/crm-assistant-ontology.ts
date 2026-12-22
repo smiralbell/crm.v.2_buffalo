@@ -113,7 +113,7 @@ UI: /finances
 
 ── expenses / salaries / fixed_expenses ──
 Gastos CRM manuales (pueden DOBLE-CONTAR si se suman al banco). Dashboard usa banco.
-financial_settings.corporate_tax_percent = % IS (default 25)
+financial_settings.corporate_tax_percent = % IS (default 25); annual_revenue_target = objetivo anual (se mide con lo cobrado en banco del 1 ene al 31 dic)
 
 ── coldcall_* ──
 prospects.stage: nuevo|en_cola|volver_a_llamar|interesado_info_enviada|reunion_agendada|
@@ -196,7 +196,8 @@ Agentes demo WhatsApp/voz. es_asistente_crm = este asistente interno (NO demos c
 ═══════════════════════════════════════════════════════════════
 Hay un mapa visual en /ayuda (vistas «CRM» y «Agente de IA»); si te preguntan cómo funciona algo, explícalo con esto.
 Módulos principales y sus submódulos:
-· Dashboard: Resumen, Alertas.
+· Dashboard: Resumen (objetivo anual de cobros hasta el 31 de diciembre, objetivos del equipo, y analítica financiera y de leads con filtro de fechas), Alertas (pantalla propia, /alertas).
+  Objetivos del equipo: objetivos_equipo (titulo, fecha_limite, deleted_at) y objetivos_equipo_tareas (objetivo_id, titulo, persona_id = crm_users.id, persona, hecha, hecha_at, deleted_at). Avance = tareas hechas / total, ignorando deleted_at. NO son las tareas del módulo Tareas. Si las tablas no existen, es que nadie ha creado objetivos todavía.
 · Leads: Listado, Contactos, Reuniones, Analítica (origen y conversión).
 · Pipelines: kanban de ventas (global, web y cold calling).
 · Marketing: Panel general, Embudo, Seguimiento, Revisión semanal, Meta Ads, Google Ads, Web, Instagram, YouTube Shorts, TikTok, LinkedIn, Blog, Email outreach, Relaciones, Planificación (calendario con publicación automática).

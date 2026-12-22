@@ -1,11 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuthAPI } from '@/lib/auth'
-import {
-  getFinanceDashboardAnalytics,
-  listRecentPeriods,
-} from '@/lib/finance/dashboard-analytics'
-import { currentFinancePeriod } from '@/lib/finance/dashboard-analytics.types'
+import { getFinanceDashboardAnalytics } from '@/lib/finance/dashboard-analytics'
+import { presetRange, rangeFromParams } from '@/lib/marketing/date-range'
 
+/** GET ?since=YYYY-MM-DD&until=YYYY-MM-DD (sin rango: este mes hasta hoy). */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
     await requireAuthAPI(req, res)
@@ -17,17 +15,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: 'Method not allowed' })
   }
 
-  const period =
-    typeof req.query.period === 'string' && /^\d{4}-\d{2}$/.test(req.query.period)
-      ? req.query.period
-      : currentFinancePeriod()
-
   try {
-    const data = await getFinanceDashboardAnalytics(period)
-    return res.status(200).json({
-      ...data,
-      periods: listRecentPeriods(12),
-    })
+    const range = rangeFromParams(req.query.since, req.query.until) ?? presetRange('mes')
+    return res.status(200).json(await getFinanceDashboardAnalytics(range))
   } catch (err) {
     console.error('[api/finance/dashboard-analytics]', err)
     return res.status(500).json({ error: 'Error cargando analítica financiera' })

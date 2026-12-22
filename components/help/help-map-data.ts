@@ -40,6 +40,7 @@ import {
   Video,
   Workflow,
   type LucideIcon,
+  Target,
 } from 'lucide-react'
 
 /**
@@ -116,10 +117,10 @@ const BRAND = {
 const CRM_NODES: MapNode[] = [
   // Módulos (anillo interior)
   {
-    id: 'm-dashboard', label: 'Dashboard', sub: 'resumen y alertas', group: 'principales', ring: 1,
+    id: 'm-dashboard', label: 'Dashboard', sub: 'resumen y objetivos', group: 'principales', ring: 1,
     logo: { icon: LayoutDashboard, color: BRAND.buffalo },
-    what: 'La foto del negocio: ingresos, leads, proyectos y las alertas de operaciones.',
-    data: ['Lee de leads, facturas, proyectos y banco', 'Alertas de operaciones y recordatorios'],
+    what: 'La foto del negocio: objetivo anual, objetivos del equipo y analítica de finanzas y leads entre las fechas que elijas.',
+    data: ['Lee de leads, facturas, proyectos y banco', 'Guarda los objetivos del equipo con sus tareas y fecha límite', 'Alertas de operaciones en su propia pantalla'],
     href: '/dashboard', links: ['enable_banking', 'push'],
   },
   {
@@ -426,6 +427,7 @@ function sub(
 
 const CRM_SUBS: MapNode[] = [
   sub('s-resumen', 'm-dashboard', 'Resumen', 'foto del negocio', LayoutDashboard, '/dashboard', 'Ingresos, leads, proyectos y banco de un vistazo.', ['Lee de leads, facturas, proyectos y banco']),
+  sub('s-objetivos', 'm-dashboard', 'Objetivos del equipo', 'planes con tareas', Target, '/dashboard#objetivos-equipo', 'Planes del equipo con título, fecha límite y tareas asignadas; cada tarea tachada hace avanzar el objetivo.', ['Solo los ven los administradores', 'Son independientes de las tareas del módulo Tareas']),
   sub('s-alertas', 'm-dashboard', 'Alertas', 'operaciones', AlertTriangle, '/alertas', 'Alertas de operaciones y recordatorios del sistema.', ['También llegan por Telegram y notificaciones push'], ['telegram', 'push']),
 
   sub('s-leads', 'm-leads', 'Listado', 'leads y estados', Users, '/leads', 'Todos los leads con su estado, notas, correos e historial.', ['Contacto 1:1 con lead', 'Estado frío → cerrado']),

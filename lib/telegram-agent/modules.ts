@@ -116,6 +116,8 @@ export const AGENT_MODULES: AgentModule[] = [
       'project_dev_onboarding_docs',
       'developer_assignments',
       'crm_user_projects',
+      'objetivos_equipo',
+      'objetivos_equipo_tareas',
       'project_audits',
       'engranaje5_data',
       'engranaje5_kpis',
@@ -135,7 +137,12 @@ export const AGENT_MODULES: AgentModule[] = [
   - Subtareas: los pasos de una tarea, cada uno con su explicación. Se gestionan con tareas_subtareas.
   - Estados: pendiente, en_curso, validacion (validación por Buffalo), hecha. "Retirar" o "quitar de en medio" una tarea = moverla a hecha o borrarla; si no está claro, pregunta.
   - Borrar: tareas_borrar (pasa por la doble confirmación del socio).
-  - La tabla tasks es otra cosa (tareas comerciales antiguas): no la uses para esto.`,
+  - La tabla tasks es otra cosa (tareas comerciales antiguas): no la uses para esto.
+- OBJETIVOS DEL EQUIPO (Dashboard → Objetivos del equipo; no confundir con el objetivo anual de facturación, que es de Finanzas): objetivos_equipo (titulo, fecha_limite) y sus tareas en objetivos_equipo_tareas (objetivo_id, titulo, persona_id = crm_users.id, persona = su nombre, hecha). Avance = hechas / total con deleted_at IS NULL.
+  - Tachar: hecha = true y hecha_at = NOW(); destachar: hecha = false y hecha_at = NULL.
+  - Crear: título y fecha límite son obligatorios; si falta la fecha, pregúntala. Al asignar, guarda persona_id y persona.
+  - Borrar: nunca DELETE; pide confirmación y pon deleted_at = NOW() (se deshace poniéndolo a NULL).
+  - No son tareas del módulo Tareas: tareas_* no las ve. Si las tablas no existen, es que nadie ha abierto todavía los objetivos.`,
   },
   {
     key: 'finanzas',

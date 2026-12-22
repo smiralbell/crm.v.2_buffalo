@@ -4,13 +4,6 @@ import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -21,16 +14,12 @@ import {
   CHANNEL_COLORS,
   type ChannelBreakdownRow,
   type ChannelRentabilityInsight,
-  type ColdCallFunnel,
   type LeadListItem,
   type LeadsAnalytics,
-  currentPeriod,
 } from '@/lib/leads/analytics.types'
 import {
   BadgeCheck,
   Calendar,
-  ChevronDown,
-  Phone,
   TrendingUp,
   Users,
   UserCheck,
@@ -38,6 +27,8 @@ import {
   ExternalLink,
   Trophy,
 } from 'lucide-react'
+import AnalyticsPanelShell from '@/components/crm/AnalyticsPanelShell'
+import { periodOfRange, presetRange, type DateRange, type RangePreset } from '@/lib/marketing/date-range'
 import ChannelCostsEditor from '@/components/leads/ChannelCostsEditor'
 
 const LeadsTimelineChart = dynamic(() => import('@/components/leads/LeadsTimelineChart'), {
@@ -49,10 +40,6 @@ const LeadsChannelBarChart = dynamic(() => import('@/components/leads/LeadsChann
   ssr: false,
   loading: () => <div className="h-56 animate-pulse rounded-xl bg-gray-100" />,
 })
-
-type ApiResponse = LeadsAnalytics & {
-  periods: { value: string; label: string }[]
-}
 
 type ListModal = {
   title: string
@@ -70,40 +57,19 @@ function pctLabel(n: number) {
   return `${n.toLocaleString('es-ES', { maximumFractionDigits: 1 })}%`
 }
 
-function KpiCard({
-  label,
-  value,
-  hint,
-  icon: Icon,
-  onClick,
-}: {
-  label: string
-  value: string
-  hint?: string
-  icon: React.ElementType
-  onClick?: () => void
-}) {
-  const clickable = Boolean(onClick)
+function KpiCard({ label, value, icon: Icon, onClick }: { label: string; value: string; icon: React.ElementType; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={!clickable}
-      className={`rounded-2xl border border-gray-200 bg-white p-5 text-left w-full transition-all ${
-        clickable
-          ? 'hover:border-gray-300 hover:shadow-sm cursor-pointer'
-          : 'cursor-default'
-      }`}
+      title="Ver el listado"
+      className="w-full rounded-2xl bg-gray-50 p-4 text-left transition-colors hover:bg-gray-100"
     >
-      <div className="flex items-center justify-between gap-2 mb-3">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">{label}</p>
-        <Icon className="h-4 w-4 text-gray-400" />
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-gray-500">{label}</p>
+        <Icon className="h-4 w-4 shrink-0 text-gray-400" />
       </div>
-      <p className="text-3xl font-bold text-gray-900 tracking-tight">{value}</p>
-      {hint && <p className="text-xs text-gray-500 mt-1.5">{hint}</p>}
-      {clickable && (
-        <p className="text-[11px] text-gray-400 mt-2">Clic para ver listado →</p>
-      )}
+      <p className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">{value}</p>
     </button>
   )
 }
@@ -163,49 +129,27 @@ function LeadListDialog({
   )
 }
 
-export default function LeadsAnalyticsPanel({
-  period: periodProp,
-  onPeriodChange,
-  hidePeriodSelect = false,
-  defaultOpen = true,
-}: {
-  /** Si se pasa, el panel usa este mes (p. ej. toolbar de Marketing). */
-  period?: string
-  onPeriodChange?: (period: string) => void
-  /** Oculta el selector interno cuando el padre ya elige el mes. */
-  hidePeriodSelect?: boolean
-  defaultOpen?: boolean
-} = {}) {
-  const [internalPeriod, setInternalPeriod] = useState(periodProp || currentPeriod())
-  const period = periodProp ?? internalPeriod
-  const setPeriod = (next: string) => {
-    if (periodProp == null) setInternalPeriod(next)
-    onPeriodChange?.(next)
-  }
-
-  useEffect(() => {
-    if (periodProp) setInternalPeriod(periodProp)
-  }, [periodProp])
-
-  const [data, setData] = useState<ApiResponse | null>(null)
+export default function LeadsAnalyticsPanel() {
+  const [preset, setPreset] = useState<RangePreset>('mes')
+  const [range, setRange] = useState<DateRange>(() => presetRange('mes'))
+  const [data, setData] = useState<LeadsAnalytics | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [modal, setModal] = useState<ListModal>(null)
-  const [panelOpen, setPanelOpen] = useState(defaultOpen)
   const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     setError('')
-    fetch(`/api/leads/analytics?period=${encodeURIComponent(period)}`)
+    fetch(`/api/leads/analytics?period=${periodOfRange(range)}&since=${range.since}&until=${range.until}`)
       .then(async (res) => {
         const json = await res.json()
-        if (!res.ok) throw new Error(json.error || 'Error')
+        if (!res.ok) throw new Error(json.error || 'No se pudo cargar la analítica de leads')
         if (!cancelled) setData(json)
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Error')
+        if (!cancelled) setError(e instanceof Error ? e.message : 'No se pudo cargar la analítica de leads')
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -213,181 +157,43 @@ export default function LeadsAnalyticsPanel({
     return () => {
       cancelled = true
     }
-  }, [period, reloadToken])
+  }, [range, reloadToken])
 
-  const periods = data?.periods || []
   const openList = (title: string, items: LeadListItem[], subtitle?: string) => {
     setModal({ title, items, subtitle })
   }
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setPanelOpen((v) => !v)}
-        className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-gray-50/80 transition-colors"
-        aria-expanded={panelOpen}
+    <>
+      <AnalyticsPanelShell
+        title="Analítica de leads"
+        preset={preset}
+        range={range}
+        onRangeChange={(p, r) => {
+          setPreset(p)
+          setRange(r)
+        }}
+        loading={loading && !!data}
+        error={error}
       >
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900">Analítica de leads</h2>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Entrada, agenda, clientes (proyecto, firma o 1ª factura) y cierre
-            {!panelOpen && data
-              ? ` · ${data.kpis.leads_total} leads · ${data.kpis.clients_won} ganados · ${data.kpis.leads_scheduled} en reunión · ${pctLabel(data.kpis.meeting_to_client_pct)} reunión→cliente`
-              : ''}
-          </p>
-        </div>
-        <ChevronDown
-          className={`h-5 w-5 text-gray-400 shrink-0 transition-transform ${
-            panelOpen ? 'rotate-180' : ''
-          }`}
-        />
-      </button>
-
-      {panelOpen && (
-        <div className="space-y-6 px-5 pb-5 sm:px-6 sm:pb-6 border-t border-gray-100 pt-5">
-          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-            <p className="text-xs text-gray-500">
-              Periodo y costes de captación (Meta / Google / Email / Cold calling)
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <ChannelCostsEditor
-                period={period}
-                periodLabel={data?.period_label}
-                onSaved={() => setReloadToken((n) => n + 1)}
-              />
-              {!hidePeriodSelect && (
-                <Select value={period} onValueChange={setPeriod}>
-                  <SelectTrigger className="w-[200px] rounded-xl">
-                    <SelectValue placeholder="Mes" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(periods.length
-                      ? periods
-                      : [{ value: period, label: data?.period_label || period }]
-                    ).map((p) => (
-                      <SelectItem key={p.value} value={p.value}>
-                        {p.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
+        {!data && loading ? (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-24 animate-pulse rounded-2xl bg-gray-100" />
+            ))}
           </div>
-
-          {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-              {error}
+        ) : data ? (
+          <>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <KpiCard label="Leads nuevos" value={String(data.kpis.leads_total)} icon={Users} onClick={() => openList('Leads nuevos', data.lists.leads_total, data.period_label)} />
+              <KpiCard label="En reunión ahora" value={String(data.kpis.leads_scheduled)} icon={Video} onClick={() => openList('Leads en REUNIÓN', data.lists.leads_scheduled, 'Columna REUNIÓN del pipeline general, a día de hoy')} />
+              <KpiCard label="Reuniones hechas" value={String(data.kpis.meetings_total)} icon={Calendar} onClick={() => openList('Reuniones ya celebradas', data.lists.meetings, data.period_label)} />
+              <KpiCard label="Reunión → cliente" value={pctLabel(data.kpis.meeting_to_client_pct)} icon={TrendingUp} onClick={() => openList('De reunión a cliente', data.lists.meeting_to_client, `${data.lists.meeting_to_client.length} de ${data.lists.meetings.length} con reunión hecha`)} />
+              <KpiCard label="Clientes ganados" value={String(data.kpis.clients_won)} icon={UserCheck} onClick={() => openList('Clientes ganados', data.lists.clients_won, data.period_label)} />
+              <KpiCard label="Ganados con reunión" value={pctLabel(data.kpis.won_with_meeting_pct)} icon={Video} onClick={() => openList('Clientes ganados con reunión', data.lists.meeting_to_client)} />
+              <KpiCard label="Clientes cerrados" value={String(data.kpis.clients_closed)} icon={BadgeCheck} onClick={() => openList('Clientes cerrados', data.lists.clients_closed, data.period_label)} />
+              <KpiCard label="Lead → cliente" value={pctLabel(data.kpis.lead_to_client_pct)} icon={TrendingUp} onClick={() => openList('Leads convertidos en clientes', data.lists.converted, `${data.lists.converted.length} de ${data.kpis.leads_total} leads nuevos`)} />
             </div>
-          )}
-
-          {loading && !data ? (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {Array.from({ length: 7 }).map((_, i) => (
-                <div key={i} className="h-28 rounded-2xl bg-gray-100 animate-pulse" />
-              ))}
-            </div>
-          ) : data ? (
-            <>
-              <div>
-                <div className="mb-3">
-                  <p className="text-sm font-semibold text-gray-900">KPIs del mes</p>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Leads creados · etapa Reunión del pipeline · citas ya celebradas
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  <KpiCard
-                    label="Leads del mes"
-                    value={String(data.kpis.leads_total)}
-                    hint="Creados en este mes"
-                    icon={Users}
-                    onClick={() =>
-                      openList('Leads del mes', data.lists.leads_total, data.period_label)
-                    }
-                  />
-                  <KpiCard
-                    label="En reuniones"
-                    value={String(data.kpis.leads_scheduled)}
-                    hint="Columna REUNIÓN · pipeline global"
-                    icon={Video}
-                    onClick={() =>
-                      openList(
-                        'Leads en REUNIÓN',
-                        data.lists.leads_scheduled,
-                        'Misma columna REUNIÓN del pipeline general'
-                      )
-                    }
-                  />
-                  <KpiCard
-                    label="Reuniones hechas"
-                    value={String(data.kpis.meetings_total)}
-                    hint="Calendario ya celebradas"
-                    icon={Calendar}
-                    onClick={() =>
-                      openList(
-                        'Reuniones ya celebradas',
-                        data.lists.meetings,
-                        'Solo citas con fecha/hora pasada en este mes'
-                      )
-                    }
-                  />
-                  <KpiCard
-                    label="Reunión → cliente"
-                    value={pctLabel(data.kpis.meeting_to_client_pct)}
-                    hint="% de leads con reunión hecha que ya son clientes"
-                    icon={TrendingUp}
-                    onClick={() =>
-                      openList(
-                        'De reunión a cliente',
-                        data.lists.meeting_to_client,
-                        `${data.lists.meeting_to_client.length} de ${data.lists.meetings.length} con reunión hecha`
-                      )
-                    }
-                  />
-                  <KpiCard
-                    label="Clientes ganados"
-                    value={String(data.kpis.clients_won)}
-                    hint="Pasaron a cliente este mes: proyecto en marcha, firma o 1ª factura cobrada"
-                    icon={UserCheck}
-                    onClick={() =>
-                      openList('Clientes ganados', data.lists.clients_won)
-                    }
-                  />
-                  <KpiCard
-                    label="Ganados con reunión"
-                    value={pctLabel(data.kpis.won_with_meeting_pct)}
-                    hint="% de ganados del mes con reunión ya celebrada"
-                    icon={Video}
-                    onClick={() =>
-                      openList('Clientes ganados con reunión', data.lists.meeting_to_client)
-                    }
-                  />
-                  <KpiCard
-                    label="Clientes cerrados"
-                    value={String(data.kpis.clients_closed)}
-                    hint="2ª factura + producción acabada (fecha fin)"
-                    icon={BadgeCheck}
-                    onClick={() =>
-                      openList('Clientes cerrados este mes', data.lists.clients_closed)
-                    }
-                  />
-                  <KpiCard
-                    label="Conversión lead → ganado"
-                    value={pctLabel(data.kpis.lead_to_client_pct)}
-                    hint="Leads del mes que ya son clientes (proyecto, firma o pago)"
-                    icon={TrendingUp}
-                    onClick={() =>
-                      openList(
-                        'Leads convertidos en clientes',
-                        data.lists.converted,
-                        `${data.lists.converted.length} de ${data.kpis.leads_total} leads del mes`
-                      )
-                    }
-                  />
-                </div>
-              </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             <div className="rounded-2xl border border-gray-200 bg-white p-5">
@@ -401,10 +207,7 @@ export default function LeadsAnalyticsPanel({
               />
             </div>
             <div className="rounded-2xl border border-gray-200 bg-white p-5">
-              <h3 className="text-sm font-semibold text-gray-900 mb-1">Leads por canal</h3>
-              <p className="text-xs text-gray-500 mb-4">
-                Hover: inversión, €/€ leads, €/€ clientes y ROI
-              </p>
+              <h3 className="text-sm font-semibold text-gray-900 mb-4">Leads por canal</h3>
               <LeadsChannelBarChart
                 rows={data.by_channel}
                 onBarClick={(row) =>
@@ -416,15 +219,19 @@ export default function LeadsAnalyticsPanel({
 
           <BestChannelCard insight={data.best_channel} />
 
-          <ChannelRentabilityTable rows={data.by_channel} />
+          <ChannelRentabilityTable
+            rows={data.by_channel}
+            action={
+              <ChannelCostsEditor
+                period={periodOfRange(range)}
+                triggerLabel="Costes"
+                onSaved={() => setReloadToken((n) => n + 1)}
+              />
+            }
+          />
 
           <ChannelConversionTable
             rows={data.by_channel}
-            onOpen={(title, items, subtitle) => openList(title, items, subtitle)}
-          />
-
-          <ColdCallFunnelCard
-            funnel={data.cold_calling}
             onOpen={(title, items, subtitle) => openList(title, items, subtitle)}
           />
 
@@ -442,10 +249,9 @@ export default function LeadsAnalyticsPanel({
               </ul>
             </div>
           )}
-            </>
-          ) : null}
-        </div>
-      )}
+          </>
+        ) : null}
+      </AnalyticsPanelShell>
 
       <LeadListDialog
         open={Boolean(modal)}
@@ -456,7 +262,7 @@ export default function LeadsAnalyticsPanel({
         subtitle={modal?.subtitle}
         items={modal?.items || []}
       />
-    </div>
+    </>
   )
 }
 
@@ -464,7 +270,7 @@ function BestChannelCard({ insight }: { insight: ChannelRentabilityInsight | nul
   if (!insight) {
     return (
       <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50/80 px-5 py-6 text-sm text-gray-500">
-        Aún no hay datos suficientes para señalar un canal más rentable este mes.
+        Aún no hay datos suficientes para señalar un canal más rentable en estas fechas.
       </div>
     )
   }
@@ -525,27 +331,19 @@ function BestChannelCard({ insight }: { insight: ChannelRentabilityInsight | nul
           </div>
         </div>
       </div>
-      <p className="text-[11px] text-gray-500 mt-4 leading-snug">
-        ROI = (cobrado clientes − inversión) ÷ inversión. €/€ = cobrado ÷ inversión. Inversión:
-        override manual → banco (MKT…) → marketing metrics → email 500 € estimado.
-      </p>
     </div>
   )
 }
 
-function ChannelRentabilityTable({ rows }: { rows: ChannelBreakdownRow[] }) {
-  if (!rows.length) return null
-
+function ChannelRentabilityTable({ rows, action }: { rows: ChannelBreakdownRow[]; action: React.ReactNode }) {
   const fmtRatio = (n: number | null) =>
     n == null ? '—' : `${n.toLocaleString('es-ES', { maximumFractionDigits: 2 })} €`
 
   return (
     <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden">
-      <div className="px-5 py-4 border-b border-gray-100">
+      <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-gray-100">
         <h3 className="text-sm font-semibold text-gray-900">Rentabilidad por canal</h3>
-        <p className="text-xs text-gray-500 mt-0.5">
-          Coste invertido · € ganados por cada € · ROI de leads y de clientes
-        </p>
+        {action}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -606,16 +404,6 @@ function ChannelRentabilityTable({ rows }: { rows: ChannelBreakdownRow[] }) {
           </tbody>
         </table>
       </div>
-      <div className="px-5 py-3 border-t border-gray-100 bg-gray-50/60">
-        <p className="text-[11px] text-gray-500 leading-snug">
-          <strong className="font-semibold text-gray-600">€ / € leads</strong> = valor pipeline ÷
-          inversión · <strong className="font-semibold text-gray-600">€ / € clientes</strong> =
-          cobrado 1ª factura ÷ inversión ·{' '}
-          <strong className="font-semibold text-gray-600">ROI</strong> = (valor − inversión) ÷
-          inversión. Prioridad coste: manual → banco (MKT META/GOOGLE/EMAIL/COLDCALL) → metrics.
-          Web orgánica = 0 €; Meta+Google suman a Web.
-        </p>
-      </div>
     </div>
   )
 }
@@ -630,7 +418,7 @@ function ChannelConversionTable({
   if (!rows.length) {
     return (
       <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-400">
-        No hay leads en este mes
+        No hay leads en estas fechas
       </div>
     )
   }
@@ -639,9 +427,6 @@ function ChannelConversionTable({
     <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden">
       <div className="px-5 py-4 border-b border-gray-100">
         <h3 className="text-sm font-semibold text-gray-900">Conversión por canal</h3>
-        <p className="text-xs text-gray-500 mt-0.5">
-          Clic en un número para ver los nombres
-        </p>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -712,77 +497,5 @@ function ChannelConversionTable({
         </table>
       </div>
     </div>
-  )
-}
-
-function ColdCallFunnelCard({
-  funnel,
-  onOpen,
-}: {
-  funnel: ColdCallFunnel
-  onOpen: (title: string, items: LeadListItem[], subtitle?: string) => void
-}) {
-  if (!funnel.available && funnel.calls === 0 && funnel.leads === 0) {
-    return null
-  }
-
-  return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-5">
-      <div className="flex items-center gap-2 mb-1">
-        <Phone className="h-4 w-4 text-gray-400" />
-        <h3 className="text-sm font-semibold text-gray-900">Embudo Cold calling</h3>
-      </div>
-      <p className="text-xs text-gray-500 mb-4">
-        Llamadas del mes → leads CRM → clientes → cerrados
-      </p>
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <MiniStat label="Llamadas" value={String(funnel.calls)} />
-        <MiniStat label="Reuniones" value={String(funnel.meetings)} />
-        <MiniStat
-          label="Leads CRM"
-          value={String(funnel.leads)}
-          hint={`${pctLabel(funnel.call_to_lead_pct)} de llamadas`}
-          onClick={() => onOpen('Cold calling · Leads CRM', funnel.lead_items)}
-        />
-        <MiniStat
-          label="Ganados"
-          value={String(funnel.clients)}
-          hint={`${pctLabel(funnel.lead_to_client_pct)} de leads · ${pctLabel(funnel.call_to_client_pct)} de llamadas`}
-          onClick={() => onOpen('Cold calling · Ganados', funnel.client_items)}
-        />
-        <MiniStat
-          label="Cerrados"
-          value={String(funnel.closed)}
-          onClick={() => onOpen('Cold calling · Cerrados', funnel.closed_items)}
-        />
-      </div>
-    </div>
-  )
-}
-
-function MiniStat({
-  label,
-  value,
-  hint,
-  onClick,
-}: {
-  label: string
-  value: string
-  hint?: string
-  onClick?: () => void
-}) {
-  const Comp = onClick ? 'button' : 'div'
-  return (
-    <Comp
-      type={onClick ? 'button' : undefined}
-      onClick={onClick}
-      className={`rounded-xl bg-gray-50 border border-gray-100 px-3.5 py-3 text-left w-full ${
-        onClick ? 'hover:border-gray-300 hover:bg-white cursor-pointer transition-colors' : ''
-      }`}
-    >
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">{label}</p>
-      <p className="text-2xl font-bold text-gray-900 mt-1">{value}</p>
-      {hint && <p className="text-[11px] text-gray-500 mt-1 leading-snug">{hint}</p>}
-    </Comp>
   )
 }

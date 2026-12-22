@@ -44,6 +44,14 @@ function paceStatus(delta: number, target: number): 'ahead' | 'behind' | 'on_tra
   return 'on_track'
 }
 
+/** Cuánto hay que cobrar, y cada cuánto, para llegar a la meta antes del 31 de diciembre. */
+export function requiredPace(goal: Pick<AnnualGoalDetail, 'remaining_amount' | 'days_remaining'>): { amount: number; unit: 'mes' | 'semana' | 'total' } {
+  const days = goal.days_remaining + 1 // hoy también cuenta
+  if (days > 60) return { amount: Math.round(goal.remaining_amount / (days / 30.4)), unit: 'mes' }
+  if (days > 7) return { amount: Math.round(goal.remaining_amount / (days / 7)), unit: 'semana' }
+  return { amount: Math.round(goal.remaining_amount), unit: 'total' }
+}
+
 export function buildAnnualGoalDetail(input: {
   ytdInvoiced: number
   invoiced_this_month: number
@@ -104,6 +112,9 @@ export function buildAnnualGoalDetail(input: {
     remaining_amount,
     remaining_pct,
     months_remaining,
+    year: y,
+    days_remaining: Math.max(0, Math.round(daysInYear) - dayOfYear),
+    year_elapsed_pct: Math.round((dayOfYear / daysInYear) * 1000) / 10,
     required_monthly_avg,
     monthly_target_even,
     invoiced_this_month: input.invoiced_this_month,

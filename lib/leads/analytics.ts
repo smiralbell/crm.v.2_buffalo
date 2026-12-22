@@ -571,7 +571,7 @@ function buildSuggestions(input: {
   }
   if (input.kpis.leads_total > 0 && input.kpis.scheduled_pct < 15) {
     tips.push(
-      'Pocos leads agendan reunión este mes. Revisa fricción en Cal.com / follow-up tras formulario o chat.'
+      'Pocos leads agendan reunión. Revisa fricción en Cal.com / follow-up tras formulario o chat.'
     )
   }
   if (input.cold.available && input.cold.calls > 20 && input.cold.call_to_lead_pct < 5) {

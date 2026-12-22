@@ -20,7 +20,6 @@ export default function FinanceTimelineChart({
   data,
 }: {
   data: FinanceMonthPoint[]
-  highlightPeriod?: string
 }) {
   const chartData = data.map((d) => ({
     ...d,

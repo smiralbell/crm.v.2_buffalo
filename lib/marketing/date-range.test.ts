@@ -31,4 +31,9 @@ describe('date-range', () => {
     expect(periodOfRange({ since: '2026-11-03', until: '2026-12-02' })).toBe('2026-12')
     expect(isIsoDay('2026-13-01')).toBe(false)
   })
+
+  it('años enteros del dashboard', () => {
+    expect(presetRange('ano', new Date(2026, 11, 22))).toEqual({ since: '2026-01-01', until: '2026-12-22' })
+    expect(presetRange('ano_anterior', new Date(2026, 11, 22))).toEqual({ since: '2025-01-01', until: '2025-12-31' })
+  })
 })

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, Check, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { PLAN_PRESETS, RANGE_PRESETS, isIsoDay, normalizeRange, presetRange, rangeLabel, toIsoDay, type DateRange, type RangePreset } from '@/lib/marketing/date-range'
+import { DASHBOARD_PRESETS, PLAN_PRESETS, RANGE_PRESETS, isIsoDay, normalizeRange, presetRange, rangeLabel, toIsoDay, type DateRange, type RangePreset } from '@/lib/marketing/date-range'
 import { cn } from '@/lib/utils'
 
 /** Filtro de fechas: atajos (7 días, 30 días…) y rango personalizado. */
@@ -13,14 +13,17 @@ export default function DateRangeFilter({
   range,
   onChange,
   planning,
+  dashboard,
 }: {
   preset: RangePreset
   range: DateRange
   onChange: (preset: RangePreset, range: DateRange) => void
   /** Atajos hacia delante (Planificación) */
   planning?: boolean
+  /** Dashboard: añade años enteros y, en móvil, el panel sale desde abajo */
+  dashboard?: boolean
 }) {
-  const presets = planning ? PLAN_PRESETS : RANGE_PRESETS
+  const presets = planning ? PLAN_PRESETS : dashboard ? DASHBOARD_PRESETS : RANGE_PRESETS
   const [open, setOpen] = useState(false)
   const [since, setSince] = useState(range.since)
   const [until, setUntil] = useState(range.until)
@@ -64,7 +67,12 @@ export default function DateRangeFilter({
       </button>
 
       {open && (
-        <div className="absolute left-0 top-11 z-40 flex w-[min(92vw,460px)] sm:left-auto sm:right-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl sm:flex-row">
+        <div
+          className={cn(
+            'flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-11 sm:z-40 sm:w-[min(92vw,460px)] sm:flex-row',
+            dashboard ? 'fixed inset-x-3 bottom-3 z-[60] max-h-[85dvh] overflow-y-auto' : 'absolute left-0 top-11 z-40 w-[min(92vw,460px)]'
+          )}
+        >
           <div className="border-b border-gray-100 p-2 sm:w-44 sm:border-b-0 sm:border-r">
             {presets.map((p) => (
               <button
