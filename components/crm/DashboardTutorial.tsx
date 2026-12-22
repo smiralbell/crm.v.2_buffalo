@@ -20,7 +20,7 @@ export default function DashboardTutorial() {
           title: 'Objetivos del equipo',
           body: (
             <>
-              <p>Pulsa «Nuevo objetivo», ponle título, fecha límite y las tareas, cada una con su persona. Al tachar una tarea, el porcentaje sube; si la destachas, baja.</p>
+              <p>Pulsa el botón «+» de la tarjeta del objetivo anual, ponle título, fecha límite y las tareas, cada una con su persona. Al tachar una tarea, el porcentaje sube; si la destachas, baja.</p>
               <p>Todas las tareas pesan lo mismo. En los tres puntos puedes editar o borrar. Estas tareas son propias del objetivo: no aparecen en el módulo Tareas.</p>
             </>
           ),

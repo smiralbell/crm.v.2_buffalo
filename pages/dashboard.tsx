@@ -2,15 +2,15 @@ import { GetServerSideProps } from 'next'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
+import { useState } from 'react'
 import { requireAuth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import Layout from '@/components/Layout'
 import AnnualGoalCard from '@/components/finances/AnnualGoalCard'
 import { buildAnnualGoalDetail } from '@/lib/finance/kpi-details'
 import type { AnnualGoalDetail } from '@/lib/finance/types'
-import {
-  ArrowRight,
-} from 'lucide-react'
+import { ArrowRight, Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { getAnnualRevenueTarget } from '@/lib/finance/annual-target'
 import { sumBankCobros, sumBankCobrosYtd, sumOutstandingInvoices } from '@/lib/finance/bank-cobros'
 import { CLIENT_INVOICE_WHERE } from '@/lib/invoices/developer-meta'
@@ -167,6 +167,7 @@ export default function Dashboard({
   monthlyRevenue,
 }: DashboardProps) {
   const router = useRouter()
+  const [creatingGoal, setCreatingGoal] = useState(false)
   const maxCount   = Math.max(...pipelineStages.map(s => s.count), 1)
 
   return (
@@ -180,11 +181,18 @@ export default function Dashboard({
           onTargetSaved={async () => {
             await router.replace(router.asPath, undefined, { scroll: false })
           }}
-          actions={<DashboardTutorial />}
+          actions={
+            <>
+              <Button type="button" variant="outline" size="sm" className="h-9 w-9 rounded-xl p-0" title="Nuevo objetivo del equipo" aria-label="Nuevo objetivo del equipo" onClick={() => setCreatingGoal(true)}>
+                <Plus className="h-4 w-4" />
+              </Button>
+              <DashboardTutorial />
+            </>
+          }
         />
 
         {/* ── Objetivos del equipo ── */}
-        <TeamGoals />
+        <TeamGoals creating={creatingGoal} onCreatingChange={setCreatingGoal} />
 
         {/* ── Analítica financiera ── */}
         <div id="finance-analytics">

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { CalendarDays, Check, MoreHorizontal, Pencil, Plus, Target, Trash2 } from 'lucide-react'
+import { CalendarDays, Check, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import ObjetivoDialog, { PersonaSelect } from '@/components/objetivos/ObjetivoDialog'
 import {
   AlertDialog,
@@ -43,18 +43,19 @@ const initials = (name: string) =>
     .join('')
     .toUpperCase()
 
-/** Objetivos del equipo: cada tarea tachada hace avanzar su barra. */
-export default function TeamGoals() {
+/**
+ * Objetivos del equipo: cada tarea tachada hace avanzar su barra.
+ * Se crean con el «+» de la tarjeta del objetivo anual; sin objetivos, no ocupa sitio.
+ */
+export default function TeamGoals({ creating, onCreatingChange }: { creating: boolean; onCreatingChange: (v: boolean) => void }) {
   const [items, setItems] = useState<Objetivo[]>([])
   const [personas, setPersonas] = useState<ObjetivoPersona[]>([])
-  const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
-  const [dialog, setDialog] = useState<{ objetivo: Objetivo | null } | null>(null)
+  const [editing, setEditing] = useState<Objetivo | null>(null)
   const [toDelete, setToDelete] = useState<Objetivo | null>(null)
 
   const load = useCallback(async () => {
-    setLoading(true)
     setError('')
     try {
       const json = await call('/api/objetivos', 'GET')
@@ -63,8 +64,6 @@ export default function TeamGoals() {
       setLoaded(true)
     } catch {
       setError('No se pudieron cargar los objetivos del equipo.')
-    } finally {
-      setLoading(false)
     }
   }, [])
 
@@ -108,17 +107,15 @@ export default function TeamGoals() {
     }
   }
 
-  return (
-    <section id="objetivos-equipo" className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold text-gray-900 sm:text-lg">Objetivos del equipo</h2>
-        {loaded && (
-          <Button type="button" size="sm" className="h-9 gap-1.5 rounded-xl" onClick={() => setDialog({ objetivo: null })}>
-            <Plus className="h-4 w-4" /> Nuevo objetivo
-          </Button>
-        )}
-      </div>
+  const closeDialog = () => {
+    setEditing(null)
+    onCreatingChange(false)
+  }
 
+  return (
+    <>
+      {(error || items.length > 0) && (
+        <section id="objetivos-equipo" aria-label="Objetivos del equipo" className="space-y-3">
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           {error}
@@ -130,40 +127,22 @@ export default function TeamGoals() {
         </div>
       )}
 
-      {loading && !loaded ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-44 animate-pulse rounded-2xl bg-gray-100" />
-          ))}
-        </div>
-      ) : loaded && items.length === 0 ? (
-        <button
-          type="button"
-          onClick={() => setDialog({ objetivo: null })}
-          className="flex w-full flex-col items-center gap-2 rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-8 text-center transition-colors hover:border-emerald-400"
-        >
-          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-            <Target className="h-5 w-5" />
-          </span>
-          <span className="text-sm font-semibold text-gray-900">Crea el primer objetivo</span>
-          <span className="text-sm text-gray-500">Un título, una fecha límite y las tareas de cada persona.</span>
-        </button>
-      ) : (
-        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
           {sortObjetivos(items).map((o) => (
-            <GoalCard key={o.id} objetivo={o} personas={personas} onToggle={toggle} onAdd={addTarea} onEdit={() => setDialog({ objetivo: o })} onDelete={() => setToDelete(o)} />
+            <GoalCard key={o.id} objetivo={o} personas={personas} onToggle={toggle} onAdd={addTarea} onEdit={() => setEditing(o)} onDelete={() => setToDelete(o)} />
           ))}
         </div>
+        </section>
       )}
 
       <ObjetivoDialog
-        open={!!dialog}
-        objetivo={dialog?.objetivo ?? null}
+        open={creating || !!editing}
+        objetivo={editing}
         personas={personas}
-        onClose={() => setDialog(null)}
+        onClose={closeDialog}
         onSaved={(saved) => {
           setItems((list) => (list.some((x) => x.id === saved.id) ? list.map((x) => (x.id === saved.id ? saved : x)) : [...list, saved]))
-          setDialog(null)
+          closeDialog()
         }}
       />
 
@@ -181,7 +160,7 @@ export default function TeamGoals() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </>
   )
 }
 
