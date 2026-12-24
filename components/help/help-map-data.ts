@@ -214,6 +214,14 @@ const CRM_NODES: MapNode[] = [
     data: ['Rol y proyectos de cada uno', 'Su móvil identifica quién escribe al agente'],
     href: '/usuarios', links: ['google_login'],
   },
+  {
+    id: 'm-conectaria', label: 'Conectar IA', sub: 'ChatGPT y Claude', group: 'principales', ring: 1,
+    logo: { icon: Plug, color: BRAND.buffalo },
+    what: 'Trabaja en el CRM desde ChatGPT, Claude o Cursor: preguntar, crear, cambiar y borrar. Solo administradores.',
+    data: ['Un enlace secreto por administrador, que se crea, cambia o apaga aquí', 'También consulta los sistemas de los clientes conectados en Retención', 'Lo que no se puede deshacer se aprueba en esta pantalla'],
+    config: 'Enlace en CRM → Conectar IA', statusKey: 'mcp_crm',
+    href: '/conectar-ia', links: ['m-usuarios', 'm-retencion'],
+  },
 
   // Marketing
   {
@@ -645,6 +653,13 @@ const AGENT_NODES: MapNode[] = [
     what: 'Un solo MCP con el de todos los clientes, para conectarlo en ChatGPT, Claude o Cursor y preguntar por cualquiera.',
     data: ['Herramientas con el cliente delante (preico__listar_leads) y listar_clientes', 'Solo lectura, como cada MCP de cliente', 'El enlace secreto se crea, copia o cambia en Retención → MCP único (solo admin)'],
     href: '/retencion', hrefLabel: 'Abrir Retención', statusKey: 'mcp_unico', links: ['a-mcpclientes'],
+  },
+  {
+    id: 'a-mcptotal', label: 'MCP de todo el CRM', sub: '/api/mcp/crm', group: 'mcp', ring: 2,
+    logo: { icon: Plug, color: BRAND.buffalo },
+    what: 'El CRM entero para ChatGPT, Claude o Cursor: las herramientas del agente de los socios, la API del CRM y los sistemas de los clientes.',
+    data: ['guia_crm explica cada área; api_* hace lo mismo que los botones; clientes_* consulta a los clientes', 'Borrar filas pide confirmación y se deshace 7 días; lo irreversible se aprueba en Conectar IA', 'No ve ni cambia contraseñas, claves ni usuarios'],
+    href: '/conectar-ia', hrefLabel: 'Abrir Conectar IA', statusKey: 'mcp_crm', links: ['a-db', 'a-mcpclientes'],
   },
 ]
 

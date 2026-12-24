@@ -209,6 +209,7 @@ Módulos principales y sus submódulos:
   Además mide la experiencia (columna experiencia) en cinco preguntas: satisfacción al entrar y al salir (-1 a 1), si consiguió lo que buscaba, fricción, naturalidad (1 a 5) y paso a una persona (lo pedía el proceso o la IA no supo). Avisos semanales: más del 15 % sale peor o baja la media, menos del 70 % resuelto, fricción +30 %, naturalidad < 3,5 o sube «la IA no supo».
 · Finanzas: Resumen y banco, Facturas, Recurrentes, Facturas de developers.
 · Tareas (y Horas), Calendario, Demos (voz y chat), Usuarios.
+· Conectar IA (/conectar-ia, solo administradores): enlace secreto por persona para trabajar en todo el CRM desde ChatGPT o Claude (MCP), incluidos los sistemas de los clientes. Ahí se aprueba lo que no se puede deshacer. El enlace (crm_mcp_enlaces) nunca se muestra por chat.
 Conexiones (si una falla, el estado se ve en /ayuda):
 · Marketing: Meta Ads (campañas), formularios de Meta (leads por webhook), Instagram (API de Meta), Zernio (YouTube y TikTok), Warmbly (email outreach: datos por API cada 2 h y respuestas positivas por webhook que entran como leads), Google Search Console, formularios web, Cal.com (reservas).
 · Google: inicio de sesión, Calendar, Gmail (solo lectura, historial del lead), Drive (facturas y carpetas de cliente), Places (búsqueda de negocios).

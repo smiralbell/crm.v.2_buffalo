@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { atenderMcp } from '@/lib/mcp-http'
 import { connectionForRow } from './api'
 import { callMcpTool, McpSignInRequired } from './client'
 import { getMcpServer, patchMcpServer } from './store'
@@ -12,18 +12,18 @@ import { anotarUsoUnificado, entradasUnificadas, tokenValido } from './unificado
  * o en la cabecera Authorization: Bearer <token>.
  */
 
-function tokenDe(req: NextApiRequest): string {
+export function tokenDe(req: NextApiRequest): string {
   const enRuta = typeof req.query.token === 'string' ? req.query.token : ''
   if (enRuta) return enRuta
   const auth = String(req.headers.authorization || '')
   return auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : ''
 }
 
-const errorRpc = (res: NextApiResponse, status: number, message: string) =>
+export const errorRpc = (res: NextApiResponse, status: number, message: string) =>
   res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message }, id: null })
 
 /** Lo de verdad: la BD del CRM y los MCP de los clientes. */
-const DEPS_REALES: DepsUnificado = {
+export const DEPS_REALES: DepsUnificado = {
   listar: entradasUnificadas,
   anotarUso: anotarUsoUnificado,
   llamar: async (entrada, herramienta, args) => {
@@ -58,13 +58,7 @@ export function crearManejador(opts: { validar?: (token: string) => Promise<bool
       }
 
       const server = crearServidorUnificado(deps)
-      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
-      res.on('close', () => {
-        void transport.close()
-        void server.close()
-      })
-      await server.connect(transport)
-      await transport.handleRequest(req, res, req.body)
+      await atenderMcp(server, req, res)
     } catch (e) {
       console.error('[mcp-unificado]', e)
       if (!res.headersSent) errorRpc(res, 500, 'Error interno del MCP de clientes.')

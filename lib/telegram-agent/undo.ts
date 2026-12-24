@@ -97,9 +97,9 @@ export async function captureDelete(c: Queryable, table: string, where: string, 
   if (depth >= 3) return steps
   const fks = await c.query<{ child: string; child_cols: string[]; parent_cols: string[]; action: string }>(
     `SELECT ch.relname AS child,
-            ARRAY(SELECT a.attname FROM unnest(con.conkey) WITH ORDINALITY k(n, o)
+            ARRAY(SELECT a.attname::text FROM unnest(con.conkey) WITH ORDINALITY k(n, o)
                   JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.n ORDER BY k.o) AS child_cols,
-            ARRAY(SELECT a.attname FROM unnest(con.confkey) WITH ORDINALITY k(n, o)
+            ARRAY(SELECT a.attname::text FROM unnest(con.confkey) WITH ORDINALITY k(n, o)
                   JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.n ORDER BY k.o) AS parent_cols,
             con.confdeltype AS action
      FROM pg_constraint con
@@ -250,7 +250,7 @@ export async function undoAction(
 const TASK_TABLES = ['crm_user_tasks', 'project_dev_tasks']
 
 type UndoSpec =
-  | { kind: 'update'; tables: string[]; label: string }
+  | { kind: 'update'; tables: string[]; label: string; /** Argumento con el id, si no es «id» */ idArg?: string }
   | { kind: 'create'; tables: string[]; label: string; createdId: (result: Record<string, unknown>) => unknown }
   | { kind: 'delete'; tables: string[]; label: string }
 
@@ -278,6 +278,10 @@ const UNDOABLE: Record<string, UndoSpec> = {
   avisos_programar: { kind: 'create', tables: ['telegram_agent_reminders'], label: 'Programar el aviso', createdId: pick(['aviso', 'id']) },
   avisos_cambiar: { kind: 'update', tables: ['telegram_agent_reminders'], label: 'Cambiar el aviso' },
   avisos_pausar: { kind: 'update', tables: ['telegram_agent_reminders'], label: 'Pausar o reactivar el aviso' },
+  append_lead_note: { kind: 'update', tables: ['leads'], label: 'Añadir la nota al lead', idArg: 'lead_id' },
+  update_lead_estado: { kind: 'update', tables: ['leads'], label: 'Cambiar el estado del lead', idArg: 'lead_id' },
+  ticket_set_status: { kind: 'update', tables: ['tickets'], label: 'Cambiar el estado del ticket', idArg: 'ticket_id' },
+  update_proyecto_status: { kind: 'update', tables: ['proyectos'], label: 'Cambiar el estado del proyecto', idArg: 'proyecto_id' },
   incidencia_resolver: { kind: 'update', tables: ['retencion_incidents'], label: 'Marcar la incidencia como solucionada' },
 }
 
@@ -311,7 +315,8 @@ export async function runWithUndo(
 ): Promise<unknown> {
   const spec = UNDOABLE[tool]
   if (!spec) return run()
-  const before = spec.kind === 'create' ? null : await findSnapshot(spec.tables, args.id)
+  const id = args[(spec.kind === 'update' && spec.idArg) || 'id']
+  const before = spec.kind === 'create' ? null : await findSnapshot(spec.tables, id)
   const result = await run()
   const res = result as Record<string, unknown> | null
   if (!res || typeof res !== 'object' || res.ok === false) return result
@@ -329,7 +334,7 @@ export async function runWithUndo(
       if (spec.kind === 'delete') {
         steps = [{ op: 'restore', table: before.table, rows: [before.row] }]
       } else {
-        const after = await snapshotById(before.table, args.id)
+        const after = await snapshotById(before.table, id)
         if (after && JSON.stringify(after) !== JSON.stringify(before.row)) {
           steps = [{ op: 'revert', table: before.table, before: before.row, after }]
         }

@@ -22,6 +22,7 @@ import {
   Copy,
   ListTodo,
   HelpCircle,
+  Plug,
   Video,
 } from 'lucide-react'
 import { getLastCampaignId, lastCampaignCallHref } from '@/lib/coldcall/last-campaign'
@@ -584,6 +585,17 @@ export default function Sidebar({
           >
             <Users className="h-4 w-4 shrink-0" />
             {showLabels && <span className="flex-1 truncate">Usuarios</span>}
+          </Link>
+        )}
+        {isAdmin && (
+          <Link
+            href="/conectar-ia"
+            title="Conectar IA (ChatGPT, Claude)"
+            onClick={() => onNavigate?.()}
+            className={itemClass(router.pathname === '/conectar-ia')}
+          >
+            <Plug className="h-4 w-4 shrink-0" />
+            {showLabels && <span className="flex-1 truncate">Conectar IA</span>}
           </Link>
         )}
 

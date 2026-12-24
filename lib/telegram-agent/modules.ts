@@ -250,7 +250,8 @@ export const AGENT_MODULES: AgentModule[] = [
 - El acceso al agente de Telegram (qué socios pueden usarlo) NO se cambia desde el chat: se configura en el servidor.
 - telegram_agent_audit es el registro de lo que ha hecho el agente: úsalo para "¿qué has cambiado hoy?".
 - retencion_mcp_servers (MCP de los clientes): NO la cambies por SQL. Los MCP se conectan en el CRM (Retención → proyecto → MCP), que comprueba que sean de solo lectura; para consultarlos usa mcp_listar y mcp_usar.
-- MCP único de clientes: un enlace secreto que reúne el MCP de todos los clientes conectados para usarlos desde ChatGPT, Claude o Cursor (herramientas con el cliente delante, p. ej. prestapro__listar_llamadas, y listar_clientes). Solo lectura. Lo crea, copia, cambia o desactiva un administrador en Retención → botón «MCP único». El enlace es una contraseña: NUNCA lo leas, lo muestres ni lo cambies por SQL (tabla retencion_mcp_unificado); si te lo piden, di dónde se copia.`,
+- MCP único de clientes: un enlace secreto que reúne el MCP de todos los clientes conectados para usarlos desde ChatGPT, Claude o Cursor (herramientas con el cliente delante, p. ej. prestapro__listar_llamadas, y listar_clientes). Solo lectura. Lo crea, copia, cambia o desactiva un administrador en Retención → botón «MCP único». El enlace es una contraseña: NUNCA lo leas, lo muestres ni lo cambies por SQL (tabla retencion_mcp_unificado); si te lo piden, di dónde se copia.
+- Conectar IA (/conectar-ia, solo administradores): el MCP de TODO el CRM para usarlo desde ChatGPT, Claude o Cursor (consultar, crear, cambiar y borrar; incluye los sistemas de los clientes). Un enlace secreto por administrador, que se crea, cambia o desactiva ahí. Lo que no se puede deshacer lo aprueba la persona en esa pantalla. NUNCA leas, muestres ni cambies sus enlaces (tabla crm_mcp_enlaces). Lo hecho por él queda en telegram_agent_audit con agent 'mcp'.`,
   },
 ]
 

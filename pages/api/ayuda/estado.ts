@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuthAPI, type AuthUser } from '@/lib/auth'
 import { getPool } from '@/lib/db'
 import { getAccessibleProjectIds } from '@/lib/project-access'
+import { leerEnlace } from '@/lib/crm-mcp/store'
 import { leerMcpUnificado } from '@/lib/retencion/mcp/unificado-store'
 import { envStatus, mcpStatus, syncStatus, webhookStatus, type HelpMcp, type HelpStatus, type HelpStatusResponse } from '@/lib/help/status'
 import { getMetaAdsConfig, getMetaPageConfig } from '@/lib/integrations/meta/config'
@@ -97,7 +98,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
 
   const meta = getMetaAdsConfig()
   const page = getMetaPageConfig()
-  const [google, bank, instagram, zernio, warmbly, warmblyLast, mcps, unico] = await Promise.all([
+  const [google, bank, instagram, zernio, warmbly, warmblyLast, mcps, unico, enlaceCrm] = await Promise.all([
     googleStatus(),
     bankStatus(),
     safe(async () => syncStatus(await getInstagramStatus()), envStatus(false)),
@@ -106,6 +107,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
     safe(async () => (await listWarmblyWebhookCalls(1))[0] ?? null, null),
     clientMcps(user),
     safe(leerMcpUnificado, null),
+    safe(() => leerEnlace(user.id), null),
   ])
 
   const status: Record<string, HelpStatus> = {
@@ -143,6 +145,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
     mcp_unico: unico
       ? { estado: 'ok', detalle: unico.ultimo_uso ? `Enlace activo · último uso ${new Date(unico.ultimo_uso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })}` : 'Enlace activo, todavía sin usar' }
       : { estado: 'off', detalle: 'Sin enlace: créalo en Retención → MCP único' },
+    mcp_crm: user.role !== 'admin'
+      ? { estado: 'ok', detalle: 'Solo para administradores' }
+      : enlaceCrm
+        ? { estado: 'ok', detalle: enlaceCrm.ultimo_uso ? `Tu enlace está activo · último uso ${new Date(enlaceCrm.ultimo_uso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })}` : 'Tu enlace está activo, todavía sin usar' }
+        : { estado: 'off', detalle: 'Sin enlace: créalo en Conectar IA' },
     // Funciona sin variable (usa el dominio del CRM), pero así el cliente vería la entrada al CRM.
     paginas_html:
       env('FORMS_PUBLIC_HOST') || env('NEXT_PUBLIC_FORMS_BASE_URL') || env('FORMS_BASE_URL')

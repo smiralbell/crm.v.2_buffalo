@@ -162,11 +162,11 @@ export const DELEGATE_TOOL: ToolSchema = tool(
 )
 
 /** Herramientas de la secretaria que tienen sentido aquí (los documentos los manda enviar_documento). */
-const SECRETARIA_TOOLS = (CRM_ASSISTANT_TOOLS as unknown as ToolSchema[]).filter(
+export const SECRETARIA_TOOLS = (CRM_ASSISTANT_TOOLS as unknown as ToolSchema[]).filter(
   (t) => !['send_crm_report_document', 'send_text_document'].includes(t.function.name)
 )
 
-const READ_ONLY = new Set([
+export const READ_ONLY = new Set([
   'db_listar_tablas',
   'db_describir_tabla',
   'db_consultar',
@@ -196,7 +196,7 @@ const READ_ONLY = new Set([
 ])
 
 /** Acciones de la secretaria que en Telegram se ejecutan directas (solo los borrados piden confirmación). */
-const DIRECT_ACTIONS = new Set([
+export const DIRECT_ACTIONS = new Set([
   'append_lead_note',
   'update_lead_estado',
   'create_contact_and_lead',

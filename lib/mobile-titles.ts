@@ -27,6 +27,7 @@ const SECTIONS: [string, string][] = [
   ['/calendario', 'Calendario'],
   ['/tareas', 'Tareas'],
   ['/usuarios', 'Usuarios'],
+  ['/conectar-ia', 'Conectar IA'],
   ['/developer/facturas', 'Mis facturas'],
   ['/developer', 'Inicio'],
   ['/comercial/campanas', 'Campañas'],
@@ -56,6 +57,7 @@ const ROOTS = new Set([
   '/calendario',
   '/tareas',
   '/usuarios',
+  '/conectar-ia',
   '/developer',
   '/comercial',
 ])

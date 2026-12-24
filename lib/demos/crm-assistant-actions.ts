@@ -31,7 +31,7 @@ export async function appendLeadNote(leadId: number, note: string, confirm: bool
   if (!lead) return { ok: false, error: 'Lead no encontrado' }
 
   const stamp = new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })
-  const block = `[WhatsApp asistente · ${stamp}]\n${note.trim()}`
+  const block = `[Asistente IA · ${stamp}]\n${note.trim()}`
   const next = lead.notas?.trim() ? `${lead.notas.trim()}\n\n${block}` : block
 
   await prisma.$executeRaw`
@@ -114,7 +114,7 @@ export async function ticketReply(
 
   await insertTicketUpdate({
     ticketId,
-    authorName: 'Asistente WhatsApp CRM',
+    authorName: 'Asistente IA',
     message: message.trim(),
     status: status || null,
     isFromClient: false,

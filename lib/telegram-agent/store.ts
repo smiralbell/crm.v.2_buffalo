@@ -154,7 +154,7 @@ export async function loadHistory(chatId: number, limit = 24): Promise<HistoryMe
 
 // ——— Borrados pendientes (doble confirmación) ———
 
-export type PendingKind = 'delete_rows' | 'destructive_sql'
+export type PendingKind = 'delete_rows' | 'destructive_sql' | 'api_delete'
 
 export type PendingAction = {
   id: string
