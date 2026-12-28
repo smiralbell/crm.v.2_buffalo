@@ -22,6 +22,7 @@ import { CheckCircle2, Loader2, Rocket, RotateCcw, Sparkles } from 'lucide-react
 import { formatDashboardDate } from '@/lib/gestion-proyecto/dashboard-metrics'
 import type { ProjectDashboardData } from '@/lib/gestion-proyecto/types'
 import ProjectAiPanel from '@/components/gestion-proyecto/ProjectAiPanel'
+import { isInternalProject } from '@/lib/gestion-proyecto/internal-project'
 import { cn } from '@/lib/utils'
 
 const CHART = {
@@ -279,6 +280,8 @@ export default function ProjectDashboard({ projectId }: ProjectDashboardProps) {
 
   const enProduccion = data?.proyecto.status === 'active'
   const finalizado = data?.proyecto.status === 'done'
+  // Lo de la propia empresa: ni se entrega, ni tiene fechas, ni pasa a producción
+  const interno = isInternalProject(projectId)
 
   if (loading) {
     return (
@@ -320,7 +323,7 @@ export default function ProjectDashboard({ projectId }: ProjectDashboardProps) {
   return (
     <div className="space-y-4">
       {/* Estados: desarrollo → Finalizado (azul) → En producción (verde) */}
-      {enProduccion ? (
+      {interno ? null : enProduccion ? (
         <div className="relative overflow-hidden rounded-2xl border border-emerald-300 bg-gradient-to-r from-emerald-50 via-white to-emerald-50 px-5 py-4 shadow-sm">
           <div className="absolute inset-y-0 left-0 w-1.5 bg-emerald-500" />
           <div className="flex flex-wrap items-center justify-between gap-3 pl-2">
@@ -442,8 +445,8 @@ export default function ProjectDashboard({ projectId }: ProjectDashboardProps) {
         <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-5">
           <div className="min-w-0">
             <p className="text-xs text-white/50 uppercase tracking-wide">
-              {serviceLabel[data.proyecto.service_type] || data.proyecto.service_type}
-              {data.proyecto.config_ref && (
+              {interno ? 'Interno de la empresa' : serviceLabel[data.proyecto.service_type] || data.proyecto.service_type}
+              {!interno && data.proyecto.config_ref && (
                 <span className="ml-2 font-mono text-[11px] text-white/40">
                   {data.proyecto.config_ref}
                 </span>
@@ -451,8 +454,11 @@ export default function ProjectDashboard({ projectId }: ProjectDashboardProps) {
             </p>
             <h2 className="text-xl font-semibold mt-1 break-words">{data.proyecto.name}</h2>
             <p className="text-sm text-white/60 mt-0.5">
-              {statusLabel[data.proyecto.status] || data.proyecto.status}
+              {interno
+                ? 'Tareas de Buffalo que no son de ningún cliente'
+                : statusLabel[data.proyecto.status] || data.proyecto.status}
             </p>
+            {!interno && (
             <dl className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
               <div>
                 <dt className="text-xs text-white/45">Inicio</dt>
@@ -476,12 +482,14 @@ export default function ProjectDashboard({ projectId }: ProjectDashboardProps) {
                 </dd>
               </div>
             </dl>
+            )}
           </div>
           <div className="lg:w-64 shrink-0 space-y-3">
             <div className="rounded-xl bg-white/5 border border-white/10 p-4 space-y-3">
               <ProgressBar dark label="Avance de tareas" value={data.task_counts.completion_pct} />
-              <ProgressBar dark label="Tiempo del proyecto" value={data.timeline.time_progress_pct ?? 0} />
+              {!interno && <ProgressBar dark label="Tiempo del proyecto" value={data.timeline.time_progress_pct ?? 0} />}
             </div>
+            {!interno && (
             <div className="flex gap-2">
               <Input
                 type="date"
@@ -499,6 +507,7 @@ export default function ProjectDashboard({ projectId }: ProjectDashboardProps) {
                 {savingEnd ? '...' : 'Guardar'}
               </Button>
             </div>
+            )}
           </div>
         </div>
       </div>

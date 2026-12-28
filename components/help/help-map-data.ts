@@ -3,6 +3,7 @@ import {
   BellRing,
   Bot,
   Brain,
+  Building2,
   CalendarDays,
   Database,
   Facebook,
@@ -154,8 +155,8 @@ const CRM_NODES: MapNode[] = [
   {
     id: 'm-proyectos', label: 'Proyectos', sub: 'onboarding y entrega', group: 'principales', ring: 1,
     logo: { icon: FolderKanban, color: BRAND.buffalo },
-    what: 'Los proyectos de cada cliente: onboarding, checklist, tareas y developers asignados.',
-    data: ['Un cliente es un proyecto, una firma o un primer pago', 'Carpetas del cliente en Google Drive'],
+    what: 'Los proyectos de cada cliente: onboarding, checklist, tareas y las personas que lo llevan. El botón «Buffalo AI» abre el proyecto interno de la empresa.',
+    data: ['Un cliente es un proyecto, una firma o un primer pago', 'Quien está asignado ve el proyecto y recibe sus tareas', 'Carpetas del cliente en Google Drive'],
     href: '/gestion-proyecto', links: ['m-retencion', 'm-tareas', 'google_drive'],
   },
   {
@@ -468,7 +469,8 @@ const CRM_SUBS: MapNode[] = [
   sub('s-cdup', 'm-comercial', 'Duplicados', 'limpieza', Users, '/comercial/duplicados', 'Detecta prospectos y leads repetidos.', ['Compara teléfono y correo']),
   sub('s-cdemo', 'm-comercial', 'Preparar demos', 'antes de la llamada', Bot, '/comercial/preparar-demos', 'Prepara la demo de cada prospecto.', ['Usa el agente de voz de Retell'], ['retell']),
 
-  sub('s-abiertos', 'm-proyectos', 'Proyectos abiertos', 'en desarrollo', FolderKanban, '/gestion-proyecto', 'Proyectos de cada cliente con tareas, checklist y developers.', ['Carpeta del cliente en Drive'], ['google_drive']),
+  sub('s-abiertos', 'm-proyectos', 'Proyectos abiertos', 'en desarrollo', FolderKanban, '/gestion-proyecto', 'Proyectos de cada cliente con sus tareas. Las personas se eligen con «Asignar persona» en la tarjeta o «Personas» dentro del proyecto.', ['Carpeta del cliente en Drive'], ['google_drive']),
+  sub('s-interno', 'm-proyectos', 'Buffalo AI', 'proyecto interno', Building2, '/gestion-proyecto', 'Las tareas de la propia empresa, que no son de ningún cliente. Se abre con el botón «Buffalo AI» de Proyectos.', ['Sin importe: no cuenta como cliente ni en Finanzas', 'Sus tareas salen también en el módulo Tareas']),
   sub('s-onboarding', 'm-proyectos', 'Formularios de cliente', 'onboarding', FileText, '/gestion-proyecto', 'Formularios públicos que rellena el cliente.', ['Webhook /api/webhooks/onboarding-form']),
 
   sub('s-retproy', 'm-retencion', 'Proyectos', 'cómo va cada cliente', FolderKanban, '/retencion', 'La portada de Retención: cada proyecto en producción con su estado, la última consulta, la última revisión, las incidencias abiertas y los tickets sin resolver.', ['Incidencias y tickets se cuentan al momento; lo demás sale de Vigilancia', 'La web sale del correo de empresa del contacto (un administrador la puede cambiar) y el logo, de esa web']),

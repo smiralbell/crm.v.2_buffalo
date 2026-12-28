@@ -1,5 +1,7 @@
 import { listPersonalAttachments } from '@/lib/tareas/attachments'
 import { prisma } from '@/lib/prisma'
+import { INTERNAL_PROJECT_ID } from '@/lib/gestion-proyecto/internal-project'
+import { ensureInternalProject } from '@/lib/gestion-proyecto/internal-project-db'
 import { HOURS_SCHEMA_STATEMENTS } from '@/lib/horas/schema'
 import { serializeTaskRow, STALE_EXTENSION_DAYS } from '@/lib/gestion-proyecto/task-stale'
 import type { TaskPriority, TaskStatus } from '@/lib/gestion-proyecto/types'
@@ -175,27 +177,39 @@ export async function getPersonalTask(id: string): Promise<WorkTask | null> {
   return task
 }
 
-/** Proyectos abiertos. `projectIds` null = todos (admin). */
+/** Proyectos abiertos y el interno de la empresa. `projectIds` null = todos (admin). */
 export async function listOpenProjects(projectIds: string[] | null): Promise<WorkProject[]> {
   if (projectIds && projectIds.length === 0) return []
+  // Si no se puede crear el interno, los demás proyectos salen igual
+  await ensureInternalProject().catch((e) => console.error('[proyecto interno]', e))
   const rows =
     projectIds === null
       ? await prisma.$queryRaw<{ id: string; name: string }[]>`
           SELECT p.id::text AS id, p.name
           FROM proyectos p
-          INNER JOIN leads l ON l.id = p.lead_id
-          WHERE p.es_buffalo = TRUE
-            AND p.status = ANY(${OPEN_PROJECT_STATUSES}::text[])
-            AND l.configuracion IS NOT NULL AND l.configuracion <> ''
+          LEFT JOIN leads l ON l.id = p.lead_id
+          WHERE (
+              p.id = ${INTERNAL_PROJECT_ID}::uuid
+              OR (
+                p.es_buffalo = TRUE
+                AND p.status = ANY(${OPEN_PROJECT_STATUSES}::text[])
+                AND l.configuracion IS NOT NULL AND l.configuracion <> ''
+              )
+            )
           ORDER BY p.name ASC
         `
       : await prisma.$queryRaw<{ id: string; name: string }[]>`
           SELECT p.id::text AS id, p.name
           FROM proyectos p
-          INNER JOIN leads l ON l.id = p.lead_id
-          WHERE p.es_buffalo = TRUE
-            AND p.status = ANY(${OPEN_PROJECT_STATUSES}::text[])
-            AND l.configuracion IS NOT NULL AND l.configuracion <> ''
+          LEFT JOIN leads l ON l.id = p.lead_id
+          WHERE (
+              p.id = ${INTERNAL_PROJECT_ID}::uuid
+              OR (
+                p.es_buffalo = TRUE
+                AND p.status = ANY(${OPEN_PROJECT_STATUSES}::text[])
+                AND l.configuracion IS NOT NULL AND l.configuracion <> ''
+              )
+            )
             AND p.id = ANY(${projectIds}::uuid[])
           ORDER BY p.name ASC
         `

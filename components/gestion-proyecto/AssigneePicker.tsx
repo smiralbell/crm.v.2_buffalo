@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Loader2 } from 'lucide-react'
+import { Check, Loader2, UserPlus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   assigneeIds,
@@ -26,6 +26,19 @@ export const EMPTY_SELECTION: AssigneeSelection = { ids: [], extra: [] }
 interface DevsData {
   devs: ProjectDev[]
   meId: number | null
+  /** Administrador: puede añadir personas al proyecto */
+  canManage: boolean
+}
+
+const NO_DEVS: DevsData = { devs: [], meId: null, canManage: false }
+
+/** Quien tenga abierto un selector de ese proyecto se entera cuando cambia su gente. */
+const listeners = new Map<string, Set<() => void>>()
+
+/** Tras cambiar las personas de un proyecto: los selectores abiertos se recargan. */
+export function refreshProjectDevelopers(projectId: string) {
+  cache.delete(projectId)
+  listeners.get(projectId)?.forEach((fn) => fn())
 }
 
 const cache = new Map<string, Promise<DevsData>>()
@@ -35,39 +48,50 @@ function loadDevs(projectId: string): Promise<DevsData> {
   if (!p) {
     p = fetch(`/api/gestion-proyecto/proyectos/${projectId}/developers`)
       .then((r) => (r.ok ? r.json() : { developers: [] }))
-      .then((d: { developers?: ProjectDev[]; me_id?: number }) => ({
+      .then((d: { developers?: ProjectDev[]; me_id?: number; can_manage?: boolean }) => ({
         devs: (d.developers ?? []).map((u) => ({ id: Number(u.id), name: u.name })),
         meId: d.me_id ?? null,
+        canManage: d.can_manage === true,
       }))
       .catch(() => {
         cache.delete(projectId)
-        return { devs: [], meId: null }
+        return NO_DEVS
       })
     cache.set(projectId, p)
   }
   return p
 }
 
-/** Developers del proyecto (los de la pestaña Developers). */
+/** Personas del proyecto (las que se eligen con el botón «Personas»). */
 export function useProjectDevelopers(projectId: string | null) {
   const [state, setState] = useState<DevsData & { loading: boolean; projectId: string | null }>({
-    devs: [],
-    meId: null,
+    ...NO_DEVS,
     loading: false,
     projectId: null,
   })
   useEffect(() => {
     if (!projectId) {
-      setState({ devs: [], meId: null, loading: false, projectId: null })
+      setState({ ...NO_DEVS, loading: false, projectId: null })
       return
     }
     let alive = true
-    setState((s) => ({ ...s, loading: true, projectId }))
-    void loadDevs(projectId).then((d) => {
-      if (alive) setState({ ...d, loading: false, projectId })
-    })
+    const read = () => {
+      setState((s) => ({ ...s, loading: true, projectId }))
+      const request = loadDevs(projectId)
+      void request.then((d) => {
+        // Si entretanto cambió la gente del proyecto, manda la petición nueva
+        if (alive && (!cache.has(projectId) || cache.get(projectId) === request)) {
+          setState({ ...d, loading: false, projectId })
+        }
+      })
+    }
+    read()
+    const subs = listeners.get(projectId) ?? new Set<() => void>()
+    subs.add(read)
+    listeners.set(projectId, subs)
     return () => {
       alive = false
+      subs.delete(read)
     }
   }, [projectId])
   return state
@@ -109,10 +133,12 @@ interface AssigneePickerProps {
   value: AssigneeSelection
   onChange: (next: AssigneeSelection) => void
   disabled?: boolean
+  /** Añadir personas al proyecto sin salir de la tarea (solo administradores) */
+  onManagePeople?: () => void
 }
 
-/** Uno, varios o todos los developers del proyecto. */
-export default function AssigneePicker({ devs, loading, value, onChange, disabled }: AssigneePickerProps) {
+/** Una, varias o todas las personas del proyecto. */
+export default function AssigneePicker({ devs, loading, value, onChange, disabled, onManagePeople }: AssigneePickerProps) {
   const toggle = (id: number) =>
     onChange({
       ...value,
@@ -126,7 +152,7 @@ export default function AssigneePicker({ devs, loading, value, onChange, disable
     return (
       <div className="flex h-10 items-center gap-2 text-xs text-gray-400">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        Cargando developers…
+        Cargando personas…
       </div>
     )
   }
@@ -143,7 +169,9 @@ export default function AssigneePicker({ devs, loading, value, onChange, disable
     <div className="flex flex-wrap items-center gap-1.5">
       {devs.length === 0 && value.extra.length === 0 && outside.length === 0 && (
         <span className="text-xs text-gray-400">
-          Este proyecto no tiene developers. Añádelos en la pestaña Developers.
+          {onManagePeople
+            ? 'Este proyecto aún no tiene personas.'
+            : 'Este proyecto aún no tiene personas. Las añade un administrador desde el proyecto.'}
         </span>
       )}
       {devs.map((d) => {
@@ -203,6 +231,17 @@ export default function AssigneePicker({ devs, loading, value, onChange, disable
           className="h-8 rounded-full px-2 text-xs font-medium text-gray-500 underline-offset-2 hover:text-gray-800 hover:underline disabled:opacity-60"
         >
           {allSelected ? 'Quitar todos' : 'Todos'}
+        </button>
+      )}
+      {onManagePeople && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onManagePeople}
+          className="inline-flex h-8 items-center gap-1 rounded-full border border-dashed border-gray-300 px-3 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-60"
+        >
+          <UserPlus className="h-3 w-3" />
+          Añadir persona
         </button>
       )}
     </div>

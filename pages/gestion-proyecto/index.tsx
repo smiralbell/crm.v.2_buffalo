@@ -3,10 +3,12 @@ import Link from 'next/link'
 import Layout from '@/components/Layout'
 import { canSeeClientPrices } from '@/lib/price-visibility'
 import { useAuth } from '@/components/AuthContext'
-import { DeveloperTags } from '@/components/gestion-proyecto/ProjectDevelopersPanel'
+import { PeopleTags, ProjectPeopleDialog } from '@/components/gestion-proyecto/ProjectPeople'
+import ProyectosTutorial from '@/components/gestion-proyecto/ProyectosTutorial'
 import { AlertCircle, ArrowRight, FolderKanban, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import NewProjectDialog from '@/components/gestion-proyecto/NewProjectDialog'
+import type { InternalProjectSummary } from '@/lib/gestion-proyecto/internal-project'
 import type { ProjectListRow } from '@/lib/gestion-proyecto/types'
 
 const fmtEur = (n: number) =>
@@ -58,6 +60,8 @@ export default function GestionProyectoPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [money, setMoney] = useState({ setup_total_eur: 0, monthly_total_eur: 0 })
   const [newOpen, setNewOpen] = useState(false)
+  const [internal, setInternal] = useState<InternalProjectSummary | null>(null)
+  const [peopleOf, setPeopleOf] = useState<ProjectListRow | null>(null)
 
   const load = useCallback((silent = false) => {
     if (!silent) setLoading(true)
@@ -66,6 +70,7 @@ export default function GestionProyectoPage() {
         const d = await r.json()
         if (!r.ok) throw new Error(d.error || d.hint || 'Error al cargar')
         setRows(d.proyectos || [])
+        setInternal(d.interno ?? null)
         setMoney({
           setup_total_eur: Number(d.money?.setup_total_eur) || 0,
           monthly_total_eur: Number(d.money?.monthly_total_eur) || 0,
@@ -145,16 +150,50 @@ export default function GestionProyectoPage() {
   return (
     <Layout>
       <div className="w-full space-y-6 -mt-2 lg:-mt-3">
-        {showMoney && (
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm text-gray-500">Un proyecto en marcha = un cliente. Se cuenta así en Marketing, el embudo y Finanzas.</p>
-            <Button size="sm" className="h-9 shrink-0 rounded-xl" onClick={() => setNewOpen(true)}>
-              <Plus className="h-4 w-4 sm:mr-1.5" />
-              <span className="hidden sm:inline">Nuevo proyecto</span>
-            </Button>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            {internal && (
+              <Link
+                href={`/gestion-proyecto/proyectos/${internal.id}?tab=tareas`}
+                title="Tareas internas de la empresa"
+                className="inline-flex h-9 max-w-full items-center gap-2 rounded-xl bg-white pl-2 pr-3 text-sm font-medium text-gray-900 shadow-sm ring-1 ring-emerald-200 transition-colors hover:bg-emerald-50"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/brand/buffalo-mark.png" alt="" className="h-5 w-5 shrink-0 object-contain" />
+                <span className="truncate">{internal.name}</span>
+                {internal.open_tasks > 0 && (
+                  <span
+                    className="shrink-0 rounded-full bg-emerald-100 px-1.5 text-[11px] font-semibold tabular-nums text-emerald-800"
+                    title="Tareas abiertas"
+                  >
+                    {internal.open_tasks}
+                  </span>
+                )}
+              </Link>
+            )}
           </div>
-        )}
+          <div className="flex shrink-0 items-center gap-2">
+            <ProyectosTutorial isAdmin={isAdmin} showMoney={showMoney} />
+            {showMoney && (
+              <Button size="sm" className="h-9 rounded-xl" onClick={() => setNewOpen(true)}>
+                <Plus className="h-4 w-4 sm:mr-1.5" />
+                <span className="hidden sm:inline">Nuevo proyecto</span>
+              </Button>
+            )}
+          </div>
+        </div>
         <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} />
+        {peopleOf && (
+          <ProjectPeopleDialog
+            projectId={peopleOf.id}
+            projectName={cardIdentity(peopleOf).title}
+            open
+            onOpenChange={(open) => !open && setPeopleOf(null)}
+            onSaved={(people) =>
+              setRows((prev) => prev.map((r) => (r.id === peopleOf.id ? { ...r, developers: people } : r)))
+            }
+          />
+        )}
         <div className={`grid grid-cols-2 gap-3 ${showMoney ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
           {kpis.map((k) => (
             <div key={k.label} className="rounded-xl border border-gray-200 bg-white px-4 py-3">
@@ -214,11 +253,13 @@ export default function GestionProyectoPage() {
                     </div>
                   )}
 
-                  {row.developers?.length > 0 && (
-                    <DeveloperTags developers={row.developers} className="mt-5 justify-center" />
-                  )}
+                  <PeopleTags
+                    people={row.developers || []}
+                    onEdit={isAdmin ? () => setPeopleOf(row) : undefined}
+                    className="mb-5 mt-5 justify-center"
+                  />
 
-                  <div className="mt-6 flex w-full items-center justify-between gap-2 border-t border-gray-100 pt-4 text-xs" style={{ marginTop: 'auto' }}>
+                  <div className="flex w-full items-center justify-between gap-2 border-t border-gray-100 pt-4 text-xs" style={{ marginTop: 'auto' }}>
                     <span className="text-gray-400">Actualizado {fmtDate(row.updated_at)}</span>
                     <div className="flex items-center gap-1">
                       {isAdmin && (

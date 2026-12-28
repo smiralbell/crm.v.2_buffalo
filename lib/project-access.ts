@@ -93,17 +93,34 @@ export async function setProjectDevelopers(
   projectId: string,
   userIds: number[]
 ): Promise<ProjectDeveloper[]> {
-  await prisma.$executeRaw`
-    DELETE FROM crm_user_projects WHERE project_id = ${projectId}::uuid
-  `
-  for (const userId of userIds) {
-    await prisma.$executeRaw`
-      INSERT INTO crm_user_projects (user_id, project_id)
-      VALUES (${userId}, ${projectId}::uuid)
-      ON CONFLICT DO NOTHING
+  // Todo o nada: si algo falla, el proyecto no se queda sin su gente
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      DELETE FROM crm_user_projects WHERE project_id = ${projectId}::uuid
     `
-  }
+    for (const userId of Array.from(new Set(userIds))) {
+      await tx.$executeRaw`
+        INSERT INTO crm_user_projects (user_id, project_id)
+        VALUES (${userId}, ${projectId}::uuid)
+        ON CONFLICT DO NOTHING
+      `
+    }
+  })
   return getProjectDevelopers(projectId)
+}
+
+export interface AssignablePerson extends ProjectDeveloper {
+  role: string
+}
+
+/** A quién se puede poner en un proyecto: usuarios activos que entran en Proyectos (los comerciales no). */
+export async function listAssignablePeople(): Promise<AssignablePerson[]> {
+  return prisma.$queryRaw<AssignablePerson[]>`
+    SELECT id, name, email, role
+    FROM crm_users
+    WHERE active = TRUE AND role IN ('admin', 'developer', 'project_manager')
+    ORDER BY name ASC
+  `
 }
 
 /**

@@ -3,6 +3,8 @@ import { requireAuthAPI } from '@/lib/auth'
 import { canSeeClientPrices } from '@/lib/price-visibility'
 import { prisma } from '@/lib/prisma'
 import { getAccessibleProjectIds, getDevelopersByProjectIds } from '@/lib/project-access'
+import { INTERNAL_PROJECT_ID } from '@/lib/gestion-proyecto/internal-project'
+import { getInternalProjectSummary } from '@/lib/gestion-proyecto/internal-project-db'
 import { z } from 'zod'
 import { startProjectForLead, startProjectInput } from '@/lib/gestion-proyecto/start-project'
 
@@ -21,7 +23,7 @@ type ProyectoRow = {
 
 /**
  * Solo proyectos Buffalo en marcha: vienen de Onboarding (lead_id)
- * y marcados con es_buffalo = true.
+ * y marcados con es_buffalo = true. El proyecto interno de la empresa va aparte, en `interno`.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // POST { lead_id, name?, service_type, setup_fee_eur?, monthly_fee_eur? } → pasa el lead a proyecto (ya es cliente)
@@ -179,9 +181,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     )
 
     const hidePrices = !canSeeClientPrices(user.role)
+    const seesInternal = accessibleIds === null || accessibleIds.includes(INTERNAL_PROJECT_ID)
 
     return res.status(200).json({
       proyectos: merged,
+      // Lo de la propia empresa: ni es cliente ni tiene importe, no cuenta en los totales
+      interno: seesInternal ? await getInternalProjectSummary() : null,
       total: merged.length,
       // Precios de cliente: nunca a developers ni project managers.
       money: hidePrices

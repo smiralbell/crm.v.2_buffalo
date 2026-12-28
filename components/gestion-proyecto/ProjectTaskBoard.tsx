@@ -46,6 +46,7 @@ import AssigneePicker, {
   useProjectDevelopers,
   type AssigneeSelection,
 } from '@/components/gestion-proyecto/AssigneePicker'
+import { ProjectPeopleDialog } from '@/components/gestion-proyecto/ProjectPeople'
 import FileChips, { filesFromClipboard } from '@/components/gestion-proyecto/FileChips'
 import type { Subtask } from '@/lib/subtasks'
 import {
@@ -223,6 +224,8 @@ export default function ProjectTaskBoard<T extends ProjectTask = ProjectTask>(
   const createDevs = useProjectDevelopers(createOpen ? createProjectId : null)
   /** Developers del proyecto de la tarea abierta (las sueltas no tienen) */
   const viewDevs = useProjectDevelopers(viewTask?.project_id || null)
+  /** Proyecto cuyas personas se están eligiendo (administradores, desde una tarea) */
+  const [peopleProjectId, setPeopleProjectId] = useState<string | null>(null)
   // Otro proyecto en "Dónde va": se vuelve a preseleccionar
   useEffect(() => {
     assigneesTouched.current = false
@@ -927,6 +930,7 @@ export default function ProjectTaskBoard<T extends ProjectTask = ProjectTask>(
                   loading={createDevs.loading}
                   value={newAssignees}
                   disabled={creating}
+                  onManagePeople={createDevs.canManage ? () => setPeopleProjectId(createProjectId) : undefined}
                   onChange={(next) => {
                     assigneesTouched.current = true
                     setNewAssignees(next)
@@ -1132,6 +1136,7 @@ export default function ProjectTaskBoard<T extends ProjectTask = ProjectTask>(
                       loading={viewDevs.loading}
                       value={selectionFromTask(viewTask, viewDevs.devs)}
                       disabled={staleActionId === viewTask.id}
+                      onManagePeople={viewDevs.canManage ? () => setPeopleProjectId(viewTask.project_id) : undefined}
                       onChange={(next) => void patchTaskMeta(viewTask.id, selectionBody(next))}
                     />
                   </div>
@@ -1217,6 +1222,10 @@ export default function ProjectTaskBoard<T extends ProjectTask = ProjectTask>(
           )}
         </DialogContent>
       </Dialog>
+
+      {peopleProjectId && (
+        <ProjectPeopleDialog projectId={peopleProjectId} open onOpenChange={(open) => !open && setPeopleProjectId(null)} />
+      )}
 
       <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent className="sm:max-w-md">

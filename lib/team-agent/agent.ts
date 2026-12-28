@@ -1,4 +1,5 @@
 import { cleanForTelegram } from '@/lib/telegram-agent/agent'
+import { isInternalProject } from '@/lib/gestion-proyecto/internal-project'
 import { agentModel } from '@/lib/telegram-agent/config'
 import { runToolLoop, type LlmMessage } from '@/lib/telegram-agent/llm'
 import {
@@ -39,7 +40,7 @@ function pmTasksLine(m: TeamScope['member']): string {
 
 export function teamPrompt(scope: TeamScope, personal: PersonalInstruction[] = [], scheduled = false): string {
   const m = scope.member
-  const projects = scope.projects.length ? scope.projects.map((p) => `- ${p.name}`).join('\n') : '- (ninguno asignado)'
+  const projects = scope.projects.length ? scope.projects.map((p) => `- ${p.name}${isInternalProject(p.id) ? ' (interno: tareas de la propia empresa, sin cliente)' : ''}`).join('\n') : '- (ninguno asignado)'
   const retencion = scope.retencion.length ? scope.retencion.map((p) => `- ${p.name}`).join('\n') : '- (ninguno en producción)'
   return `Eres el asistente del CRM de Buffalo AI por WhatsApp para el equipo. ${scheduled ? `Estás haciendo un aviso programado que pidió ${m.name}, ${ROLE_LABEL[m.role]} de Buffalo: tu respuesta le llegará a él.` : `Hablas con ${m.name}, ${ROLE_LABEL[m.role]} de Buffalo.`}
 

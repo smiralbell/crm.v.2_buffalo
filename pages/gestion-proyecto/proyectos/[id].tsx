@@ -8,7 +8,10 @@ import ProjectTaskBoard, {
 import ProjectDashboard from '@/components/gestion-proyecto/ProjectDashboard'
 import HoursConfirmDialog, { type HoursConfirmTarget } from '@/components/tareas/HoursConfirmDialog'
 import ProjectValorInfoDialog from '@/components/gestion-proyecto/ProjectValorInfoDialog'
-import { ArrowLeft, AlertCircle, CalendarDays, GanttChart, Kanban, KeyRound } from 'lucide-react'
+import { ProjectPeopleDialog } from '@/components/gestion-proyecto/ProjectPeople'
+import { useProjectDevelopers } from '@/components/gestion-proyecto/AssigneePicker'
+import { useAuth } from '@/components/AuthContext'
+import { ArrowLeft, AlertCircle, CalendarDays, GanttChart, Kanban, KeyRound, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ProjectTask } from '@/lib/gestion-proyecto/types'
 
@@ -42,6 +45,9 @@ export default function GestionProyectoDetailPage() {
   } | null>(null)
   const [tasks, setTasks] = useState<ProjectTask[]>([])
   const [valorOpen, setValorOpen] = useState(false)
+  const [peopleOpen, setPeopleOpen] = useState(false)
+  const isAdmin = useAuth().user?.role === 'admin'
+  const team = useProjectDevelopers(proyecto?.id ?? null)
 
   useEffect(() => {
     if (!router.isReady) return
@@ -123,10 +129,10 @@ export default function GestionProyectoDetailPage() {
     <Layout>
       <div className="w-full space-y-3 pb-8 -mt-4 lg:-mt-5">
         {proyecto && (
-          <div className="sticky top-0 z-10 -mx-1 relative flex items-center justify-center border-b border-gray-200 bg-[#f7f8fa] min-h-[40px]">
+          <div className="sticky top-0 z-10 -mx-1 flex min-h-[40px] flex-wrap items-center gap-x-2 border-b border-gray-200 bg-[#f7f8fa]">
             <Link
               href="/gestion-proyecto"
-              className="absolute left-0 inline-flex shrink-0 items-center justify-center w-8 h-8 text-gray-500 rounded-lg hover:bg-white hover:text-gray-900 transition-colors"
+              className="inline-flex shrink-0 items-center justify-center w-8 h-8 text-gray-500 rounded-lg hover:bg-white hover:text-gray-900 transition-colors"
               title="Volver"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -150,8 +156,23 @@ export default function GestionProyectoDetailPage() {
               ))}
             </div>
 
-            {activeTab === 'tareas' && (
-              <div className="absolute right-0 flex items-center gap-0.5">
+            <div className="ml-auto flex items-center gap-0.5">
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setPeopleOpen(true)}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-2.5 py-2 text-xs font-medium text-emerald-700 transition-colors hover:border-emerald-300 hover:text-emerald-900 sm:text-sm"
+                  title={team.devs.length ? `Lo llevan: ${team.devs.map((d) => d.name).join(', ')}` : 'Elegir quién lleva este proyecto'}
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  <span>Personas</span>
+                  {!team.loading && (
+                    <span className="rounded-full bg-emerald-100 px-1.5 text-[11px] font-semibold tabular-nums">{team.devs.length}</span>
+                  )}
+                </button>
+              )}
+              {activeTab === 'tareas' && (
+              <>
                 <button
                   type="button"
                   onClick={() => setValorOpen(true)}
@@ -159,7 +180,7 @@ export default function GestionProyectoDetailPage() {
                   title="Información de valor"
                 >
                   <KeyRound className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Información de valor</span>
+                  <span className="hidden xl:inline">Información de valor</span>
                 </button>
                 {TASK_VIEWS.map((tab) => {
                   const Icon = tab.icon
@@ -178,12 +199,13 @@ export default function GestionProyectoDetailPage() {
                       title={tab.label}
                     >
                       <Icon className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">{tab.label}</span>
+                      <span className="hidden xl:inline">{tab.label}</span>
                     </button>
                   )
                 })}
-              </div>
-            )}
+              </>
+              )}
+            </div>
           </div>
         )}
 
@@ -215,6 +237,14 @@ export default function GestionProyectoDetailPage() {
           ) : null
         ) : null}
 
+        {proyecto && isAdmin && (
+          <ProjectPeopleDialog
+            projectId={proyecto.id}
+            projectName={proyecto.name}
+            open={peopleOpen}
+            onOpenChange={setPeopleOpen}
+          />
+        )}
         {typeof id === 'string' && (
           <ProjectValorInfoDialog
             projectId={id}

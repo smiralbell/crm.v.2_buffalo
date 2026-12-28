@@ -46,6 +46,8 @@ Sin el paso 2 no se borra nada. El token caduca en 10 minutos.
 - contacts, leads, pipelines / pipeline stages & cards
 - páginas HTML del lead: onboarding_public_forms (enlace /f/<slug>, tipo formulario|pagina, is_active) y sus respuestas en onboarding_form_submissions (no leas la columna html entera)
 - proyectos, tickets, tareas
+- personas de cada proyecto: crm_user_projects (user_id, project_id); se eligen en Proyectos → «Asignar persona»
+- proyecto interno «Buffalo AI» (id 00000000-0000-4000-8000-0000000b0ff0, config_ref='interno'): tareas de la propia empresa, sin cliente ni importe (es_buffalo = false)
 - objetivos del equipo (Dashboard): objetivos_equipo (titulo, fecha_limite) y objetivos_equipo_tareas (objetivo_id, titulo, persona_id, persona, hecha, hecha_at); avance = hechas / total. Se quitan con deleted_at = NOW(), no con DELETE
 - coldcall campaigns / prospects / calls
 - email outreach (Warmbly): email_outreach_* y warmbly_webhook_calls (respuestas positivas por webhook → lead caliente con origen_principal='email_warmbly' y actividad kind='email' en crm_activities)

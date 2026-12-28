@@ -72,6 +72,9 @@ FILTRO GESTIÓN ABIERTA:
 Tarjeta €: Σ setup_fee_eur = «Proyectos»; Σ monthly_fee_eur = «Mensualidades /mes»
 active = producción (tarjeta verde). churned = baja.
 En producción (es_buffalo=TRUE y status=active) → /retencion, tenga o no mensualidad
+PROYECTO INTERNO «Buffalo AI» (id 00000000-0000-4000-8000-0000000b0ff0, config_ref='interno'): tareas de la propia
+  empresa. es_buffalo=FALSE, sin lead y sin importe: NO es un cliente ni cuenta en cartera, MRR ni Retención.
+  Sus tareas están en project_dev_tasks como las demás. UI: botón «Buffalo AI» en /gestion-proyecto
 Camino tech: retell/twilio/whatsapp_number en fila proyecto.
 UI: /gestion-proyecto · /onboarding · /retencion
 
@@ -131,7 +134,9 @@ status: pending|in_progress|buffalo_validation|done · assignee, estimated_hours
 UI: detalle gestión tab Tareas
 
 ── crm_users / crm_user_projects / developer_assignments ──
-Roles: admin|developer|comercial. Acceso developer vía crm_user_projects.
+Roles: admin|developer|project_manager|comercial. Acceso de developer y project manager vía crm_user_projects.
+Quién lleva cada proyecto = crm_user_projects (user_id, project_id): se elige en /gestion-proyecto
+  («Asignar persona» en la tarjeta o «Personas» dentro del proyecto) o en la ficha del usuario.
 
 ── engranaje5_data / engranaje5_kpis ──
 KPIs mensuales retención (uso, ROI, NPS…). UNIQUE(project_id, year, month)

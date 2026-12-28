@@ -131,6 +131,8 @@ export const AGENT_MODULES: AgentModule[] = [
     ],
     guia: `- Cartera abierta = es_buffalo AND status IN (development, active, paused).
 - setup_fee_eur es el pago único; monthly_fee_eur la mensualidad.
+- PROYECTO INTERNO «Buffalo AI» (id 00000000-0000-4000-8000-0000000b0ff0): las tareas de la propia empresa, sin cliente ni importe (es_buffalo = false, no cuenta en la cartera). «Ponlo en lo de Buffalo», «una tarea interna» o «cosas nuestras» = tareas_crear con proyecto «Buffalo AI». No le cambies el estado ni lo borres.
+- QUIÉN LLEVA CADA PROYECTO: crm_user_projects (user_id, project_id). Asignar a una persona = añadir esa fila (busca antes los dos ids y mira que no exista); quitarla = borrar la fila. Quien no está no ve el proyecto ni sus tareas. En el CRM: Proyectos → «Asignar persona» en la tarjeta. No valen usuarios con rol comercial: no entran en Proyectos.
 - TAREAS DEL EQUIPO: usa SIEMPRE las herramientas tareas_* (no SQL ni create_project_task). Son las del módulo Tareas del CRM, también las de los socios (usuarios admin): si un socio dice «ponme una tarea», búscalo con tareas_personas y pónsela a él.
   - Tarea suelta (sin proyecto) para una persona: tareas_crear con persona. Tarea de un proyecto: tareas_crear con proyecto (y asignado si toca).
   - Antes de editar, mover, tocar subtareas o borrar, saca el id con tareas_listar (y tareas_ver si necesitas las subtareas numeradas).

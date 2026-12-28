@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { query } from '@/lib/db'
+import { INTERNAL_PROJECT_ID } from '@/lib/gestion-proyecto/internal-project'
 import { loadExpenseTransactionsForPeriod } from '@/lib/finance/expense-sources'
 import { detectRecurringExpenses, recurringOpsMonthly } from '@/lib/finance/recurring-expenses'
 import { rangeBounds } from '@/lib/leads/analytics'
@@ -162,8 +163,10 @@ async function projectBucket(
     let whereSql = ''
     if (mode === 'onboarding_created') {
       // Proyectos que aparecen en Onboarding (creación de la fila)
+      // (el proyecto interno de la empresa no es de ningún cliente)
       whereSql = `
-        created_at IS NOT NULL
+        id <> '${INTERNAL_PROJECT_ID}'::uuid
+        AND created_at IS NOT NULL
         AND created_at >= $1::timestamptz
         AND created_at <= $2::timestamptz
       `

@@ -4,6 +4,7 @@ import { requireAuthAPI, requireAdminAPI } from '@/lib/auth'
 import {
   assertProjectAccess,
   getProjectDevelopers,
+  listAssignablePeople,
   setProjectDevelopers,
 } from '@/lib/project-access'
 
@@ -19,9 +20,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'GET') {
       const user = await requireAuthAPI(req, res)
       await assertProjectAccess(user, projectId, res)
-      const developers = await getProjectDevelopers(projectId)
+      const canManage = user.role === 'admin'
+      const [developers, assignable] = await Promise.all([
+        getProjectDevelopers(projectId),
+        canManage ? listAssignablePeople() : Promise.resolve([]),
+      ])
       // me_id: para que el formulario de tareas preseleccione a quien la crea
-      return res.status(200).json({ developers, me_id: user.id })
+      // assignable: a quién se puede añadir (solo lo cambia un administrador)
+      return res.status(200).json({ developers, me_id: user.id, can_manage: canManage, assignable })
     }
 
     if (req.method === 'PUT') {

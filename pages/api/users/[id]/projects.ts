@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { requireAdminAPI } from '@/lib/auth'
 import { findCrmUserById } from '@/lib/crm-users'
+import { INTERNAL_PROJECT_ID } from '@/lib/gestion-proyecto/internal-project'
 import { prisma } from '@/lib/prisma'
 import { getUserProjects, setUserProjects } from '@/lib/project-access'
 
@@ -30,11 +31,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           { id: string; name: string; status: string; service_type: string; lead_id: number | null; empresa: string | null }[]
         >`
           SELECT p.id::text AS id, p.name, p.status, p.service_type, p.lead_id,
-                 c.empresa
+                 CASE WHEN p.id = ${INTERNAL_PROJECT_ID}::uuid THEN 'Interno de la empresa' ELSE c.empresa END AS empresa
           FROM proyectos p
           LEFT JOIN leads l ON l.id = p.lead_id
           LEFT JOIN contacts c ON c.id = l.contact_id
-          WHERE p.lead_id IS NOT NULL
+          WHERE p.lead_id IS NOT NULL OR p.id = ${INTERNAL_PROJECT_ID}::uuid
           ORDER BY p.name ASC
         `,
       ])

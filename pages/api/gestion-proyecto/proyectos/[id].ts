@@ -7,6 +7,8 @@ import {
   sanitizeOnboardingPrices,
 } from '@/lib/gestion-proyecto/sanitize-onboarding'
 import type { ProjectOnboarding } from '@/lib/gestion-proyecto/types'
+import { isInternalProject } from '@/lib/gestion-proyecto/internal-project'
+import { ensureInternalProject } from '@/lib/gestion-proyecto/internal-project-db'
 import { canSeeClientPrices } from '@/lib/price-visibility'
 import { serializeTaskRow } from '@/lib/gestion-proyecto/task-stale'
 import { filterProjectTasksForViewer } from '@/lib/gestion-proyecto/task-assignees-db'
@@ -57,11 +59,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const cleanOnboarding = (o: ProjectOnboarding): ProjectOnboarding =>
       isDeveloper ? sanitizeOnboardingForDeveloper(o) : hidePrices ? sanitizeOnboardingPrices(o) : o
 
+    const internal = isInternalProject(id)
+    if (internal) await ensureInternalProject()
     const row = await fetchProyectoContext(id)
     if (!row) return res.status(404).json({ error: 'Proyecto no encontrado' })
 
     // Gestión solo opera proyectos Buffalo en marcha con origen Onboarding
-    if (!row.es_buffalo || row.lead_id == null || !row.has_onboarding_cfg) {
+    // (el interno de la empresa no tiene lead: es la excepción)
+    if (!internal && (!row.es_buffalo || row.lead_id == null || !row.has_onboarding_cfg)) {
       return res.status(404).json({
         error: 'Este proyecto no está en marcha. Actívalo desde Onboarding.',
       })
@@ -119,6 +124,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'DELETE') {
       if (user.role !== 'admin') {
         return res.status(403).json({ error: 'Solo admin puede eliminar proyectos' })
+      }
+      if (internal) {
+        return res.status(400).json({ error: 'El proyecto interno de Buffalo no se puede eliminar' })
       }
       // Igual que en Onboarding: el proyecto deja de estar en marcha (churn) y
       // desaparece de esta lista. La configuración del lead se borra.
