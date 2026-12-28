@@ -9,6 +9,7 @@ import {
 import { upsertCalBookingFromWebhook } from '@/lib/marketing/cal-bookings'
 import { syncCalBookingToWebPipeline } from '@/lib/pipelines/web'
 import { sendUrgentLeadAlert } from '@/lib/alerts/lead-fallback'
+import { detectarYa } from '@/lib/auditoria/planificador'
 
 export const config = {
   api: {
@@ -134,7 +135,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       title: booking.title,
       start: booking.start_time,
     })
-      .then((cardId) => logCal('pipeline_sync', { uid: booking.uid, cardId }))
+      .then((cardId) => {
+        logCal('pipeline_sync', { uid: booking.uid, cardId })
+        // Ya con su lead creado: queda apuntada la reunión y se prepara la preauditoría
+        return detectarYa()
+      })
       .catch((err) =>
         console.error('[webhooks/calcom] pipeline sync', err instanceof Error ? err.message : err)
       )

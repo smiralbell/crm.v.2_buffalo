@@ -1,0 +1,62 @@
+import { notify } from '@/lib/notifications/notify'
+import { opsLink } from '@/lib/ops-alerts'
+import { detectarReuniones } from './detectar'
+import { investigarSiguiente } from './preauditoria'
+import { mensajeAviso } from './preauditoria-texto'
+import { tocaAvisar } from './reuniones'
+import { marcarAvisada, porAvisar } from './store'
+
+/** Lo que hacen solas las auditorías. Lo llama cada minuto el planificador de avisos. */
+
+const g = globalThis as unknown as { __auditorias?: { detectada: number; investigando: boolean; detectando: boolean } }
+const estado = () => (g.__auditorias ??= { detectada: 0, investigando: false, detectando: false })
+
+const CADA_MS = 5 * 60_000
+
+export async function avisarReuniones(ahora = new Date()): Promise<number> {
+  let n = 0
+  for (const r of await porAvisar()) {
+    if (!tocaAvisar({ inicio: new Date(r.inicio), lista: r.preauditoria_estado === 'lista', ahora })) continue
+    // Se marca antes de mandar: dos procesos a la vez no la avisan dos veces
+    if (!(await marcarAvisada(r.id, r.inicio))) continue
+    const ruta = `/leads/auditorias/${r.id}`
+    const { asunto, texto } = mensajeAviso(r, opsLink(ruta), ahora)
+    await notify({
+      event: 'preauditoria_reunion',
+      subject: asunto,
+      text: texto,
+      url: ruta,
+      urgent: true,
+      dedupeKey: `preauditoria:${r.id}:${r.inicio}`,
+    })
+    n += 1
+  }
+  return n
+}
+
+/** Detectar ya, por ejemplo al llegar una reserva de Cal.com. */
+export async function detectarYa(): Promise<void> {
+  const e = estado()
+  if (e.detectando) return
+  e.detectando = true
+  try {
+    await detectarReuniones()
+    e.detectada = Date.now()
+  } finally {
+    e.detectando = false
+  }
+}
+
+export async function tickAuditorias(ahora = new Date()): Promise<void> {
+  const e = estado()
+  if (ahora.getTime() - e.detectada >= CADA_MS) await detectarYa().catch((x) => console.warn('[auditorias] detectar', x instanceof Error ? x.message : x))
+  await avisarReuniones(ahora)
+  if (e.investigando) return
+  e.investigando = true
+  // Tarda minutos: no hace esperar al aviso de otra reunión
+  void investigarSiguiente()
+    .catch((x) => console.warn('[auditorias] investigar', x instanceof Error ? x.message : x))
+    .finally(() => {
+      e.investigando = false
+    })
+}

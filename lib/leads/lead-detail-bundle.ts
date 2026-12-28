@@ -6,9 +6,13 @@ import type {
 } from '@/lib/pipelines/card-context.types'
 import { listOpenAlerts } from '@/lib/crm/activities'
 import { dismissedAlertIds } from '@/lib/leads/lead-extras'
+import { proximaReunion } from '@/lib/auditoria/store'
+import { cuandoEs, finPrevisto } from '@/lib/auditoria/reuniones'
+import { MODALIDAD_LABEL } from '@/lib/auditoria/types'
 
 export type LeadAlertKind =
   | 'meeting_upcoming'
+  | 'meeting_preaudit'
   | 'meeting_stage'
   | 'payment_overdue'
   | 'payment_pending'
@@ -24,6 +28,10 @@ export type LeadAlert = {
   title: string
   message: string
   href?: string | null
+  /** Texto largo, se despliega en la propia alerta */
+  detail?: string[]
+  /** A partir de esta hora la alerta deja de verse */
+  expires_at?: string
 }
 
 export type LeadDetailBundle = {
@@ -223,6 +231,32 @@ async function loadPipelineStageAlert(contactId: number): Promise<LeadAlert | nu
   }
 }
 
+/** La próxima reunión con su preauditoría. Id por reunión: cerrar esta no esconde la siguiente. */
+async function loadPreauditAlert(leadId: number): Promise<LeadAlert | null> {
+  try {
+    const r = await proximaReunion(leadId)
+    if (!r) return null
+    const estado =
+      r.preauditoria_estado === 'pendiente' || r.preauditoria_estado === 'investigando'
+        ? ' · preparando la preauditoría'
+        : r.preauditoria_estado === 'error'
+          ? ' · la preauditoría ha fallado, ábrela para repetirla'
+          : ''
+    return {
+      id: `preaudit-${r.id}`,
+      kind: 'meeting_preaudit',
+      severity: 'info',
+      title: `Reunión ${cuandoEs(new Date(r.inicio))}`,
+      message: `${r.titulo} · ${MODALIDAD_LABEL[r.modalidad]}${estado}`,
+      href: `/leads/auditorias/${r.id}`,
+      detail: r.preauditoria?.parrafos,
+      expires_at: finPrevisto(new Date(r.inicio), r.fin ? new Date(r.fin) : null).toISOString(),
+    }
+  } catch {
+    return null
+  }
+}
+
 function projectAlerts(
   proyecto: LeadDetailBundle['proyecto']
 ): LeadAlert[] {
@@ -295,7 +329,7 @@ export async function getLeadDetailBundle(input: {
   hidePrices?: boolean
 }): Promise<LeadDetailBundle> {
   const contactId = input.contactId
-  const [pipeline, proyecto, invoiceAlerts, stageAlert, openManualAlerts, dismissed] = await Promise.all([
+  const [pipeline, proyecto, invoiceAlerts, stageAlert, openManualAlerts, dismissed, preaudit] = await Promise.all([
     contactId ? getPipelineCardContext(contactId) : Promise.resolve(null),
     loadProyectoForLead(input.leadId),
     input.hidePrices ? Promise.resolve([]) : loadInvoiceAlerts(input.email, input.contactName),
@@ -304,6 +338,7 @@ export async function getLeadDetailBundle(input: {
       ? listOpenAlerts({ contactId, limit: 20 })
       : listOpenAlerts({ leadId: input.leadId, limit: 20 }),
     dismissedAlertIds(input.leadId),
+    loadPreauditAlert(input.leadId),
   ])
 
   const alerts: LeadAlert[] = []
@@ -319,7 +354,9 @@ export async function getLeadDetailBundle(input: {
     })
   }
 
-  if (pipeline?.upcoming_meeting) {
+  if (preaudit) {
+    alerts.push(preaudit)
+  } else if (pipeline?.upcoming_meeting) {
     const start = new Date(pipeline.upcoming_meeting.start_time)
     alerts.push({
       id: 'meeting-upcoming',
@@ -334,7 +371,7 @@ export async function getLeadDetailBundle(input: {
     })
   }
 
-  if (stageAlert && !pipeline?.upcoming_meeting) {
+  if (stageAlert && !pipeline?.upcoming_meeting && !preaudit) {
     alerts.push(stageAlert)
   } else if (stageAlert && stageAlert.kind !== 'meeting_stage') {
     alerts.push(stageAlert)
@@ -350,7 +387,7 @@ export async function getLeadDetailBundle(input: {
     staleDays >= 21 &&
     !proyecto &&
     !['cerrado', 'perdido', 'activo'].includes(estado) &&
-    !alerts.some((a) => a.kind === 'meeting_upcoming')
+    !alerts.some((a) => a.kind === 'meeting_upcoming' || a.kind === 'meeting_preaudit')
   ) {
     alerts.push({
       id: 'stale-lead',

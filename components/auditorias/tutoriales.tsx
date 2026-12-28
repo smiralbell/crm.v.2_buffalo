@@ -1,0 +1,76 @@
+import TutorialButton from '@/components/marketing/TutorialButton'
+
+export function TutorialLista() {
+  return (
+    <TutorialButton
+      title="Auditorías"
+      intro="Las reuniones con clientes: antes, durante y después."
+      steps={[
+        {
+          title: 'De dónde salen',
+          body: (
+            <p>
+              Cada 5 minutos el CRM mira Google Calendar, Cal.com y las reuniones de cold calling. Si el correo de la reunión es el de un lead, aparece aquí sola. Los
+              clientes que ya tienen proyecto no salen solos: si quieres auditarlos, usa «Nueva».
+            </p>
+          ),
+        },
+        {
+          title: 'Qué significa cada estado',
+          body: (
+            <p>
+              «Investigando»: se está preparando el contexto. «Preparada»: ya puedes leerlo. «En directo»: se está grabando o transcribiendo. «Terminada»: la reunión ya
+              pasó.
+            </p>
+          ),
+        },
+        {
+          title: 'El aviso de WhatsApp',
+          body: (
+            <p>
+              30 minutos antes de la primera reunión con un lead llega un WhatsApp a los socios con el contexto en 4 párrafos como mucho. Se puede apagar o cambiar
+              escribiéndole al asistente: «no me mandes las preauditorías».
+            </p>
+          ),
+        },
+        {
+          title: 'Encontrar una',
+          body: <p>Busca por nombre, empresa o título y elige si quieres ver las próximas, las pasadas o todas. Toca una para abrir su sala.</p>,
+        },
+      ]}
+    />
+  )
+}
+
+export function TutorialSala() {
+  return (
+    <TutorialButton
+      title="La sala de la auditoría"
+      intro="Todo lo de una reunión con un cliente, en un solo sitio."
+      steps={[
+        {
+          title: 'Antes: la preauditoría',
+          body: (
+            <p>
+              Un resumen de quién es, qué vende, cómo trabaja y dónde podemos ayudar. Debajo, el detalle por áreas: el punto verde es un dato confirmado por una fuente y el
+              ámbar es una suposición que conviene preguntar.
+            </p>
+          ),
+        },
+        {
+          title: 'LinkedIn',
+          body: (
+            <p>
+              LinkedIn prohíbe leer sus perfiles con programas, así que solo se usa lo que publican los buscadores. Si quieres más, copia el texto del perfil, pégalo y pulsa
+              «Guardar y volver a investigar».
+            </p>
+          ),
+        },
+        {
+          title: 'Videollamada o presencial',
+          body: <p>El tipo se deduce del calendario. Si no es correcto, cámbialo arriba: de eso depende cómo se graba la reunión.</p>,
+        },
+      ]}
+    />
+  )
+}

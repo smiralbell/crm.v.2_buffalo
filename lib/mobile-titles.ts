@@ -3,6 +3,7 @@
 const SECTIONS: [string, string][] = [
   ['/dashboard', 'Inicio'],
   ['/alertas', 'Alertas'],
+  ['/leads/auditorias', 'Auditorías'],
   ['/leads/reuniones', 'Reuniones'],
   ['/leads/analytics', 'Analítica de leads'],
   ['/leads/new', 'Nuevo lead'],

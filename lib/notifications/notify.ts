@@ -461,6 +461,10 @@ export function startNotificationScheduler(): void {
     void import('./money-alerts')
       .then((m) => m.tickMoneyAlerts())
       .catch((e) => console.warn('[avisos] banco', e instanceof Error ? e.message : e))
+    // Reuniones con leads: detectarlas, investigar antes y avisar 30 minutos antes
+    void import('@/lib/auditoria/planificador')
+      .then((m) => m.tickAuditorias())
+      .catch((e) => console.warn('[avisos] auditorías', e instanceof Error ? e.message : e))
     // Canal de respaldo: correo si la instancia de WhatsApp se desconecta (cada 5 min)
     void Promise.all([import('@/lib/alerts/lead-fallback'), import('@/lib/whatsapp-agent/evolution-api')])
       .then(([fb, evo]) => fb.tickWhatsAppHealth(evo.getWhatsAppConnectionState))

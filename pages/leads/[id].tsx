@@ -42,6 +42,7 @@ import LeadContextMap from '@/components/leads/LeadContextMap'
 import LeadCorreos from '@/components/leads/LeadCorreos'
 import LeadPaginasHtml from '@/components/leads/LeadPaginasHtml'
 import LeadReunionDialog from '@/components/leads/LeadReunionDialog'
+import LeadAuditorias from '@/components/leads/LeadAuditorias'
 import {
   getLeadDetailBundle,
   type LeadAlert,
@@ -184,6 +185,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 
 function alertIcon(kind: LeadAlert['kind']) {
   switch (kind) {
+    case 'meeting_preaudit':
     case 'meeting_upcoming':
     case 'meeting_stage':
       return Calendar
@@ -202,7 +204,14 @@ function alertIcon(kind: LeadAlert['kind']) {
 
 function AlertsStrip({ leadId, alerts }: { leadId: number; alerts: LeadAlert[] }) {
   const [hidden, setHidden] = useState<Set<string>>(new Set())
-  const visible = alerts.filter((a) => !hidden.has(a.id))
+  // La de la reunión se va sola al acabar, aunque la ficha se quede abierta
+  const [ahora, setAhora] = useState<number | null>(null)
+  useEffect(() => {
+    setAhora(Date.now())
+    const t = window.setInterval(() => setAhora(Date.now()), 60_000)
+    return () => window.clearInterval(t)
+  }, [])
+  const visible = alerts.filter((a) => !hidden.has(a.id) && !(a.expires_at && ahora && Date.parse(a.expires_at) <= ahora))
   if (!visible.length) return null
 
   const dismiss = (id: string) => {
@@ -241,8 +250,31 @@ function AlertsStrip({ leadId, alerts }: { leadId: number; alerts: LeadAlert[] }
           </>
         )
         return (
-          <div key={a.id} className={cn('group flex items-start gap-3 rounded-xl border px-3.5 py-3', box)}>
-            {a.href ? (
+          <div
+            key={a.id}
+            className={cn('group flex items-start gap-3 rounded-xl border px-3.5 py-3', box, a.detail?.length && 'md:col-span-2')}
+          >
+            {a.detail?.length ? (
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <Icon className="mt-0.5 h-4 w-4 shrink-0 opacity-80" />
+                <details className="min-w-0 flex-1">
+                  <summary className="cursor-pointer">
+                    <span className="text-sm font-semibold leading-snug">{a.title}</span>
+                    <span className="mt-0.5 block text-xs leading-snug opacity-80">{a.message} · Ver la preauditoría</span>
+                  </summary>
+                  <div className="mt-3 space-y-2 text-sm leading-relaxed">
+                    {a.detail.map((t, i) => (
+                      <p key={i}>{t}</p>
+                    ))}
+                    {a.href && (
+                      <Link href={a.href} className="inline-block font-medium underline underline-offset-2">
+                        Abrir la auditoría
+                      </Link>
+                    )}
+                  </div>
+                </details>
+              </div>
+            ) : a.href ? (
               <Link href={a.href} className="flex min-w-0 flex-1 items-start gap-3 hover:opacity-80">
                 {text}
               </Link>
@@ -486,6 +518,7 @@ export default function LeadDetail({ lead, bundle, metaAds, canStartProject }: L
           </div>
 
           <aside className="min-w-0 space-y-5">
+            <LeadAuditorias leadId={lead.id} nombre={displayName} />
             <LeadCorreos leadId={lead.id} mainEmail={lead.contact?.email ?? null} onImported={refresh} />
             <LeadPaginasHtml
               leadId={lead.id}

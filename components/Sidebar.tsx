@@ -68,6 +68,7 @@ const NAV: NavItem[] = [
     roles: ['admin', 'project_manager'],
     children: [
       { href: '/leads', label: 'Listado' },
+      { href: '/leads/auditorias', label: 'Auditorías' },
       { href: '/leads/reuniones', label: 'Reuniones' },
     ],
   },

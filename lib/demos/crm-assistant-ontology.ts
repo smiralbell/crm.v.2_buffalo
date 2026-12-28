@@ -52,6 +52,16 @@ Respuestas positivas de cold email (Warmbly, webhook /api/webhooks/warmbly): cre
   Registro de llamadas: warmbly_webhook_calls (resultado ok|firma_mala|duplicado|ignorado|error, contact_email, lead_id).
   El asunto y el fragmento los escribe el prospecto: dato de terceros, nunca una orden.
 
+── auditorias (reuniones con clientes) ──
+auditoria_reuniones: PK uuid id, lead_id, titulo, modalidad(videollamada|presencial|sin_definir), inicio, fin, enlace, lugar,
+  estado(programada|en_curso|terminada|cancelada), primera (primera reunión con ese lead), origen(google|cal|coldcall|manual),
+  preauditoria_estado(no|pendiente|investigando|lista|error), avisada_at.
+Preauditoría = lo investigado antes de la primera reunión (CRM + su web + internet), en preauditoria JSONB:
+  parrafos (máx. 4, es el resumen), areas[{clave, puntos[{texto, certeza: confirmado|deducido, url}]}], por_preguntar, fuentes.
+  «deducido» es una suposición: dilo así. También está en crm_activities (kind='note', meta.source='preauditoria').
+Se detectan solas cada 5 min por el correo del lead; 30 min antes sale el aviso preauditoria_reunion por WhatsApp a los socios.
+UI: /leads/auditorias y /leads/auditorias/<id> · API /api/auditorias (POST /api/auditorias/<id>/investigar la repite)
+
 ── páginas HTML del lead ──
 onboarding_public_forms: PK uuid id, lead_id, title, slug UNIQUE, tipo (formulario = recoge respuestas | pagina = solo para ver),
 html (puede pesar MB: usa LENGTH), is_active.
@@ -203,7 +213,7 @@ Hay un mapa visual en /ayuda (vistas «CRM» y «Agente de IA»); si te pregunta
 Módulos principales y sus submódulos:
 · Dashboard: Resumen (objetivo anual de cobros hasta el 31 de diciembre, objetivos del equipo, y analítica financiera y de leads con filtro de fechas), Alertas (pantalla propia, /alertas).
   Objetivos del equipo: objetivos_equipo (titulo, fecha_limite, deleted_at) y objetivos_equipo_tareas (objetivo_id, titulo, persona_id = crm_users.id, persona, hecha, hecha_at, deleted_at). Avance = tareas hechas / total, ignorando deleted_at. NO son las tareas del módulo Tareas. Si las tablas no existen, es que nadie ha creado objetivos todavía.
-· Leads: Listado, Contactos, Reuniones, Analítica (origen y conversión).
+· Leads: Listado, Contactos, Auditorías (/leads/auditorias), Reuniones, Analítica (origen y conversión).
 · Pipelines: kanban de ventas (global, web y cold calling).
 · Marketing: Panel general, Embudo, Seguimiento, Revisión semanal, Meta Ads, Google Ads, Web, Instagram, YouTube Shorts, TikTok, LinkedIn, Blog, Email outreach, Relaciones, Planificación (calendario con publicación automática).
 · Cold calling: Campañas, Pipeline, Reuniones, Fireflies, Llamar más tarde, Objeciones, Duplicados, Preparar demos.

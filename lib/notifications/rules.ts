@@ -77,6 +77,15 @@ export const EVENTS: EventDef[] = [
     filtros: ['origen'],
   },
   {
+    key: 'preauditoria_reunion',
+    nombre: 'Preauditoría antes de la reunión',
+    descripcion: '30 minutos antes de la primera reunión con un lead: quién es, qué vende, cómo trabaja y dónde podemos ayudar',
+    audience: 'socios',
+    filtros: [],
+    // Va con hora: de nada sirve al acabar el silencio, con la reunión ya empezada
+    defaults: { socio: { urgente_salta_silencio: true } },
+  },
+  {
     key: 'ticket_nuevo',
     nombre: 'Ticket nuevo',
     descripcion: 'Un cliente abre un ticket de soporte',
