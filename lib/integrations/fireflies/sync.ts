@@ -83,6 +83,13 @@ export async function ingestFirefliesTranscript(
     matchReason,
   })
 
+  if (row.status !== 'ignored') {
+    // Si es una auditoría, su transcripción definitiva completa la del directo
+    void import('@/lib/auditoria/fireflies-vivo')
+      .then((m) => m.transcripcionDefinitiva(t, row.lead_id, row.started_at))
+      .catch((e) => console.warn('[fireflies/sync] auditoría', e instanceof Error ? e.message : e))
+  }
+
   if (!opts?.skipRoute && row.status !== 'ignored') {
     try {
       const routed = await routeFirefliesMeeting(row)

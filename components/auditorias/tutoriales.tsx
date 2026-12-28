@@ -67,6 +67,37 @@ export function TutorialSala() {
           ),
         },
         {
+          title: 'En directo: videollamada',
+          body: (
+            <p>
+              Si Fireflies está en la llamada, la transcripción sale aquí sola en menos de un minuto. Si no ha entrado, pulsa «Invitar a Fireflies» o «Grabar desde aquí»: elige la
+              pestaña de la videollamada y marca «Compartir también el audio de la pestaña».
+            </p>
+          ),
+        },
+        {
+          title: 'En directo: presencial',
+          body: (
+            <p>
+              Pulsa «Grabar la reunión» y deja el móvil o el portátil en el centro de la mesa, con la pantalla encendida: si el móvil se bloquea, deja de grabar. Entiende catalán y
+              castellano mezclados. Puedes pausar, seguir y grabar varias partes; no hay límite de tiempo.
+            </p>
+          ),
+        },
+        {
+          title: 'Si se va internet',
+          body: (
+            <p>
+              Se sigue grabando y lo pendiente se guarda en el navegador hasta que vuelve la conexión. Los trozos que no se pudieron transcribir en el momento se completan solos
+              después, desde el audio.
+            </p>
+          ),
+        },
+        {
+          title: 'Corregir la transcripción',
+          body: <p>Toca el lápiz al lado de una frase para corregirla. Lo que corriges a mano no se vuelve a cambiar. Las grabaciones, abajo del todo, se pueden escuchar, descargar y borrar.</p>,
+        },
+        {
           title: 'Videollamada o presencial',
           body: <p>El tipo se deduce del calendario. Si no es correcto, cámbialo arriba: de eso depende cómo se graba la reunión.</p>,
         },

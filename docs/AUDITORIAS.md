@@ -15,12 +15,32 @@ Código: `lib/auditoria/` (`detectar.ts`, `preauditoria.ts`, `planificador.ts`, 
 
 LinkedIn prohíbe leer sus páginas con programas (condiciones de uso, 8.2) y su API oficial no da perfiles ajenos. Por eso el CRM **nunca abre linkedin.com**: usa lo que publican los buscadores y, si alguien pega el texto del perfil en la sala, lo tiene en cuenta.
 
+## 2. En directo (durante)
+
+**Videollamada.** El servidor pregunta a Fireflies cada 45 segundos (cada 20 con la sala abierta) qué reuniones tiene activas, reconoce la nuestra por la sala del enlace y se conecta a su [Realtime API](https://docs.fireflies.ai/realtime-api/overview) (en beta). La transcripción se guarda aunque nadie tenga la sala abierta. Si Fireflies no está en la llamada, se le puede invitar desde la sala o grabar la pestaña (con su sonido y el micrófono).
+
+**Presencial.** Se graba desde el navegador y Soniox transcribe en directo, con catalán y castellano mezclados y separando a las personas. Se puede pausar, seguir y hacer varias grabaciones; no hay límite de duración (cada 4 horas se abre sola otra grabación). Con el móvil, la pantalla tiene que estar encendida: el CRM impide que se apague sola, pero si se bloquea a mano deja de grabar.
+
+**No se pierde nada.** Cada 5 segundos de audio se escriben primero en el navegador (IndexedDB) y se borran de ahí solo cuando el servidor confirma. Si se corta internet, se sigue grabando; si se cierra la pestaña, lo pendiente se manda al volver a abrir la sala. Los tramos que no se pudieron transcribir en directo se transcriben después desde el audio guardado, sin intervenir.
+
+**Personas.** Soniox numera a quien habla («Persona 1»). Tras un corte de conexión vuelve a numerar, así que el CRM añade una letra («Persona 1b») para no mezclar a dos personas distintas.
+
+**Lo corregido a mano** en la transcripción no lo cambia ninguna transcripción posterior.
+
+El audio se guarda en la base de datos (`auditoria_audio`), unos 15 MB por hora. Se puede borrar desde la sala sin perder la transcripción. **Hay que avisar al cliente de que se graba.**
+
+Código: `fireflies-vivo.ts` (conexión en el servidor), `soniox.ts`, `segmentos.ts` y `segmentos-store.ts`, `grabaciones.ts`; en el navegador, `components/auditorias/grabar/`.
+
 ### Configuración
 
 | Variable | Para qué |
 |---|---|
 | `OPENROUTER_API_KEY` | La investigación. La cuenta tiene que poder usar las herramientas `web_search` y `web_fetch` de OpenRouter; si no, se hace solo con el CRM y la web, y se avisa en pantalla |
 | `AUDITORIA_MODEL` | Opcional. Modelo de la investigación (por defecto, `OPENROUTER_MODEL_HEAVY`) |
+| `FIREFLIES_API_KEY` | Con permiso `realtime.read` para la transcripción en directo |
+| `FIREFLIES_LIVE_EMAILS` | Opcional. Correos del equipo cuyas reuniones se miran; exige que la clave sea de un administrador de Fireflies |
+| `SONIOX_API_KEY` | Transcribir lo que se graba desde el CRM. Sin ella se graba igual, pero no se transcribe |
+| `SONIOX_REGION` | Opcional. `eu` si el proyecto de Soniox está en la Unión Europea |
 | Google Calendar conectado con la cuenta de la agencia | Detectar las reuniones |
 | `WHATSAPP_AGENT`, `WHATSAPP_AGENT_NUMBERS`, `EVOLUTION_*` | El aviso de 30 minutos antes |
 

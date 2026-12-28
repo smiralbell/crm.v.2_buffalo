@@ -1,10 +1,13 @@
 import { notify } from '@/lib/notifications/notify'
 import { opsLink } from '@/lib/ops-alerts'
 import { detectarReuniones } from './detectar'
+import { buscarEnFireflies } from './fireflies-vivo'
+import { cerrarGrabacionesPerdidas, grabacionPorRepasar, soltarRepasos } from './grabaciones'
+import { haySoniox, repasando, transcribirGrabacion } from './soniox'
 import { investigarSiguiente } from './preauditoria'
 import { mensajeAviso } from './preauditoria-texto'
 import { tocaAvisar } from './reuniones'
-import { marcarAvisada, porAvisar } from './store'
+import { leerReunion, marcarAvisada, porAvisar, reunionesAcabadas, terminarReunion } from './store'
 
 /** Lo que hacen solas las auditorías. Lo llama cada minuto el planificador de avisos. */
 
@@ -47,10 +50,24 @@ export async function detectarYa(): Promise<void> {
   }
 }
 
+/** Lo que no se pudo transcribir en directo (cortes, navegador cerrado) se transcribe después desde el audio. */
+async function repasarAudio(): Promise<void> {
+  if (!haySoniox() || repasando().size) return
+  await soltarRepasos(Array.from(repasando()))
+  const g = await grabacionPorRepasar()
+  const r = g && (await leerReunion(g.reunion_id))
+  if (g && r) await transcribirGrabacion(r, g.id)
+}
+
 export async function tickAuditorias(ahora = new Date()): Promise<void> {
   const e = estado()
   if (ahora.getTime() - e.detectada >= CADA_MS) await detectarYa().catch((x) => console.warn('[auditorias] detectar', x instanceof Error ? x.message : x))
-  await avisarReuniones(ahora)
+  const aviso = (que: string) => (x: unknown) => console.warn(`[auditorias] ${que}`, x instanceof Error ? x.message : x)
+  await avisarReuniones(ahora).catch(aviso('avisar'))
+  void buscarEnFireflies().catch(aviso('Fireflies'))
+  await cerrarGrabacionesPerdidas().catch(aviso('grabaciones'))
+  for (const id of await reunionesAcabadas()) await terminarReunion(id)
+  void repasarAudio().catch(aviso('repasar audio'))
   if (e.investigando) return
   e.investigando = true
   // Tarda minutos: no hace esperar al aviso de otra reunión

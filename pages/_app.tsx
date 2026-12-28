@@ -1,4 +1,5 @@
 import type { AppProps } from 'next/app'
+import dynamic from 'next/dynamic'
 import Head from 'next/head'
 import { useEffect } from 'react'
 import { AuthProvider } from '@/components/AuthContext'
@@ -7,6 +8,9 @@ import '@/styles/globals.css'
 import '@/styles/day-picker.css'
 import '@/styles/calendario.css'
 import '@/styles/notebook.css'
+
+// Solo se ve si hay una grabación en marcha y se ha salido de su sala
+const AvisoGrabando = dynamic(() => import('@/components/auditorias/grabar/AvisoGrabando'), { ssr: false })
 
 export default function App({ Component, pageProps }: AppProps) {
   // Service worker de la PWA (icono en el móvil + notificaciones push).
@@ -28,6 +32,7 @@ export default function App({ Component, pageProps }: AppProps) {
       </Head>
       <AuthProvider>
         <Component {...pageProps} />
+        <AvisoGrabando />
       </AuthProvider>
     </ThemeProvider>
   )

@@ -5,22 +5,28 @@ import type { EstadoReunion, Modalidad, Preauditoria, Reunion } from './types'
 
 /** Lectura y escritura de las reuniones con clientes. */
 
-type Fila = Omit<Reunion, 'inicio' | 'fin' | 'preauditoria_at' | 'avisada_at'> & {
-  inicio: Date
-  fin: Date | null
-  preauditoria_at: Date | null
-  avisada_at: Date | null
-}
+type Fila = Omit<Reunion, 'inicio' | Fechas> & { inicio: Date } & Record<Fechas, Date | null>
+type Fechas = 'fin' | 'preauditoria_at' | 'avisada_at' | 'empezada_at' | 'terminada_at' | 'ultimo_segmento_at'
 
 const COLS = `r.id::text, r.lead_id, l.contact_id, COALESCE(NULLIF(c.nombre, ''), NULLIF(c.empresa, ''), c.email, 'Lead ' || r.lead_id) AS nombre,
   c.empresa, r.titulo, r.modalidad, r.inicio, r.fin, r.enlace, r.lugar, r.estado, r.primera, r.origen,
-  r.preauditoria_estado, r.preauditoria, r.preauditoria_error, r.preauditoria_at, r.avisada_at, r.linkedin_texto`
+  r.preauditoria_estado, r.preauditoria, r.preauditoria_error, r.preauditoria_at, r.avisada_at, r.linkedin_texto,
+  r.empezada_at, r.terminada_at, r.ultimo_segmento_at, r.fireflies_id`
 const FROM = `FROM auditoria_reuniones r JOIN leads l ON l.id = r.lead_id JOIN contacts c ON c.id = l.contact_id`
 
 const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null)
 
 function aDto(f: Fila): Reunion {
-  return { ...f, inicio: new Date(f.inicio).toISOString(), fin: iso(f.fin), preauditoria_at: iso(f.preauditoria_at), avisada_at: iso(f.avisada_at) }
+  return {
+    ...f,
+    inicio: new Date(f.inicio).toISOString(),
+    fin: iso(f.fin),
+    preauditoria_at: iso(f.preauditoria_at),
+    avisada_at: iso(f.avisada_at),
+    empezada_at: iso(f.empezada_at),
+    terminada_at: iso(f.terminada_at),
+    ultimo_segmento_at: iso(f.ultimo_segmento_at),
+  }
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -185,6 +191,71 @@ export async function quitarReunion(id: string): Promise<void> {
 
 export async function recuperarReunion(id: string): Promise<void> {
   await query(`UPDATE auditoria_reuniones SET estado = 'programada', quitada = FALSE, updated_at = NOW() WHERE id = $1::uuid AND quitada`, [id])
+}
+
+// ——— Durante ———
+
+export async function empezarReunion(id: string, firefliesId: string | null = null): Promise<void> {
+  await query(
+    `UPDATE auditoria_reuniones SET estado = 'en_curso', empezada_at = COALESCE(empezada_at, NOW()), terminada_at = NULL,
+            fireflies_id = COALESCE($2, fireflies_id), updated_at = NOW()
+      WHERE id = $1::uuid AND estado <> 'cancelada'`,
+    [id, firefliesId]
+  )
+}
+
+export async function terminarReunion(id: string): Promise<boolean> {
+  const r = await query(
+    `UPDATE auditoria_reuniones SET estado = 'terminada', terminada_at = COALESCE(terminada_at, NOW()), updated_at = NOW()
+      WHERE id = $1::uuid AND estado IN ('programada', 'en_curso')`,
+    [id]
+  )
+  return r.rowCount > 0
+}
+
+/** En curso, sin nadie grabando y sin que se diga nada desde hace 20 minutos, pasada su hora: ha acabado. */
+export async function reunionesAcabadas(): Promise<string[]> {
+  const { rows } = await query<{ id: string }>(
+    `SELECT r.id::text FROM auditoria_reuniones r
+      WHERE r.estado = 'en_curso' AND COALESCE(r.ultimo_segmento_at, r.empezada_at) < NOW() - INTERVAL '20 minutes'
+        AND COALESCE(r.fin, r.inicio + INTERVAL '90 minutes') < NOW()
+        AND NOT EXISTS (SELECT 1 FROM auditoria_grabaciones g WHERE g.reunion_id = r.id AND g.estado <> 'terminada')`
+  )
+  return rows.map((r) => r.id)
+}
+
+/** Videollamadas que están pasando ahora (con margen) y que podría estar transcribiendo Fireflies. */
+export async function videollamadasAhora(): Promise<Reunion[]> {
+  await ensureAuditoriaTables()
+  const { rows } = await query<Fila>(
+    `SELECT ${COLS} ${FROM}
+      WHERE r.modalidad <> 'presencial' AND r.estado IN ('programada', 'en_curso')
+        AND r.inicio < NOW() + INTERVAL '10 minutes' AND COALESCE(r.fin, r.inicio + INTERVAL '90 minutes') > NOW() - INTERVAL '60 minutes'
+      ORDER BY r.inicio`
+  )
+  return rows.map(aDto)
+}
+
+export async function reunionPorFireflies(firefliesId: string): Promise<Reunion | null> {
+  await ensureAuditoriaTables()
+  const { rows } = await query<Fila>(`SELECT ${COLS} ${FROM} WHERE r.fireflies_id = $1 ORDER BY r.inicio DESC LIMIT 1`, [firefliesId])
+  return rows[0] ? aDto(rows[0]) : null
+}
+
+/** La reunión de un lead a la que corresponde una grabación de Fireflies que empezó a esa hora. */
+export async function reunionDeLeadEn(leadId: number, en: Date): Promise<Reunion | null> {
+  await ensureAuditoriaTables()
+  const { rows } = await query<Fila>(
+    `SELECT ${COLS} ${FROM}
+      WHERE r.lead_id = $1 AND r.estado <> 'cancelada' AND ABS(EXTRACT(EPOCH FROM (COALESCE(r.empezada_at, r.inicio) - $2::timestamptz))) < 5400
+      ORDER BY ABS(EXTRACT(EPOCH FROM (COALESCE(r.empezada_at, r.inicio) - $2::timestamptz))) LIMIT 1`,
+    [leadId, en]
+  )
+  return rows[0] ? aDto(rows[0]) : null
+}
+
+export async function ponerFireflies(id: string, firefliesId: string): Promise<void> {
+  await query(`UPDATE auditoria_reuniones SET fireflies_id = $2, updated_at = NOW() WHERE id = $1::uuid`, [id, firefliesId])
 }
 
 // ——— Preauditoría ———

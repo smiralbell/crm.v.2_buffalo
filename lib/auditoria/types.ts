@@ -55,6 +55,49 @@ export type Reunion = {
   preauditoria_at: string | null
   avisada_at: string | null
   linkedin_texto: string | null
+  empezada_at: string | null
+  terminada_at: string | null
+  ultimo_segmento_at: string | null
+  fireflies_id: string | null
+}
+
+export type Grabacion = {
+  id: string
+  orden: number
+  estado: 'grabando' | 'pausada' | 'terminada'
+  /** micro: presencial. pestana: la videollamada (audio de la pestaña y micro) */
+  fuente: 'micro' | 'pestana'
+  mime: string
+  iniciada_at: string
+  terminada_at: string | null
+  duracion_ms: number
+  bytes: number
+  /** Hubo cortes: la transcripción en directo no está completa */
+  huecos: boolean
+  audio_borrado: boolean
+  transcripcion_estado: 'no' | 'en_marcha' | 'lista' | 'error'
+  transcripcion_error: string | null
+  /** [milisegundo de audio en el que se pausó, cuánto duró la pausa] */
+  pausas: Pausa[]
+}
+
+export type Pausa = [number, number]
+
+export type EstadoFireflies = {
+  configurado: boolean
+  estado: 'apagado' | 'buscando' | 'conectando' | 'conectado' | 'error'
+  detalle: string | null
+}
+
+/** Lo que la sala pregunta cada pocos segundos mientras hay reunión. */
+export type Directo = {
+  estado: EstadoReunion
+  segmentos: import('./segmentos').Segmento[]
+  quitados: number[]
+  rev: number
+  grabaciones: Grabacion[]
+  fireflies: EstadoFireflies
+  soniox: boolean
 }
 
 export const MODALIDAD_LABEL: Record<Modalidad, string> = {

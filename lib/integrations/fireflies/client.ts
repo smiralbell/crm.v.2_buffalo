@@ -98,6 +98,8 @@ export type FirefliesTranscript = {
     speaker_name?: string | null
     text?: string | null
     raw_text?: string | null
+    /** Segundos desde el principio */
+    start_time?: number | null
   }[] | null
   summary?: FirefliesSummary | null
 }
@@ -127,6 +129,7 @@ const TRANSCRIPT_FIELDS = `
     speaker_name
     text
     raw_text
+    start_time
   }
   summary {
     keywords
@@ -155,7 +158,7 @@ export function isFirefliesConfigured(): boolean {
   return Boolean(process.env.FIREFLIES_API_KEY?.trim())
 }
 
-async function firefliesGraphql<T>(
+export async function firefliesGraphql<T>(
   query: string,
   variables?: Record<string, unknown>
 ): Promise<T> {

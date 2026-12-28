@@ -136,6 +136,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
     openai: envStatus(env('OPENAI_API_KEY')),
     retell: envStatus(env('RETELL_API_KEY')),
     fireflies: envStatus(env('FIREFLIES_API_KEY')),
+    soniox: envStatus(env('SONIOX_API_KEY')),
     calcom: envStatus(env('CALCOM_WEBHOOK_SECRET'), 'Webhook de reservas activo'),
     smtp: envStatus(env('SMTP_HOST') || env('INVOICES_SMTP_USER') || env('GMAIL_USER')),
     push: envStatus(env('VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY')),

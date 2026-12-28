@@ -7,19 +7,36 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { Modalidad, Reunion } from '@/lib/auditoria/types'
 import { EstadoAuditoria } from './EstadoAuditoria'
 import PreauditoriaPanel from './PreauditoriaPanel'
+import EnDirecto from './EnDirecto'
 import { TutorialSala } from './tutoriales'
 import { fechaHora, mensajeDe, pedir } from './pedir'
+
+const VISTAS = [
+  { clave: 'antes', nombre: 'Antes' },
+  { clave: 'directo', nombre: 'En directo' },
+] as const
+type Vista = (typeof VISTAS)[number]['clave']
+
+/** Se abre por donde toca: el contexto antes, y la reunión desde 10 minutos antes de empezar. */
+function vistaInicial(r: Reunion): Vista {
+  if (r.estado === 'en_curso' || r.estado === 'terminada') return 'directo'
+  const falta = new Date(r.inicio).getTime() - Date.now()
+  return falta < 10 * 60_000 && falta > -4 * 3600_000 ? 'directo' : 'antes'
+}
 
 /** La sala de una reunión con un cliente. */
 export default function Sala({ inicial }: { inicial: Reunion }) {
   const router = useRouter()
   const [r, setR] = useState(inicial)
   const [error, setError] = useState('')
+  const [vista, setVista] = useState<Vista>(() => vistaInicial(inicial))
 
   const recargar = useCallback(async () => {
     const d = await pedir<{ reunion: Reunion }>(`/api/auditorias/${inicial.id}`)
     setR(d.reunion)
   }, [inicial.id])
+
+  const alCambiarEstado = useCallback(() => void recargar().catch(() => undefined), [recargar])
 
   // Mientras se investiga, la pantalla se pone al día sola
   const esperando = r.preauditoria_estado === 'investigando' || r.preauditoria_estado === 'pendiente'
@@ -111,7 +128,22 @@ export default function Sala({ inicial }: { inicial: Reunion }) {
         </div>
       )}
 
-      <PreauditoriaPanel key={r.id} r={r} onCambio={setR} />
+      <div role="tablist" aria-label="Momento de la reunión" className="flex w-full rounded-full bg-gray-200/70 p-1 sm:w-fit">
+        {VISTAS.map((v) => (
+          <button
+            key={v.clave}
+            role="tab"
+            aria-selected={vista === v.clave}
+            onClick={() => setVista(v.clave)}
+            className={`h-9 flex-1 rounded-full px-5 text-sm font-medium transition-colors sm:flex-none ${vista === v.clave ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600'}`}
+          >
+            {v.nombre}
+          </button>
+        ))}
+      </div>
+
+      {vista === 'antes' && <PreauditoriaPanel key={r.id} r={r} onCambio={setR} />}
+      {vista === 'directo' && <EnDirecto r={r} onEstado={alCambiarEstado} />}
     </div>
   )
 }

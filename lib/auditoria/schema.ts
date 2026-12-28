@@ -34,6 +34,60 @@ CREATE TABLE IF NOT EXISTS auditoria_reuniones (
 CREATE INDEX IF NOT EXISTS idx_auditoria_reuniones_lead ON auditoria_reuniones (lead_id, inicio DESC);
 CREATE INDEX IF NOT EXISTS idx_auditoria_reuniones_inicio ON auditoria_reuniones (inicio);
 CREATE INDEX IF NOT EXISTS idx_auditoria_reuniones_refs ON auditoria_reuniones USING GIN (refs);
+ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS empezada_at TIMESTAMPTZ;
+ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS terminada_at TIMESTAMPTZ;
+ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS ultimo_segmento_at TIMESTAMPTZ;
+ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS fireflies_id TEXT;
+
+CREATE SEQUENCE IF NOT EXISTS auditoria_rev_seq;
+
+CREATE TABLE IF NOT EXISTS auditoria_grabaciones (
+  id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  reunion_id            UUID NOT NULL REFERENCES auditoria_reuniones(id) ON DELETE CASCADE,
+  orden                 INTEGER NOT NULL,
+  estado                TEXT NOT NULL DEFAULT 'grabando',
+  fuente                TEXT NOT NULL DEFAULT 'micro',
+  mime                  TEXT NOT NULL,
+  iniciada_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  terminada_at          TIMESTAMPTZ,
+  ultimo_trozo_at       TIMESTAMPTZ,
+  duracion_ms           INTEGER NOT NULL DEFAULT 0,
+  bytes                 BIGINT NOT NULL DEFAULT 0,
+  huecos                BOOLEAN NOT NULL DEFAULT FALSE,
+  audio_borrado         BOOLEAN NOT NULL DEFAULT FALSE,
+  transcripcion_estado  TEXT NOT NULL DEFAULT 'no',
+  transcripcion_error   TEXT,
+  pausas                JSONB NOT NULL DEFAULT '[]'::jsonb,
+  creada_por            TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_auditoria_grabaciones ON auditoria_grabaciones (reunion_id, orden);
+
+CREATE TABLE IF NOT EXISTS auditoria_audio (
+  grabacion_id  UUID NOT NULL REFERENCES auditoria_grabaciones(id) ON DELETE CASCADE,
+  seq           INTEGER NOT NULL,
+  datos         BYTEA NOT NULL,
+  bytes         INTEGER NOT NULL,
+  PRIMARY KEY (grabacion_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS auditoria_segmentos (
+  id            BIGSERIAL PRIMARY KEY,
+  reunion_id    UUID NOT NULL REFERENCES auditoria_reuniones(id) ON DELETE CASCADE,
+  grabacion_id  UUID REFERENCES auditoria_grabaciones(id) ON DELETE SET NULL,
+  clave         TEXT NOT NULL,
+  rev           BIGINT NOT NULL DEFAULT nextval('auditoria_rev_seq'),
+  fuente        TEXT NOT NULL,
+  hablante      TEXT NOT NULL,
+  texto         TEXT NOT NULL,
+  idioma        TEXT,
+  en            TIMESTAMPTZ NOT NULL,
+  corregido     BOOLEAN NOT NULL DEFAULT FALSE,
+  sustituido    BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (reunion_id, clave)
+);
+CREATE INDEX IF NOT EXISTS idx_auditoria_segmentos_rev ON auditoria_segmentos (reunion_id, rev);
+CREATE INDEX IF NOT EXISTS idx_auditoria_segmentos_en ON auditoria_segmentos (reunion_id, en, id);
 `
 
 let listo: Promise<void> | null = null
