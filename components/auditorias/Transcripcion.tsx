@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, MoreHorizontal, Pencil, Plug } from 'lucide-react'
+import { ArrowDown, Brain, MoreHorizontal, Pencil, Plug } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Segmento } from '@/lib/auditoria/segmentos'
 import { mensajeDe, pedir } from './pedir'
@@ -20,6 +20,7 @@ export default function Transcripcion({
   vacio,
   onCorregido,
   onInvestigar,
+  onEvaluar,
 }: {
   reunionId: string
   segmentos: Segmento[]
@@ -32,6 +33,7 @@ export default function Transcripcion({
   onCorregido: () => void
   /** Partir de un trozo de la conversación: va con la frase de antes y la de después */
   onInvestigar: (segs: number[]) => void
+  onEvaluar: (segs: number[]) => void
 }) {
   const caja = useRef<HTMLDivElement>(null)
   const [abajo, setAbajo] = useState(true)
@@ -43,12 +45,14 @@ export default function Transcripcion({
 
   const cerca = useRef<Segmento[]>([])
   cerca.current = segmentos
-  const investigar = useCallback(
-    (id: number) => {
+  const partir = useCallback(
+    (id: number, que: 'api' | 'viabilidad') => {
       const i = cerca.current.findIndex((s) => s.id === id)
-      onInvestigar(cerca.current.slice(Math.max(0, i - 1), i + 2).map((s) => s.id))
+      const segs = cerca.current.slice(Math.max(0, i - 1), i + 2).map((s) => s.id)
+      if (que === 'api') onInvestigar(segs)
+      else onEvaluar(segs)
     },
-    [onInvestigar]
+    [onInvestigar, onEvaluar]
   )
 
   const alFinal = () => caja.current?.scrollTo({ top: caja.current.scrollHeight })
@@ -85,7 +89,7 @@ export default function Transcripcion({
             conNombre={segmentos[i - 1]?.hablante !== s.hablante}
             marcado={Boolean(resaltado?.includes(s.id))}
             onCorregido={onCorregido}
-            onInvestigar={investigar}
+            onPartir={partir}
           />
         ))}
         {vivas.map((v, i) => (
@@ -118,7 +122,7 @@ const Frase = memo(function Frase({
   conNombre,
   marcado,
   onCorregido,
-  onInvestigar,
+  onPartir,
 }: {
   reunionId: string
   s: Segmento
@@ -127,7 +131,7 @@ const Frase = memo(function Frase({
   conNombre: boolean
   marcado: boolean
   onCorregido: () => void
-  onInvestigar: (id: number) => void
+  onPartir: (id: number, que: 'api' | 'viabilidad') => void
 }) {
   const [texto, setTexto] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -159,8 +163,11 @@ const Frase = memo(function Frase({
               <MoreHorizontal className="h-4 w-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="rounded-xl">
-              <DropdownMenuItem onSelect={() => onInvestigar(s.id)}>
+              <DropdownMenuItem onSelect={() => onPartir(s.id, 'api')}>
                 <Plug className="mr-2 h-4 w-4" /> Investigar API
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onPartir(s.id, 'viabilidad')}>
+                <Brain className="mr-2 h-4 w-4" /> Evaluar viabilidad
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => window.setTimeout(() => setTexto(s.texto), 50)}>
                 <Pencil className="mr-2 h-4 w-4" /> Corregir

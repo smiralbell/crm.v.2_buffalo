@@ -62,6 +62,16 @@ Reglas de evidencia (`lib/auditoria/apis.ts`, con tests):
 - Sin documentación, la API queda como **no localizada**. Nunca se dice que no existe.
 - El correo al fabricante es un borrador: se revisa, se copia o se abre en el correo propio. El CRM no lo envía.
 
+## 5. Evaluar viabilidad
+
+Se parte de una frase de la conversación, de una pregunta que puede bloquear el proyecto o de una duda escrita. En un par de minutos devuelve entre 2 y 4 alternativas con cómo funcionaría, tecnología, complejidad, fiabilidad **estimada** (y en qué se basa), mantenimiento, ventajas, limitaciones, qué pedir al cliente y qué probar, y dice cuál conviene y por qué.
+
+Lee: el problema, la preauditoría, la ficha, la conversación, las APIs investigadas, lo ya evaluado, la tecnología propia (`lib/auditoria/buffalo-tech.ts`: se actualiza a mano cuando haya algo nuevo) y los proyectos de Buffalo, sin importes.
+
+- El color de cada conexión sale de lo investigado, no de la IA, y cambia solo si después se investiga.
+- Solo se citan proyectos que existen.
+- «Elegir esta» deja la decisión apuntada en el historial del lead y pasa al cierre.
+
 ### Configuración
 
 | Variable | Para qué |

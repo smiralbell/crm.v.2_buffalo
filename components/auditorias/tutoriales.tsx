@@ -121,6 +121,15 @@ export function TutorialSala() {
           ),
         },
         {
+          title: 'Cómo resolverlo',
+          body: (
+            <p>
+              Con «Evaluar viabilidad» se comparan varias formas de resolver un problema: qué complejidad tienen, de qué dependen, qué pedir al cliente y cuál conviene. Se puede
+              empezar desde una frase o desde una pregunta roja. «Elegir esta» guarda la decisión.
+            </p>
+          ),
+        },
+        {
           title: 'Si se va internet',
           body: (
             <p>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Clock, Loader2, Pencil, Plus, Quote, Sparkles, X } from 'lucide-react'
+import { Brain, Check, Clock, Loader2, Pencil, Plus, Quote, Sparkles, X } from 'lucide-react'
 import { preguntasEnCola, prioridad, type Accion, type Ficha, type Pregunta } from '@/lib/auditoria/ficha'
 import EditarTexto from './EditarTexto'
 
@@ -12,12 +12,14 @@ export default function Preguntas({
   onAccion,
   onMas,
   onVer,
+  onEvaluar,
 }: {
   ficha: Ficha
   analizando: boolean
   onAccion: (a: Accion) => void
   onMas: () => Promise<void>
   onVer: (segs: number[]) => void
+  onEvaluar: (p: Pregunta) => void
 }) {
   const [pidiendo, setPidiendo] = useState(false)
   const [creando, setCreando] = useState(false)
@@ -70,7 +72,7 @@ export default function Preguntas({
       {!visibles.length && !creando && <p className="text-sm text-gray-500">Nada urgente por preguntar. Según hable el cliente irán saliendo aquí.</p>}
       <ul className="space-y-2">
         {visibles.map((p) => (
-          <Tarjeta key={p.id} p={p} onAccion={onAccion} onVer={onVer} />
+          <Tarjeta key={p.id} p={p} onAccion={onAccion} onVer={onVer} onEvaluar={onEvaluar} />
         ))}
       </ul>
       {(cola.length > 3 || pospuestas.length > 0 || cerradas.length > 0) && (
@@ -101,7 +103,7 @@ export default function Preguntas({
   )
 }
 
-function Tarjeta({ p, onAccion, onVer }: { p: Pregunta; onAccion: (a: Accion) => void; onVer: (segs: number[]) => void }) {
+function Tarjeta({ p, onAccion, onVer, onEvaluar }: { p: Pregunta; onAccion: (a: Accion) => void; onVer: (segs: number[]) => void; onEvaluar: (p: Pregunta) => void }) {
   const [editando, setEditando] = useState(false)
   const alta = prioridad(p) === 'alta'
   return (
@@ -144,6 +146,11 @@ function Tarjeta({ p, onAccion, onVer }: { p: Pregunta; onAccion: (a: Accion) =>
             <button className={boton} aria-label="Corregir la pregunta" onClick={() => setEditando(true)}>
               <Pencil className="h-4 w-4" />
             </button>
+            {p.clase === 'bloqueo' && (
+              <button className={boton} aria-label="Evaluar cómo resolverlo" title="Evaluar cómo resolverlo" onClick={() => onEvaluar(p)}>
+                <Brain className="h-4 w-4" />
+              </button>
+            )}
             {p.segs.length > 0 && (
               <button className={boton} aria-label="Ver de dónde sale" title="Ver de dónde sale" onClick={() => onVer(p.segs)}>
                 <Quote className="h-4 w-4" />

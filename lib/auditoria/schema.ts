@@ -120,6 +120,23 @@ CREATE TABLE IF NOT EXISTS auditoria_api_usos (
   PRIMARY KEY (api_id, reunion_id)
 );
 CREATE INDEX IF NOT EXISTS idx_auditoria_api_usos_reunion ON auditoria_api_usos (reunion_id);
+
+CREATE TABLE IF NOT EXISTS auditoria_evaluaciones (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  reunion_id  UUID NOT NULL REFERENCES auditoria_reuniones(id) ON DELETE CASCADE,
+  pregunta    TEXT NOT NULL DEFAULT '',
+  segs        JSONB NOT NULL DEFAULT '[]'::jsonb,
+  estado      TEXT NOT NULL DEFAULT 'pendiente',
+  desde       TIMESTAMPTZ,
+  intentos    INTEGER NOT NULL DEFAULT 0,
+  error       TEXT,
+  datos       JSONB,
+  elegida     TEXT,
+  quitada     BOOLEAN NOT NULL DEFAULT FALSE,
+  creada_por  TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_auditoria_evaluaciones_reunion ON auditoria_evaluaciones (reunion_id, created_at DESC);
 `
 
 let listo: Promise<void> | null = null
