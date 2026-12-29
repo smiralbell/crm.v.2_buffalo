@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { nombresDe } from '@/lib/auditoria/ficha'
 import type { Reunion } from '@/lib/auditoria/types'
+import ApisReunion from './apis/ApisReunion'
+import InvestigarApiDialog, { type PartidaApi } from './apis/InvestigarApiDialog'
 import BarraGrabacion from './BarraGrabacion'
 import FichaViva from './FichaViva'
 import Grabaciones from './Grabaciones'
@@ -19,6 +21,10 @@ export default function EnDirecto({ r, onEstado }: { r: Reunion; onEstado: () =>
   // Lista nueva cada vez: tocar dos veces el mismo dato vuelve a llevar al fragmento
   const [resaltado, setResaltado] = useState<number[]>()
   const ver = useCallback((segs: number[]) => setResaltado([...segs]), [])
+
+  const [api, setApi] = useState<PartidaApi | null>(null)
+  const [apisVersion, setApisVersion] = useState(0)
+  const investigar = useCallback((segs: number[]) => setApi({ segs }), [])
 
   // Empezar o terminar cambia el estado de la reunión: se avisa a la sala
   const estado = d?.estado
@@ -47,6 +53,7 @@ export default function EnDirecto({ r, onEstado }: { r: Reunion; onEstado: () =>
         <div className="min-w-0 space-y-4 lg:col-span-7">
           <Preguntas ficha={ficha} analizando={d.analizando} onAccion={(a) => void accion(a)} onMas={masPreguntas} onVer={ver} />
           <Indicadores ficha={ficha} onAccion={(a) => void accion(a)} onVer={ver} />
+          <ApisReunion reunionId={r.id} ficha={ficha} version={apisVersion} onAccion={(a) => void accion(a)} onInvestigar={setApi} onVer={ver} onListo={() => void refrescar()} />
           <FichaViva ficha={ficha} hablantes={hablantes} onAccion={(a) => void accion(a)} onVer={ver} />
         </div>
         <div className="min-w-0 space-y-4 lg:col-span-5">
@@ -59,11 +66,23 @@ export default function EnDirecto({ r, onEstado }: { r: Reunion; onEstado: () =>
               resaltado={resaltado}
               vacio={r.estado === 'terminada' ? 'De esta reunión no hay transcripción.' : 'Aquí irá saliendo lo que se diga, con quién lo dice.'}
               onCorregido={() => void refrescar()}
+              onInvestigar={investigar}
             />
             <Grabaciones reunionId={r.id} grabaciones={d.grabaciones} soniox={d.soniox} onCambio={() => void refrescar()} />
           </div>
         </div>
       </div>
+      <InvestigarApiDialog
+        partida={api}
+        reunionId={r.id}
+        fragmento={api?.segs ? d.segmentos.filter((s) => api.segs!.includes(s.id)).map((s) => s.texto).join(' ') : ''}
+        onCerrar={() => setApi(null)}
+        onLanzada={() => {
+          setApi(null)
+          setApisVersion((n) => n + 1)
+          void refrescar()
+        }}
+      />
     </div>
   )
 }

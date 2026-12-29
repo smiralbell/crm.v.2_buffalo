@@ -4,6 +4,8 @@ import { analizarSiToca } from './analizar'
 import { detectarReuniones } from './detectar'
 import { reunionesPorAnalizar } from './ficha-store'
 import { buscarEnFireflies } from './fireflies-vivo'
+import { apiColgada } from './apis-store'
+import { investigarApi } from './investigar-api'
 import { cerrarGrabacionesPerdidas, grabacionPorRepasar, soltarRepasos } from './grabaciones'
 import { haySoniox, repasando, transcribirGrabacion } from './soniox'
 import { investigarSiguiente } from './preauditoria'
@@ -71,6 +73,8 @@ export async function tickAuditorias(ahora = new Date()): Promise<void> {
   for (const id of await reunionesAcabadas()) await terminarReunion(id)
   // Con la sala cerrada (Fireflies transcribe igual) la ficha también se va rellenando
   for (const id of await reunionesPorAnalizar()) void analizarSiToca(id).catch(aviso('analizar'))
+  const colgada = await apiColgada()
+  if (colgada) void investigarApi(colgada).catch(aviso('investigar API'))
   void repasarAudio().catch(aviso('repasar audio'))
   if (e.investigando) return
   e.investigando = true

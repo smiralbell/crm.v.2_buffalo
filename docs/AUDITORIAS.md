@@ -45,11 +45,28 @@ El servidor lee lo nuevo de la transcripción cada 15-40 segundos (según lo que
 
 Código: `analizar.ts` (la llamada a la IA), `ficha.ts` (reglas), `ficha-store.ts` (guardado con versiones), `requisitos.ts`.
 
+## 4. Investigar API
+
+Se empieza por el nombre del programa y lo que hay que poder hacer, o por una frase de la conversación (menú «…» del fragmento → «Investigar API»). Tarda entre 1 y 5 minutos y sigue aunque se cierre la pantalla. El resultado queda en la **biblioteca** (`/leads/apis`), sirve para todos los clientes y se vuelve a comprobar si tiene más de 90 días o se piden operaciones nuevas. Se guardan las 5 versiones anteriores.
+
+Reglas de evidencia (`lib/auditoria/apis.ts`, con tests):
+
+| Estado | Qué hace falta |
+|---|---|
+| 🟢 Probado | Lo marca una persona. La IA no puede |
+| 🔵 Documentado | Un enlace que abre y lo dice |
+| 🟠 Incierto | Todo lo que no se puede demostrar |
+| 🔴 Bloqueado | Un enlace que dice que no se puede |
+
+- El servidor abre cada enlace: si no existe se quita, y lo que se apoyaba en él baja a «Incierto». Si la web no deja entrar a programas, queda «sin comprobar».
+- Sin documentación, la API queda como **no localizada**. Nunca se dice que no existe.
+- El correo al fabricante es un borrador: se revisa, se copia o se abre en el correo propio. El CRM no lo envía.
+
 ### Configuración
 
 | Variable | Para qué |
 |---|---|
-| `OPENROUTER_API_KEY` | La investigación. La cuenta tiene que poder usar las herramientas `web_search` y `web_fetch` de OpenRouter; si no, se hace solo con el CRM y la web, y se avisa en pantalla |
+| `OPENROUTER_API_KEY` | Las investigaciones (también las de APIs, que sin búsqueda en internet no se hacen). La cuenta tiene que poder usar las herramientas `web_search` y `web_fetch` de OpenRouter; si no, se hace solo con el CRM y la web, y se avisa en pantalla |
 | `AUDITORIA_MODEL` | Opcional. Modelo de la investigación (por defecto, `OPENROUTER_MODEL_HEAVY`) |
 | `FIREFLIES_API_KEY` | Con permiso `realtime.read` para la transcripción en directo |
 | `FIREFLIES_LIVE_EMAILS` | Opcional. Correos del equipo cuyas reuniones se miran; exige que la clave sea de un administrador de Fireflies |

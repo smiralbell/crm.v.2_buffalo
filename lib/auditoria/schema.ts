@@ -94,6 +94,32 @@ CREATE TABLE IF NOT EXISTS auditoria_segmentos (
 );
 CREATE INDEX IF NOT EXISTS idx_auditoria_segmentos_rev ON auditoria_segmentos (reunion_id, rev);
 CREATE INDEX IF NOT EXISTS idx_auditoria_segmentos_en ON auditoria_segmentos (reunion_id, en, id);
+
+CREATE TABLE IF NOT EXISTS auditoria_apis (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  clave           TEXT NOT NULL UNIQUE,
+  programa        TEXT NOT NULL,
+  url             TEXT,
+  pedidas         TEXT[] NOT NULL DEFAULT '{}',
+  estado          TEXT NOT NULL DEFAULT 'en_marcha',
+  desde           TIMESTAMPTZ,
+  intentos        INTEGER NOT NULL DEFAULT 0,
+  error           TEXT,
+  datos           JSONB,
+  anteriores      JSONB NOT NULL DEFAULT '[]'::jsonb,
+  correo          JSONB,
+  investigada_at  TIMESTAMPTZ,
+  creada_por      TEXT,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS auditoria_api_usos (
+  api_id      UUID NOT NULL REFERENCES auditoria_apis(id) ON DELETE CASCADE,
+  reunion_id  UUID NOT NULL REFERENCES auditoria_reuniones(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (api_id, reunion_id)
+);
+CREATE INDEX IF NOT EXISTS idx_auditoria_api_usos_reunion ON auditoria_api_usos (reunion_id);
 `
 
 let listo: Promise<void> | null = null

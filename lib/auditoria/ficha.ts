@@ -56,6 +56,8 @@ export type Integracion = {
   segs: number[]
   /** null: todavía sin investigar */
   viabilidad: Viabilidad | null
+  /** Ficha de la biblioteca de APIs de donde sale la viabilidad */
+  investigacion_id?: string
   manual: boolean
   quitada: boolean
 }
@@ -266,6 +268,7 @@ export const AccionSchema = z.discriminatedUnion('que', [
   z.object({ que: z.literal('requisito_crear'), area: z.enum(CLAVES_AREA), texto: t.max(160) }),
   z.object({ que: z.literal('persona'), hablante: t.max(80), nombre: t.max(80), papel: z.enum(['cliente', 'buffalo']).nullable() }),
   z.object({ que: z.literal('tipos'), tipos: z.array(z.enum(CLAVES_TIPO)).max(8) }),
+  z.object({ que: z.literal('integracion_crear'), programa: t.max(80), operacion: t.max(160), segs: z.array(z.number().int()).max(12).default([]) }),
   z.object({ que: z.literal('integracion_quitar'), id: t }),
   z.object({ que: z.literal('integracion_recuperar'), id: t }),
 ])
@@ -312,6 +315,11 @@ export function aplicarAccion(f: Ficha, a: z.output<typeof AccionSchema>, ahora 
     }
     case 'tipos':
       return { ...f, tipos: a.tipos, tipos_manual: true, requisitos: requisitosPara(a.tipos, f.requisitos) }
+    case 'integracion_crear': {
+      const ya = f.integraciones.some((i) => !i.quitada && i.programa.toLowerCase() === a.programa.toLowerCase() && parecidos(i.operacion, a.operacion))
+      if (ya) return f
+      return { ...f, n: f.n + 1, integraciones: [...f.integraciones, { id: `i${f.n + 1}`, programa: a.programa, operacion: a.operacion, segs: a.segs, viabilidad: null, manual: true, quitada: false }] }
+    }
     case 'integracion_quitar':
       return { ...f, integraciones: f.integraciones.map((i) => (i.id === a.id ? { ...i, quitada: true, manual: true } : i)) }
     case 'integracion_recuperar':

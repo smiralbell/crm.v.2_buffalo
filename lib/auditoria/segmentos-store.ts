@@ -65,6 +65,15 @@ export async function todosLosSegmentos(reunionId: string): Promise<Segmento[]> 
   return rows.map(aDto)
 }
 
+export async function segmentosPorId(reunionId: string, ids: number[]): Promise<Segmento[]> {
+  await ensureAuditoriaTables()
+  const { rows } = await query<Fila>(
+    `SELECT id, rev, fuente, hablante, texto, idioma, en, sustituido FROM auditoria_segmentos WHERE reunion_id = $1::uuid AND id = ANY($2::bigint[]) ORDER BY en, id`,
+    [reunionId, ids]
+  )
+  return rows.map(aDto)
+}
+
 /** Lo que se dijo en una grabación, tal y como salió en directo. */
 export async function segmentosDeGrabacion(grabacionId: string): Promise<{ hablante: string; en: string }[]> {
   const { rows } = await query<{ hablante: string; en: Date }>(

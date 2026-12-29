@@ -112,6 +112,15 @@ export function TutorialSala() {
           ),
         },
         {
+          title: 'Programas que conectar',
+          body: (
+            <p>
+              Cada programa del cliente con el que habría que conectarse. «Investigar» busca su API mientras seguís hablando. También puedes tocar los tres puntos de una frase y
+              elegir «Investigar API». El resultado cambia la viabilidad técnica.
+            </p>
+          ),
+        },
+        {
           title: 'Si se va internet',
           body: (
             <p>
@@ -127,6 +136,48 @@ export function TutorialSala() {
         {
           title: 'Videollamada o presencial',
           body: <p>El tipo se deduce del calendario. Si no es correcto, cámbialo arriba: de eso depende cómo se graba la reunión.</p>,
+        },
+      ]}
+    />
+  )
+}
+
+export function TutorialApis() {
+  return (
+    <TutorialButton
+      title="Biblioteca de APIs"
+      intro="Con qué programas nos podemos conectar y qué lo demuestra."
+      steps={[
+        {
+          title: 'Investigar una',
+          body: (
+            <p>
+              Pon el programa y qué hay que poder hacer. En unos minutos sale quién lo fabrica, si tiene API, su documentación, permisos, costes y alternativas. También se puede
+              empezar desde la sala de una auditoría, tocando una frase de la conversación.
+            </p>
+          ),
+        },
+        {
+          title: 'Los cuatro colores',
+          body: (
+            <p>
+              Verde, probado: lo hemos hecho funcionar nosotros y lo marca una persona. Azul, documentado: lo dice la documentación oficial. Naranja, incierto: falta
+              confirmarlo. Rojo, bloqueado: una fuente dice que no se puede. Sin un enlace que lo demuestre, nada pasa de naranja.
+            </p>
+          ),
+        },
+        {
+          title: '«API no localizada»',
+          body: <p>Quiere decir que no la hemos encontrado, no que no exista. «Preparar correo al fabricante» deja un borrador para preguntarlo: lo revisas y lo envías tú.</p>,
+        },
+        {
+          title: 'La próxima vez',
+          body: (
+            <p>
+              Si el programa ya está aquí, se recupera al momento. Cuando han pasado más de 3 meses o se piden operaciones nuevas, se vuelve a comprobar solo y se dice qué ha
+              cambiado.
+            </p>
+          ),
         },
       ]}
     />

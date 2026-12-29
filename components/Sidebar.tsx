@@ -69,6 +69,7 @@ const NAV: NavItem[] = [
     children: [
       { href: '/leads', label: 'Listado' },
       { href: '/leads/auditorias', label: 'Auditorías' },
+      { href: '/leads/apis', label: 'APIs' },
       { href: '/leads/reuniones', label: 'Reuniones' },
     ],
   },
