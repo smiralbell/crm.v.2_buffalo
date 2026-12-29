@@ -2,6 +2,8 @@ import { notify } from '@/lib/notifications/notify'
 import { opsLink } from '@/lib/ops-alerts'
 import { analizarSiToca } from './analizar'
 import { detectarReuniones } from './detectar'
+import { cerrar } from './cerrar'
+import { reunionesPorCerrar } from './cierre-store'
 import { evaluacionColgada } from './evaluaciones-store'
 import { hacerEvaluacion } from './evaluar'
 import { reunionesPorAnalizar } from './ficha-store'
@@ -79,6 +81,7 @@ export async function tickAuditorias(ahora = new Date()): Promise<void> {
   if (colgada) void investigarApi(colgada).catch(aviso('investigar API'))
   const evaluacion = await evaluacionColgada()
   if (evaluacion) void hacerEvaluacion(evaluacion).catch(aviso('evaluar'))
+  for (const id of await reunionesPorCerrar()) void cerrar(id).catch(aviso('cerrar'))
   void repasarAudio().catch(aviso('repasar audio'))
   if (e.investigando) return
   e.investigando = true

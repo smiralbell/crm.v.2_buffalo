@@ -4,6 +4,7 @@ import { fichaParaIa } from './analizar'
 import { apiEnTexto } from './apis'
 import { listarApis } from './apis-store'
 import { TECNOLOGIA_BUFFALO } from './buffalo-tech'
+import { apuntarCierre } from './cerrar'
 import { conversacionEnTexto, proyectosNuestros } from './contexto'
 import { evaluacionEnTexto, EvaluacionSchema, limpiarEvaluacion, type Evaluacion, type EvaluacionGuardada } from './evaluaciones'
 import { fallarEvaluacion, guardarEvaluacion, leerEvaluacion, listarEvaluaciones, reservarEvaluacion } from './evaluaciones-store'
@@ -81,6 +82,7 @@ export async function apuntarEvaluacion(r: Reunion, e: EvaluacionGuardada): Prom
     `UPDATE crm_activities SET body = $2, updated_at = NOW() WHERE contact_id = $1 AND kind = 'note' AND meta->>'source' = 'auditoria_viabilidad' AND meta->>'evaluacion_id' = $3`,
     [r.contact_id, body, e.id]
   )
+  await apuntarCierre(r).catch((x) => console.warn('[auditorias] cierre', x instanceof Error ? x.message : x))
   if (rowCount) return
   await createActivity({
     contactId: r.contact_id,

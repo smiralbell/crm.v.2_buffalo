@@ -130,6 +130,24 @@ export function TutorialSala() {
           ),
         },
         {
+          title: 'Cierre',
+          body: (
+            <p>
+              Al terminar, el acta se escribe sola en un par de minutos: resumen, 17 apartados y en qué punto queda. Verde, para presupuestar. Amarillo, falta información del
+              cliente. Naranja, falta investigar o probar algo. Rojo, hay que replantear la solución. Todo se puede corregir y no se pierde al actualizarla.
+            </p>
+          ),
+        },
+        {
+          title: 'Pedir al cliente',
+          body: (
+            <p>
+              Todo lo que falta está en una sola lista. «Copiar para el cliente» prepara el mensaje; lo envías tú. Marca lo que vaya llegando y el estado cambia solo. Cada duda
+              técnica tiene quién se encarga y qué tiene que hacer.
+            </p>
+          ),
+        },
+        {
           title: 'Si se va internet',
           body: (
             <p>

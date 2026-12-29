@@ -11,7 +11,8 @@ type Fechas = 'fin' | 'preauditoria_at' | 'avisada_at' | 'empezada_at' | 'termin
 const COLS = `r.id::text, r.lead_id, l.contact_id, COALESCE(NULLIF(c.nombre, ''), NULLIF(c.empresa, ''), c.email, 'Lead ' || r.lead_id) AS nombre,
   c.empresa, r.titulo, r.modalidad, r.inicio, r.fin, r.enlace, r.lugar, r.estado, r.primera, r.origen,
   r.preauditoria_estado, r.preauditoria, r.preauditoria_error, r.preauditoria_at, r.avisada_at, r.linkedin_texto,
-  r.empezada_at, r.terminada_at, r.ultimo_segmento_at, r.fireflies_id`
+  r.empezada_at, r.terminada_at, r.ultimo_segmento_at, r.fireflies_id,
+  (SELECT k.clasificacion FROM auditoria_cierres k WHERE k.reunion_id = r.id) AS clasificacion`
 const FROM = `FROM auditoria_reuniones r JOIN leads l ON l.id = r.lead_id JOIN contacts c ON c.id = l.contact_id`
 
 const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null)

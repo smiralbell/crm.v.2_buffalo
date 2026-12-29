@@ -135,3 +135,20 @@ CREATE TABLE IF NOT EXISTS auditoria_evaluaciones (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_auditoria_evaluaciones_reunion ON auditoria_evaluaciones (reunion_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS auditoria_cierres (
+  reunion_id     UUID PRIMARY KEY REFERENCES auditoria_reuniones(id) ON DELETE CASCADE,
+  estado         TEXT NOT NULL DEFAULT 'en_marcha',
+  desde          TIMESTAMPTZ,
+  intentos       INTEGER NOT NULL DEFAULT 0,
+  error          TEXT,
+  datos          JSONB,
+  anterior       JSONB,
+  clasificacion  TEXT,
+  version        INTEGER NOT NULL DEFAULT 0,
+  rev            BIGINT NOT NULL DEFAULT 0,
+  generado_at    TIMESTAMPTZ,
+  editado_at     TIMESTAMPTZ,
+  editado_por    TEXT,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

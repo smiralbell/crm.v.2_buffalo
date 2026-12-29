@@ -119,7 +119,7 @@ export type Parche = z.output<typeof ParcheSchema>
 // ——— Reglas ———
 
 const VACIAS = new Set('que qué como cómo para con los las del una uno unos unas por este esta esto ese esa cada son hay más mas muy sin sus nos les the cuando cuándo donde dónde cual cuál se si sí en de la el lo un al es ya y o a'.split(' '))
-const palabras = (s: string) =>
+export const palabras = (s: string) =>
   new Set(
     s
       .toLowerCase()

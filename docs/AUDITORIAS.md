@@ -72,6 +72,25 @@ Lee: el problema, la preauditoría, la ficha, la conversación, las APIs investi
 - Solo se citan proyectos que existen.
 - «Elegir esta» deja la decisión apuntada en el historial del lead y pasa al cierre.
 
+## 6. Cierre (después)
+
+Al terminar la reunión (botón, Fireflies o 20 minutos sin que se diga nada pasada su hora) el acta se escribe sola en uno o dos minutos, cuando la ficha está al día y no queda audio por transcribir. Si eso se atasca, a los 30 minutos se cierra con lo que haya. Si después llega la transcripción definitiva y nadie ha tocado el acta, se rehace; si la han editado, se avisa y se actualiza con un botón.
+
+- **Acta**: resumen y 17 apartados, todos editables (una línea por punto). Cada punto lleva a lo que se dijo. Participantes, investigaciones, alternativas y viabilidad salen de los datos guardados, no de lo que redacte la IA.
+- **Seguimiento**: un único sitio con lo que hay que pedir al cliente (se copia o se abre en el correo propio; el CRM no lo envía) y las dudas técnicas, siempre con responsable y acción.
+- Al reescribirla se conserva lo editado, no vuelve lo quitado y se puede recuperar la versión anterior.
+
+El estado se calcula cada vez (`clasificar` en `lib/auditoria/cierre.ts`, con tests), así que cambia solo al marcar algo como recibido o al investigar una API:
+
+| Estado | Cuándo |
+|---|---|
+| 🔴 Reformular | Una conexión necesaria está bloqueada y no se ha elegido otro camino, o lo hablado no se sostiene |
+| 🟠 Investigación o prueba técnica | Queda una conexión sin confirmar o una duda técnica abierta |
+| 🟡 Información del cliente | Falta algo imprescindible suyo, o se sabe menos del 60 % de lo necesario |
+| 🟢 Para presupuestar | Nada de lo anterior |
+
+Se puede fijar a mano. El acta queda en el historial del lead y se actualiza con cada cambio.
+
 ### Configuración
 
 | Variable | Para qué |

@@ -31,7 +31,7 @@ export default function NuevaAuditoriaDialog({
   const router = useRouter()
   const [elegido, setElegido] = useState<Opcion | null>(null)
   const [busca, setBusca] = useState('')
-  const [opciones, setOpciones] = useState<Opcion[]>([])
+  const [opciones, setOpciones] = useState<Opcion[] | null>(null)
   const [modalidad, setModalidad] = useState<Modalidad>('videollamada')
   const [inicio, setInicio] = useState('')
   const [sitio, setSitio] = useState('')
@@ -126,13 +126,13 @@ export default function NuevaAuditoriaDialog({
                   <Input id="aud-lead" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Busca un lead por nombre o correo" className="rounded-xl pl-9" />
                 </div>
                 <div className="max-h-44 overflow-y-auto rounded-xl ring-1 ring-black/5">
-                  {opciones.map((o) => (
+                  {(opciones ?? []).map((o) => (
                     <button key={o.id} type="button" onClick={() => setElegido(o)} className="block w-full px-3 py-2 text-left text-sm hover:bg-gray-50">
                       <span className="block truncate font-medium text-gray-900">{o.nombre}</span>
                       {o.detalle && <span className="block truncate text-xs text-gray-500">{o.detalle}</span>}
                     </button>
                   ))}
-                  {!opciones.length && <p className="px-3 py-3 text-sm text-gray-500">No hay leads con ese nombre.</p>}
+                  {!opciones?.length && <p className="px-3 py-3 text-sm text-gray-500">{opciones ? 'No hay leads con ese nombre.' : 'Cargando…'}</p>}
                 </div>
               </>
             )}

@@ -89,7 +89,7 @@ function Tarjeta({ a, abierta, recomendada, elegida, onAbrir, onElegir }: { a: A
         <div className="mt-3 space-y-3">
           <p className="whitespace-pre-line leading-relaxed text-gray-700">{a.como_funciona}</p>
           {a.fiabilidad_motivo && <p className="text-gray-600">Fiabilidad: {a.fiabilidad_motivo}</p>}
-          {a.tecnologia.length > 0 && <p className="text-gray-600">Tecnología: {a.tecnologia.join(", ")}.</p>}
+          {a.tecnologia.length > 0 && <p className="text-gray-600">Tecnología: {a.tecnologia.join(', ')}.</p>}
           <div className="grid gap-3 sm:grid-cols-2">
             <Lista t="Ventajas" xs={a.ventajas} />
             <Lista t="Limitaciones" xs={a.limitaciones} />

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 /** Corregir un texto corto en su sitio. */
-export default function EditarTexto({ inicial, etiqueta, max = 400, onGuardar, onCancelar }: { inicial: string; etiqueta: string; max?: number; onGuardar: (t: string) => void; onCancelar: () => void }) {
+export default function EditarTexto({ inicial, etiqueta, max = 400, filas = 2, onGuardar, onCancelar }: { inicial: string; etiqueta: string; max?: number; filas?: number; onGuardar: (t: string) => void; onCancelar: () => void }) {
   const [texto, setTexto] = useState(inicial)
   const guardar = () => (texto.trim() && texto.trim() !== inicial ? onGuardar(texto.trim()) : onCancelar())
   return (
@@ -11,12 +11,13 @@ export default function EditarTexto({ inicial, etiqueta, max = 400, onGuardar, o
         aria-label={etiqueta}
         placeholder={etiqueta}
         maxLength={max}
-        rows={2}
+        rows={filas}
         value={texto}
         onChange={(e) => setTexto(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') onCancelar()
-          if (e.key === 'Enter' && !e.shiftKey) {
+          // En textos largos, Intro hace un párrafo nuevo
+          if (e.key === 'Enter' && !e.shiftKey && filas <= 2) {
             e.preventDefault()
             guardar()
           }

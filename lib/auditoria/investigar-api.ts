@@ -4,6 +4,7 @@ import { query } from '@/lib/db'
 import { pedirSeguro } from '@/lib/http-seguro'
 import { apiEnTexto, aplicarInvestigacion, CAMPOS_API, enlacesDe, InvestigacionSchema, limpiarInvestigacion, type ApiGuardada, type EstadoEnlace, type InvestigacionApi } from './apis'
 import { fallarApi, guardarApi, leerApi, reservarApi } from './apis-store'
+import { apuntarCierre } from './cerrar'
 import { cambiarFicha } from './ficha-store'
 import { fallaPorInternet, iaJson, modeloAuditoria } from './ia'
 import { leerReunion } from './store'
@@ -74,9 +75,11 @@ export async function investigar(a: ApiGuardada): Promise<InvestigacionApi> {
 export async function repartir(a: ApiGuardada, conHistorial = true): Promise<void> {
   for (const u of a.usos) {
     await cambiarFicha(u.reunion_id, (f) => aplicarInvestigacion(f, a)).catch((e) => console.warn('[apis] ficha', e instanceof Error ? e.message : e))
-    if (!conHistorial) continue
     const r = await leerReunion(u.reunion_id)
     if (!r?.contact_id) continue
+    // Si ya estaba cerrada, su estado puede cambiar con lo que se acaba de saber
+    await apuntarCierre(r).catch((e) => console.warn('[apis] cierre', e instanceof Error ? e.message : e))
+    if (!conHistorial) continue
     const body = apiEnTexto(a)
     const { rowCount } = await query(
       `UPDATE crm_activities SET body = $2, updated_at = NOW() WHERE contact_id = $1 AND kind = 'note' AND meta->>'source' = 'auditoria_api' AND meta->>'api_id' = $3`,

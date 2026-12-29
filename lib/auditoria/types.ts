@@ -59,6 +59,8 @@ export type Reunion = {
   terminada_at: string | null
   ultimo_segmento_at: string | null
   fireflies_id: string | null
+  /** En qué punto quedó al cerrarse; null si no tiene acta */
+  clasificacion?: import('./cierre').EstadoCierre | null
 }
 
 export type Grabacion = {

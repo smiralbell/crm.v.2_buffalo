@@ -8,18 +8,21 @@ import type { Modalidad, Reunion } from '@/lib/auditoria/types'
 import { EstadoAuditoria } from './EstadoAuditoria'
 import PreauditoriaPanel from './PreauditoriaPanel'
 import EnDirecto from './EnDirecto'
+import CierrePanel from './cierre/CierrePanel'
 import { TutorialSala } from './tutoriales'
 import { fechaHora, mensajeDe, pedir } from './pedir'
 
 const VISTAS = [
   { clave: 'antes', nombre: 'Antes' },
   { clave: 'directo', nombre: 'En directo' },
+  { clave: 'cierre', nombre: 'Cierre' },
 ] as const
 type Vista = (typeof VISTAS)[number]['clave']
 
-/** Se abre por donde toca: el contexto antes, y la reunión desde 10 minutos antes de empezar. */
+/** Se abre por donde toca: el contexto antes, la reunión desde 10 minutos antes de empezar y el acta al acabar. */
 function vistaInicial(r: Reunion): Vista {
-  if (r.estado === 'en_curso' || r.estado === 'terminada') return 'directo'
+  if (r.estado === 'terminada') return 'cierre'
+  if (r.estado === 'en_curso') return 'directo'
   const falta = new Date(r.inicio).getTime() - Date.now()
   return falta < 10 * 60_000 && falta > -4 * 3600_000 ? 'directo' : 'antes'
 }
@@ -135,7 +138,7 @@ export default function Sala({ inicial }: { inicial: Reunion }) {
             role="tab"
             aria-selected={vista === v.clave}
             onClick={() => setVista(v.clave)}
-            className={`h-9 flex-1 rounded-full px-5 text-sm font-medium transition-colors sm:flex-none ${vista === v.clave ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600'}`}
+            className={`h-9 flex-1 rounded-full px-3 sm:px-5 text-sm font-medium transition-colors sm:flex-none ${vista === v.clave ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600'}`}
           >
             {v.nombre}
           </button>
@@ -144,6 +147,7 @@ export default function Sala({ inicial }: { inicial: Reunion }) {
 
       {vista === 'antes' && <PreauditoriaPanel key={r.id} r={r} onCambio={setR} />}
       {vista === 'directo' && <EnDirecto r={r} onEstado={alCambiarEstado} />}
+      {vista === 'cierre' && <CierrePanel key={r.id} r={r} onCambio={alCambiarEstado} />}
     </div>
   )
 }
