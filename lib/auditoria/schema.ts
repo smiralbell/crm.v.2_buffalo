@@ -38,6 +38,12 @@ ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS empezada_at TIMESTAMPTZ
 ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS terminada_at TIMESTAMPTZ;
 ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS ultimo_segmento_at TIMESTAMPTZ;
 ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS fireflies_id TEXT;
+ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS ficha JSONB;
+ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS ficha_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS ficha_rev BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS analisis_desde TIMESTAMPTZ;
+ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS analisis_at TIMESTAMPTZ;
+ALTER TABLE auditoria_reuniones ADD COLUMN IF NOT EXISTS analisis_error TEXT;
 
 CREATE SEQUENCE IF NOT EXISTS auditoria_rev_seq;
 

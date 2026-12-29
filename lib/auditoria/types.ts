@@ -98,6 +98,13 @@ export type Directo = {
   grabaciones: Grabacion[]
   fireflies: EstadoFireflies
   soniox: boolean
+  /** Solo viene si ha cambiado desde la versión que tiene la pantalla */
+  ficha?: import('./ficha').Ficha
+  ficha_version: number
+  analizando: boolean
+  analisis_error: string | null
+  /** Hay IA configurada para rellenar la ficha */
+  ia: boolean
 }
 
 export const MODALIDAD_LABEL: Record<Modalidad, string> = {

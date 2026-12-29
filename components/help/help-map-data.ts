@@ -399,7 +399,7 @@ const CRM_NODES: MapNode[] = [
     logo: { icon: Sparkles, color: '#6d28d9' },
     what: 'Los modelos de lenguaje de los agentes, las auditorías, el blog, la vigilancia y las demos.',
     data: ['Texto, voz transcrita e imágenes descritas'],
-    config: 'OPENROUTER_API_KEY · OPENROUTER_MODEL · AUDITORIA_MODEL (opcional)', statusKey: 'openrouter', links: ['m-leads', 'm-blog', 'm-retencion', 'm-demos'],
+    config: 'OPENROUTER_API_KEY · OPENROUTER_MODEL · AUDITORIA_MODEL y AUDITORIA_LIVE_MODEL (opcionales)', statusKey: 'openrouter', links: ['m-leads', 'm-blog', 'm-retencion', 'm-demos'],
   },
   {
     id: 'openai', label: 'OpenAI', sub: 'imágenes del blog', group: 'infra', ring: 3,
@@ -450,7 +450,7 @@ const CRM_SUBS: MapNode[] = [
   sub('s-leads', 'm-leads', 'Listado', 'leads y estados', Users, '/leads', 'Todos los leads con su estado, notas, correos e historial.', ['Contacto 1:1 con lead', 'Estado frío → cerrado']),
   sub('s-contactos', 'm-leads', 'Contactos', 'personas y empresas', Users, '/contacts', 'Fichas de contactos y empresas.', ['Un contacto tiene un lead']),
   sub('s-reuniones', 'm-leads', 'Reuniones', 'con el lead', Video, '/leads/reuniones', 'Reuniones ligadas a cada lead, con notas y transcripción.', ['Reservas de Cal.com y notas de Fireflies'], ['calcom', 'fireflies']),
-  sub('s-auditorias', 'm-leads', 'Auditorías', 'antes, durante y después', ClipboardCheck, '/leads/auditorias', 'Las reuniones con clientes. Antes de la primera, investiga solo al lead (CRM, su web e internet), lo resume en 4 párrafos y avisa por WhatsApp 30 minutos antes. Durante, graba y transcribe en directo.', ['Videollamada: lee la transcripción en directo de Fireflies; presencial: se graba desde el CRM y transcribe Soniox', 'Detecta las reuniones de Google Calendar, Cal.com y cold calling por el correo del lead', 'La preauditoría queda en la ficha del lead y en su historial', 'De LinkedIn solo usa lo que publican los buscadores o el texto que pegue el equipo'], ['google_calendar', 'calcom', 'openrouter', 'whatsapp', 'fireflies', 'soniox']),
+  sub('s-auditorias', 'm-leads', 'Auditorías', 'antes, durante y después', ClipboardCheck, '/leads/auditorias', 'Las reuniones con clientes. Antes de la primera, investiga solo al lead (CRM, su web e internet), lo resume en 4 párrafos y avisa por WhatsApp 30 minutos antes. Durante, graba, transcribe en directo, rellena una ficha y sugiere qué preguntar.', ['En directo: 3 preguntas como mucho, información recogida y viabilidad técnica, y cada dato con el momento en que se dijo', 'Videollamada: lee la transcripción en directo de Fireflies; presencial: se graba desde el CRM y transcribe Soniox', 'Detecta las reuniones de Google Calendar, Cal.com y cold calling por el correo del lead', 'La preauditoría queda en la ficha del lead y en su historial', 'De LinkedIn solo usa lo que publican los buscadores o el texto que pegue el equipo'], ['google_calendar', 'calcom', 'openrouter', 'whatsapp', 'fireflies', 'soniox']),
   sub('s-analitica', 'm-leads', 'Analítica', 'origen y conversión', Receipt, '/leads/analytics', 'Leads por canal, conversión y valor.', ['Usa la atribución corregida a mano'], ['m-marketing']),
   sub('s-paginas-html', 'm-leads', 'Páginas HTML', 'enlaces para clientes', Globe, '/leads', 'En la ficha de cada lead: pegas un HTML, eliges si es formulario u otra página y sale un enlace con nuestro dominio.', ['Formulario: guarda las respuestas en el lead', 'Otra página: solo para ver (propuesta, presentación)'], ['paginas_html']),
 

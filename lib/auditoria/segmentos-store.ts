@@ -115,4 +115,6 @@ export async function sustituirSegmentos(
       WHERE reunion_id = $1::uuid AND sustituido AND clave = ANY($2::text[])`,
     [reunionId, segs.map((s) => s.clave)]
   )
+  const { recolocarFicha } = await import('./ficha-store')
+  await recolocarFicha(reunionId)
 }

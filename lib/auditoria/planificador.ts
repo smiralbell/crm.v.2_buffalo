@@ -1,6 +1,8 @@
 import { notify } from '@/lib/notifications/notify'
 import { opsLink } from '@/lib/ops-alerts'
+import { analizarSiToca } from './analizar'
 import { detectarReuniones } from './detectar'
+import { reunionesPorAnalizar } from './ficha-store'
 import { buscarEnFireflies } from './fireflies-vivo'
 import { cerrarGrabacionesPerdidas, grabacionPorRepasar, soltarRepasos } from './grabaciones'
 import { haySoniox, repasando, transcribirGrabacion } from './soniox'
@@ -67,6 +69,8 @@ export async function tickAuditorias(ahora = new Date()): Promise<void> {
   void buscarEnFireflies().catch(aviso('Fireflies'))
   await cerrarGrabacionesPerdidas().catch(aviso('grabaciones'))
   for (const id of await reunionesAcabadas()) await terminarReunion(id)
+  // Con la sala cerrada (Fireflies transcribe igual) la ficha también se va rellenando
+  for (const id of await reunionesPorAnalizar()) void analizarSiToca(id).catch(aviso('analizar'))
   void repasarAudio().catch(aviso('repasar audio'))
   if (e.investigando) return
   e.investigando = true

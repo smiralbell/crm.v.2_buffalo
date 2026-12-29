@@ -31,6 +31,20 @@ El audio se guarda en la base de datos (`auditoria_audio`), unos 15 MB por hora.
 
 Código: `fireflies-vivo.ts` (conexión en el servidor), `soniox.ts`, `segmentos.ts` y `segmentos-store.ts`, `grabaciones.ts`; en el navegador, `components/auditorias/grabar/`.
 
+## 3. El asistente en directo
+
+El servidor lee lo nuevo de la transcripción cada 15-40 segundos (según lo que se haya dicho) y propone cambios en la ficha. También lo hace con la sala cerrada. Unas reglas fijas (`lib/auditoria/ficha.ts`, con tests) deciden qué se acepta:
+
+- Un dato sin un fragmento real de la transcripción no entra.
+- Lo que una persona corrige, quita, responde o descarta no lo cambia la IA.
+- Un requisito solo se da por confirmado si se señala dónde se ha dicho.
+
+**Preguntas.** Se ven 3 como mucho, en este orden: lo que puede bloquear el proyecto, lo que no cuadra y lo que falta para presupuestar. Al responderse desaparecen y entra la siguiente.
+
+**Información recogida** = requisitos confirmados ÷ requisitos que se aplican (16 de 20 = 80 %). La lista común está en `lib/auditoria/requisitos.ts`, repartida en 10 áreas, y crece según el tipo de proyecto. **Viabilidad técnica** va aparte: conexiones probadas o documentadas ÷ conexiones necesarias.
+
+Código: `analizar.ts` (la llamada a la IA), `ficha.ts` (reglas), `ficha-store.ts` (guardado con versiones), `requisitos.ts`.
+
 ### Configuración
 
 | Variable | Para qué |
@@ -41,6 +55,7 @@ Código: `fireflies-vivo.ts` (conexión en el servidor), `soniox.ts`, `segmentos
 | `FIREFLIES_LIVE_EMAILS` | Opcional. Correos del equipo cuyas reuniones se miran; exige que la clave sea de un administrador de Fireflies |
 | `SONIOX_API_KEY` | Transcribir lo que se graba desde el CRM. Sin ella se graba igual, pero no se transcribe |
 | `SONIOX_REGION` | Opcional. `eu` si el proyecto de Soniox está en la Unión Europea |
+| `AUDITORIA_LIVE_MODEL` | Opcional. Modelo de la ficha en directo; conviene uno rápido |
 | Google Calendar conectado con la cuenta de la agencia | Detectar las reuniones |
 | `WHATSAPP_AGENT`, `WHATSAPP_AGENT_NUMBERS`, `EVOLUTION_*` | El aviso de 30 minutos antes |
 

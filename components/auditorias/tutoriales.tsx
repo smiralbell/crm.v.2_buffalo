@@ -85,6 +85,33 @@ export function TutorialSala() {
           ),
         },
         {
+          title: 'Para preguntar ahora',
+          body: (
+            <p>
+              Como mucho 3 preguntas, según lo que acaba de contar el cliente. Rojo: puede bloquear el proyecto o algo no cuadra. Ámbar: falta para presupuestar. Si el cliente
+              la contesta, desaparece sola. «Luego» la guarda 10 minutos y «Descartar» la quita del todo. Son una ayuda: no hace falta seguir el orden.
+            </p>
+          ),
+        },
+        {
+          title: 'Los dos porcentajes',
+          body: (
+            <p>
+              «Información recogida» dice cuánto se sabe: requisitos confirmados entre los que se aplican. «Viabilidad técnica» dice si se puede hacer: conexiones claras entre
+              todas las necesarias. Tócalos para ver qué falta en cada área, cambiar el tipo de proyecto o marcar algo como «No aplica».
+            </p>
+          ),
+        },
+        {
+          title: 'La ficha',
+          body: (
+            <p>
+              Se rellena sola unos segundos después de cada tema. Las comillas llevan al momento en que se dijo. Lo que corriges o quitas no lo vuelve a cambiar la IA. Toca el
+              nombre de una voz para decir quién es.
+            </p>
+          ),
+        },
+        {
           title: 'Si se va internet',
           body: (
             <p>
