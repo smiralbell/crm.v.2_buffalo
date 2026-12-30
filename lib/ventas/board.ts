@@ -622,3 +622,78 @@ export async function crearLead(input: {
   })
   return { cardId, yaExistia: !created }
 }
+
+/** Un lead que ya está en la base, para el buscador de «Nuevo lead». */
+export interface LeadEncontrado {
+  lead_id: number
+  contact_id: number
+  nombre: string
+  empresa: string | null
+  email: string | null
+  telefono: string | null
+  estado: string
+  /** Etapa en VENTAS 2027 si ya tiene tarjeta (entonces no se puede añadir otra) */
+  etapa: string | null
+  card_id: string | null
+}
+
+/** Busca en la base de leads por nombre, empresa, email o teléfono. Solo lee. */
+export async function buscarLeads(q: string, limite = 12): Promise<LeadEncontrado[]> {
+  const texto = q.trim()
+  if (texto.length < 2) return []
+  const contiene = { contains: texto, mode: 'insensitive' as const }
+  const leads = await prisma.lead.findMany({
+    where: { contact: { OR: [{ nombre: contiene }, { empresa: contiene }, { email: contiene }, { telefono: contiene }] } },
+    orderBy: { updated_at: 'desc' },
+    take: limite,
+    select: { id: true, estado: true, contact: { select: { id: true, nombre: true, empresa: true, email: true, telefono: true } } },
+  })
+  if (!leads.length) return []
+  const pipelineId = await ensureVentasPipeline()
+  const cards = await prisma.pipelineCard.findMany({
+    where: { pipeline_id: pipelineId, entity_type: 'contact', deleted_at: null, entity_id: { in: leads.map((l) => String(l.contact.id)) } },
+    select: { id: true, entity_id: true, stage: true },
+  })
+  const porContacto = new Map(cards.map((c) => [c.entity_id, c]))
+  return leads.map((l) => {
+    const card = porContacto.get(String(l.contact.id))
+    return {
+      lead_id: l.id,
+      contact_id: l.contact.id,
+      nombre: l.contact.nombre || l.contact.email || 'Sin nombre',
+      empresa: l.contact.empresa,
+      email: l.contact.email,
+      telefono: l.contact.telefono,
+      estado: String(l.estado),
+      etapa: card?.stage ?? null,
+      card_id: card?.id ?? null,
+    }
+  })
+}
+
+/**
+ * Pone en el pipeline un lead que ya existe. No cambia ningún dato del lead ni del contacto:
+ * solo crea su tarjeta (si ya la tiene, devuelve esa) y guarda responsable / próximo paso en la tarjeta.
+ */
+export async function anadirLeadExistente(input: {
+  leadId: number
+  etapa?: VentasStageKey
+  responsable?: string | null
+  amount?: number | null
+  proximo_paso?: string | null
+  proximo_fecha?: string | null
+  by: string | null
+}): Promise<{ cardId: string; yaExistia: boolean }> {
+  await ensureVentasTables()
+  const lead = await prisma.lead.findUnique({ where: { id: input.leadId }, select: { contact_id: true } })
+  if (!lead) throw new VentasError('Ese lead ya no existe')
+  const { cardId, created } = await ensureCardForContact(lead.contact_id, input.etapa ?? 'nuevo', { amount: input.amount ?? null })
+  if (created) {
+    await setExtra(cardId, input.by, {
+      responsable: input.responsable?.trim() || RESPONSABLE_DEFECTO,
+      ...(input.proximo_paso ? { proximo_paso: input.proximo_paso.trim() } : {}),
+      ...(input.proximo_fecha ? { proximo_fecha: new Date(input.proximo_fecha) } : {}),
+    })
+  }
+  return { cardId, yaExistia: !created }
+}

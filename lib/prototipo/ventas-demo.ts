@@ -128,6 +128,13 @@ function log(c: VentasCard, title: string, body: string | null = null) {
   ;(HIST[c.id] ||= []).unshift({ id: String(Math.random()), kind: 'note', title, body, created_by: 'sergi', created_at: new Date().toISOString() })
 }
 
+/** Leads inventados que están en la base pero no en el pipeline (para probar el buscador) */
+const BASE_LEADS = [
+  { lead_id: 501, nombre: 'Laura Pérez', empresa: 'Despacho Pérez Abogados', email: 'laura@ejemplo.com', telefono: '600 000 001', estado: 'frio' },
+  { lead_id: 502, nombre: 'Marc Soler', empresa: 'Gestoría Soler', email: 'marc@ejemplo.com', telefono: null, estado: 'caliente' },
+  { lead_id: 503, nombre: 'Núria Vidal', empresa: 'Clínica Vidal', email: null, telefono: '600 000 003', estado: 'frio' },
+]
+
 async function handle(url: URL, init?: RequestInit): Promise<Response> {
   const method = (init?.method || 'GET').toUpperCase()
   const body = init?.body ? JSON.parse(String(init.body)) : {}
@@ -150,6 +157,36 @@ async function handle(url: URL, init?: RequestInit): Promise<Response> {
         { card_id: '10000000-0000-4000-8000-000000000003', nombre: 'Cliente anterior C', empresa: 'Empresa C', etapa_antigua: 'EN DESARROLLO', etapa_nueva: 'ganado', etapa_nueva_label: 'Ganado', importe: 5220, dias_sin_mover: 120, ya_cliente: true, sugerida: false, ya_copiada: false },
       ],
     })
+  }
+  if (p === '/api/ventas/buscar') {
+    const q = (url.searchParams.get('q') || '').toLowerCase()
+    const enPipeline = CARDS.map((c) => ({ lead_id: 9000 + CARDS.indexOf(c), nombre: c.nombre, empresa: c.empresa, email: c.email, telefono: c.telefono, estado: 'reunion', etapa: c.stage_name, card_id: c.id }))
+    const fuera = BASE_LEADS.filter((l) => !CARDS.some((c) => c.nombre === l.nombre)).map((l) => ({ ...l, etapa: null, card_id: null }))
+    return json({ leads: [...fuera, ...enPipeline].filter((l) => [l.nombre, l.empresa, l.email, l.telefono].some((x) => (x || '').toLowerCase().includes(q))).slice(0, 12) })
+  }
+  if (p === '/api/ventas/cards' && method === 'POST' && body.lead_id) {
+    const l = BASE_LEADS.find((x) => x.lead_id === body.lead_id)
+    if (!l) return json({ error: 'Ese lead ya no existe' }, 409)
+    const c = recalcular(
+      card({
+        nombre: l.nombre,
+        empresa: l.empresa,
+        stage: (body.etapa || 'nuevo') as VentasStageKey,
+        canal: 'otros',
+        email: l.email,
+        telefono: l.telefono,
+        amount: body.amount || 0,
+        responsable: body.responsable || 'Sergi',
+        proximo_paso: body.proximo_paso || null,
+        proximo_fecha: body.proximo_fecha ? new Date(body.proximo_fecha).toISOString() : null,
+        dias_en_etapa: 0,
+        dias_sin_tocar: 0,
+        created_at: new Date().toISOString(),
+      })
+    )
+    CARDS = [...CARDS, c]
+    log(c, 'Añadido al pipeline desde la base de leads')
+    return json({ card: c, ya_existia: false })
   }
   if (p === '/api/ventas/cards' && method === 'POST') {
     if (!body.nombre) return json({ error: 'Pon el nombre' }, 400)

@@ -125,7 +125,7 @@ export default function VentasPipeline({ reloadToken = 0 }: { reloadToken?: numb
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => setNuevo('nuevo')} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gray-900 px-3 text-sm font-medium text-white hover:bg-gray-800">
-          <Plus className="h-4 w-4" /> Nuevo lead
+          <Plus className="h-4 w-4" /> Añadir lead
         </button>
         <div className="relative">
           <select value={canal} onChange={(e) => setCanal(e.target.value as VentasCanal | 'todos')} className={selectCls} aria-label="Canal">
