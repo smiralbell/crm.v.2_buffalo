@@ -21,6 +21,8 @@ import {
   saveTaskAssigneeIds,
 } from '@/lib/gestion-proyecto/task-assignees-db'
 import { RETENCION_ELIGIBLE_SQL } from '@/lib/retencion/eligibility'
+import { nombresDeCliente } from '@/lib/retencion/empresa'
+import { afectacionTexto } from '@/lib/retencion/incident-fields'
 import { listIncidents, markIncidentSolved } from '@/lib/retencion/incidents'
 import { listWatchRuns } from '@/lib/retencion/watch-store'
 import { listMcpServers } from '@/lib/retencion/mcp/store'
@@ -82,7 +84,7 @@ export async function loadTeamScope(member: TeamMember): Promise<TeamScope> {
     SELECT project_id::text AS project_id FROM crm_user_projects WHERE user_id = ${member.id}
   `
   const assignedIds = rows.map((r) => r.project_id)
-  const [projects, retencion, devCounts] = await Promise.all([
+  const [projects, enProduccion, devCounts] = await Promise.all([
     listOpenProjects(assignedIds),
     assignedIds.length
       ? prisma.$queryRaw<WorkProject[]>`
@@ -93,6 +95,9 @@ export async function loadTeamScope(member: TeamMember): Promise<TeamScope> {
       : Promise.resolve([] as WorkProject[]),
     countProjectDevelopers(assignedIds),
   ])
+  // En Retención, como en Tareas, a cada cliente se le llama por su empresa
+  const nombres = await nombresDeCliente(enProduccion.map((p) => p.id))
+  const retencion = enProduccion.map((p) => ({ ...p, name: nombres.get(p.id)?.name || p.name, title: p.name }))
   return { member, assignedIds, projects, retencion, devCounts }
 }
 
@@ -107,7 +112,7 @@ const subtaskItem = {
 }
 const estadoProp = { type: 'string', enum: [...AGENT_STATUSES] }
 const prioridadProp = { type: 'string', enum: [...AGENT_PRIORITIES] }
-const proyectoProp = { type: 'string', description: 'Nombre (o parte) de uno de tus proyectos' }
+const proyectoProp = { type: 'string', description: 'Empresa del cliente o título (o parte) de uno de tus proyectos' }
 const TICKET_STATUSES = ['abierto', 'en_curso', 'resuelto', 'cerrado'] as const
 const LEAD_STATUSES = ['frio', 'caliente', 'reunion', 'propuesta', 'negociando', 'cerrado', 'activo', 'perdido'] as const
 
@@ -189,7 +194,7 @@ const ALL_TOOLS: ToolSchema[] = [
   tool('mis_proyectos', 'Tus proyectos asignados, con su estado, cuántas tareas abiertas tuyas tienen y si están en Retención (producción).', {}),
   tool(
     'retencion_ver',
-    'Retención de uno de tus proyectos en producción: incidencias abiertas, últimos informes de vigilancia, tus tickets abiertos y sus MCP.',
+    'Retención de uno de tus proyectos en producción: incidencias abiertas (a cuánto afecta cada una, qué ha pasado, posible solución y error original), últimos informes de vigilancia, tus tickets abiertos y sus MCP.',
     { proyecto: proyectoProp, incluir_solucionadas: { type: 'boolean' } },
     ['proyecto']
   ),
@@ -327,9 +332,10 @@ function findMyProject(scope: TeamScope, raw: unknown, list: WorkProject[] = sco
   const byId = list.find((p) => p.id === q)
   if (byId) return byId
   const n = norm(q)
-  const exact = list.filter((p) => norm(p.name) === n)
+  // Vale la empresa del cliente o el título del proyecto
+  const exact = list.filter((p) => norm(p.name) === n || norm(p.title ?? '') === n)
   if (exact.length === 1) return exact[0]
-  const partial = list.filter((p) => norm(p.name).includes(n))
+  const partial = list.filter((p) => norm(p.name).includes(n) || norm(p.title ?? '').includes(n))
   if (partial.length === 1) return partial[0]
   if (partial.length > 1) return fail(`"${q}" coincide con varios de tus proyectos: ${partial.map((p) => p.name).join(', ')}`)
   const what = list === scope.retencion ? 'proyecto en Retención' : 'proyecto'
@@ -708,6 +714,9 @@ async function runTeamTool(name: string, args: Record<string, unknown>, ctx: Age
         incidencias: shown.map((i) => ({
           id: i.id,
           estado: i.status === 'open' ? 'abierta' : 'solucionada',
+          afectacion: afectacionTexto(i.afectacion, i.afectacion_detalle) ?? undefined,
+          explicacion: i.explicacion?.slice(0, 600) || undefined,
+          posible_solucion: i.posible_solucion?.slice(0, 600) || undefined,
           error: String(i.error_text).slice(0, 400),
           veces: i.occurrences,
           ultima_vez: new Date(i.last_seen_at).toISOString(),

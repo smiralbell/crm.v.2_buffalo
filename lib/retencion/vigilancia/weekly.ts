@@ -1,4 +1,6 @@
 import { query } from '@/lib/db'
+import { afectacionTexto } from '@/lib/retencion/incident-fields'
+import { ensureIncidentsTable, type IncidentRow } from '@/lib/retencion/incidents'
 import { localDay, zonedToUtc } from '@/lib/horas/formula'
 import { brainDigest, extractJson, gravedadOf, upgradeBrain } from '@/lib/retencion/qa/brain-format'
 import { qaChat, qaModel } from '@/lib/retencion/qa/llm'
@@ -105,12 +107,16 @@ async function execWeekly(id: string, proyectoId: string, weekStart: string): Pr
     const [ey, em, ed] = weekEnd.split('-').map(Number)
     const hasta = zonedToUtc(ey, em, ed, 0, TZ)
     const [incs, tks] = await Promise.all([
-      query<{ error_text: string; status: string; occurrences: number }>(
-        `SELECT error_text, status, occurrences FROM retencion_incidents
-          WHERE proyecto_id = $1 AND last_seen_at >= $2 AND created_at < $3 AND status <> 'deleted'
-          ORDER BY occurrences DESC LIMIT 30`,
-        [proyectoId, desde, hasta]
-      ).catch(() => ({ rows: [] as { error_text: string; status: string; occurrences: number }[] })),
+      ensureIncidentsTable()
+        .then(() =>
+          query<IncidentRow>(
+            `SELECT error_text, explicacion, afectacion, afectacion_detalle, status, occurrences FROM retencion_incidents
+              WHERE proyecto_id = $1 AND last_seen_at >= $2 AND created_at < $3 AND status <> 'deleted'
+              ORDER BY occurrences DESC LIMIT 30`,
+            [proyectoId, desde, hasta]
+          )
+        )
+        .catch(() => ({ rows: [] as IncidentRow[] })),
       query<{ title: string; status: string; priority: string }>(
         `SELECT title, status, priority FROM tickets WHERE project_id = $1 AND created_at >= $2 AND created_at < $3 ORDER BY created_at DESC LIMIT 30`,
         [proyectoId, desde, hasta]
@@ -151,7 +157,7 @@ async function execWeekly(id: string, proyectoId: string, weekStart: string): Pr
       `LAS CINCO PREGUNTAS (calculadas, no las cambies):\n${preguntasTexto(cinco).join('\n') || '(sin datos)'}`,
       `CONVERSACIONES CON FRICCIÓN, PASO A UNA PERSONA, SIN RESOLVER O ROBÓTICAS:\n${notable.map((c) => `- ${c.fuente} ${c.conv_id}: ${experienciaLine(c.experiencia)}`).join('\n').slice(0, 20_000) || '(ninguna)'}`,
       `RESULTADOS:\n${JSON.stringify(Object.fromEntries(Object.entries(cur.convs.reduce<Record<string, number>>((a, c) => ((a[c.resultado || 'sin dato'] = (a[c.resultado || 'sin dato'] || 0) + 1), a), {}))))}`,
-      `INCIDENCIAS:\n${incs.rows.map((i) => `- [${i.status} · ${i.occurrences} veces] ${i.error_text.slice(0, 200)}`).join('\n') || '(ninguna)'}`,
+      `INCIDENCIAS:\n${incs.rows.map((i) => `- [${[i.status, `${i.occurrences} veces`, afectacionTexto(i.afectacion, i.afectacion_detalle)].filter(Boolean).join(' · ')}] ${(i.explicacion || i.error_text).slice(0, 200)}`).join('\n') || '(ninguna)'}`,
       `TICKETS:\n${tks.rows.map((k) => `- [${k.status} · ${k.priority}] ${k.title}`).join('\n') || '(ninguno)'}`,
     ].join('\n\n')
 

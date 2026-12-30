@@ -9,6 +9,7 @@ import { normalizeSubtasks } from '@/lib/subtasks'
 import { ensureProjectTaskSubtasksColumn } from '@/lib/gestion-proyecto/task-subtasks'
 import { saveTaskAssigneeIds } from '@/lib/gestion-proyecto/task-assignees-db'
 import type { WorkProject, WorkTask } from '@/lib/tareas/types'
+import { nombresDeCliente } from '@/lib/retencion/empresa'
 
 /** Proyectos que se ven en el módulo Proyectos (mismo criterio que "Proyectos abiertos"). */
 const OPEN_PROJECT_STATUSES = ['development', 'active', 'paused', 'done']
@@ -125,6 +126,7 @@ function mapProjectRow(row: Row): WorkTask {
     updated_at: iso(row.updated_at),
     source: 'project',
     project_name: (row.project_name as string | null) ?? null,
+    project_title: (row.project_name as string | null) ?? null,
     owner_user_id: null,
     created_by_id: null,
     created_by_name: null,
@@ -177,6 +179,14 @@ export async function getPersonalTask(id: string): Promise<WorkTask | null> {
   return task
 }
 
+/** Llama a cada proyecto por la empresa del cliente; el título del proyecto se queda en `title`. */
+async function conEmpresa(rows: { id: string; name: string }[]): Promise<WorkProject[]> {
+  const nombres = await nombresDeCliente(rows.map((p) => p.id))
+  return rows
+    .map((p) => ({ id: p.id, name: nombres.get(p.id)?.name || p.name, title: p.name }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+}
+
 /** Proyectos abiertos y el interno de la empresa. `projectIds` null = todos (admin). */
 export async function listOpenProjects(projectIds: string[] | null): Promise<WorkProject[]> {
   if (projectIds && projectIds.length === 0) return []
@@ -213,10 +223,10 @@ export async function listOpenProjects(projectIds: string[] | null): Promise<Wor
             AND p.id = ANY(${projectIds}::uuid[])
           ORDER BY p.name ASC
         `
-  return rows
+  return conEmpresa(rows)
 }
 
-/** Tareas de los proyectos indicados, con el nombre del proyecto. */
+/** Tareas de los proyectos indicados, con el nombre que trae cada proyecto (la empresa del cliente). */
 export async function listProjectTasks(projects: WorkProject[]): Promise<WorkTask[]> {
   if (projects.length === 0) return []
   const ids = projects.map((p) => p.id)
@@ -227,7 +237,8 @@ export async function listProjectTasks(projects: WorkProject[]): Promise<WorkTas
     WHERE t.project_id = ANY(${ids}::uuid[])
     ORDER BY t.position ASC, t.created_at ASC
   `
-  const tasks = rows.map(mapProjectRow)
+  const nombres = new Map(projects.map((p) => [p.id, p.name]))
+  const tasks = rows.map(mapProjectRow).map((t) => ({ ...t, project_name: nombres.get(t.project_id) || t.project_name }))
 
   try {
     const attRows = await prisma.$queryRaw<
@@ -398,7 +409,10 @@ export async function getProjectTask(id: string): Promise<WorkTask | null> {
     JOIN proyectos p ON p.id = t.project_id
     WHERE t.id = ${id}::uuid
   `
-  return rows[0] ? mapProjectRow(rows[0]) : null
+  if (!rows[0]) return null
+  const task = mapProjectRow(rows[0])
+  const nombre = (await nombresDeCliente([task.project_id])).get(task.project_id)?.name
+  return { ...task, project_name: nombre || task.project_name }
 }
 
 export interface CreateProjectTaskInput {

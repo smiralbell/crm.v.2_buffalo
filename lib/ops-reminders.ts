@@ -1,6 +1,7 @@
 import { query } from '@/lib/db'
 import { notify } from '@/lib/notifications/notify'
 import { opsLink } from '@/lib/ops-alerts'
+import { afectacionRank, afectacionTexto, type Afectacion } from '@/lib/retencion/incident-fields'
 import { ensureIncidentsTable } from '@/lib/retencion/incidents'
 
 /**
@@ -33,6 +34,8 @@ type DueIncident = {
   proyecto_id: string
   proyecto_name: string
   error_text: string
+  explicacion: string | null
+  afectacion: Afectacion | null
   created_at: Date
 }
 
@@ -42,6 +45,8 @@ async function claimDueIncidents(): Promise<DueIncident[]> {
     id: string
     proyecto_id: string
     error_text: string
+    explicacion: string | null
+    afectacion: Afectacion | null
     created_at: Date
   }>(
     `WITH due AS (
@@ -61,7 +66,7 @@ async function claimDueIncidents(): Promise<DueIncident[]> {
         SET last_nagged_at = NOW()
        FROM due
       WHERE i.id = due.id
-     RETURNING i.id::text, i.proyecto_id::text, i.error_text, i.created_at`
+     RETURNING i.id::text, i.proyecto_id::text, i.error_text, i.explicacion, i.afectacion, i.created_at`
   )
   if (!claimed.rows.length) return []
 
@@ -71,11 +76,17 @@ async function claimDueIncidents(): Promise<DueIncident[]> {
     [ids]
   )
   const nameById = new Map(names.rows.map((r) => [r.id, r.name]))
+  // Primero lo que afecta a más gente; a igualdad, lo que lleva más tiempo
+  claimed.rows.sort(
+    (a, b) => afectacionRank(b.afectacion) - afectacionRank(a.afectacion) || +new Date(a.created_at) - +new Date(b.created_at)
+  )
   return claimed.rows.map((r) => ({
     id: r.id,
     proyecto_id: r.proyecto_id,
     proyecto_name: nameById.get(r.proyecto_id) || 'Cliente',
     error_text: r.error_text,
+    explicacion: r.explicacion,
+    afectacion: r.afectacion,
     created_at: r.created_at,
   }))
 }
@@ -91,10 +102,10 @@ function buildDigest(incidents: DueIncident[]): {
   const now = new Date()
   const incLines = incidents.map((i) => {
     const days = Math.max(1, madridCalendarDaysBetween(new Date(i.created_at), now))
-    const err = i.error_text.replace(/\s+/g, ' ').trim().slice(0, 220)
+    const err = (i.explicacion || i.error_text).replace(/\s+/g, ' ').trim().slice(0, 220)
     const link = opsLink(`/retencion/proyectos/${i.proyecto_id}?tab=incidencias`)
     return {
-      title: `${i.proyecto_name} · ${days} día${days === 1 ? '' : 's'} abierta`,
+      title: [i.proyecto_name, afectacionTexto(i.afectacion, null), `${days} día${days === 1 ? '' : 's'} abierta`].filter(Boolean).join(' · '),
       err,
       link,
     }

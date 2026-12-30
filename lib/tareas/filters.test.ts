@@ -46,6 +46,7 @@ describe('applyTaskFilters', () => {
       source: 'project',
       project_id: 'p1',
       project_name: 'PREICO',
+      project_title: 'Sistema Integral Omnicanal',
       priority: 'high',
       due_date: '2026-11-14',
     }),
@@ -81,6 +82,7 @@ describe('applyTaskFilters', () => {
 
   it('busca en título, proyecto y subtareas, sin tildes', () => {
     expect(ids({ q: 'preico' })).toEqual(['b'])
+    expect(ids({ q: 'omnicanal' })).toEqual(['b'])
     expect(ids({ q: 'angel' })).toEqual(['d'])
     expect(ids({ q: 'revisar factura' })).toEqual(['a'])
   })

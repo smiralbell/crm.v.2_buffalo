@@ -1,3 +1,4 @@
+import { nombresDeCliente } from '@/lib/retencion/empresa'
 import { prisma } from '@/lib/prisma'
 import {
   applyConfirmed,
@@ -158,7 +159,11 @@ export async function getHoursReport(from: Date, to: Date, opts: { onlyUserId?: 
   ])
   const titles = new Map<string, { title: string; project_id: string | null; project_name: string | null }>()
   for (const t of personal) titles.set(t.id, { title: t.title, project_id: null, project_name: null })
-  for (const t of project) titles.set(t.id, { title: t.title, project_id: t.project_id, project_name: t.project_name })
+  // A cada cliente se le llama por su empresa, como en Tareas
+  const nombres = await nombresDeCliente(Array.from(new Set(project.map((t) => t.project_id))))
+  for (const t of project) {
+    titles.set(t.id, { title: t.title, project_id: t.project_id, project_name: nombres.get(t.project_id)?.name || t.project_name })
+  }
   const userName = new Map(users.map((u) => [u.id, u.name]))
   const confirmedKey = new Set(confirmed.map((c) => `u:${c.user_id}|${c.task_id}`))
 

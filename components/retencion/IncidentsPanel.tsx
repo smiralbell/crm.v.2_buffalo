@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Download, AlertTriangle, CheckCircle2, Copy, Check, ChevronDown, Trash2 } from 'lucide-react'
 import { parseIncidentText } from '@/lib/retencion/incident-parse'
+import { AFECTACIONES, AFECTACION_INFO, incidentExample, type Afectacion } from '@/lib/retencion/incident-fields'
+import TutorialButton, { type TutorialStep } from '@/components/marketing/TutorialButton'
 import { useAuth } from '@/components/AuthContext'
 import {
   Dialog,
@@ -15,12 +17,72 @@ type Stats = { open: number; solved: number; deleted: number; occurrences: numbe
 type Incident = {
   id: string
   error_text: string
+  explicacion: string | null
+  posible_solucion: string | null
+  afectacion: Afectacion | null
+  afectacion_detalle: string | null
   status: 'open' | 'solved' | 'deleted'
   occurrences: number
   last_seen_at: string
   created_at: string
   solved_at: string | null
 }
+
+const NIVELES = [...AFECTACIONES].reverse()
+
+const TUTORIAL: TutorialStep[] = [
+  {
+    title: 'Qué es una incidencia',
+    body: (
+      <>
+        <p>Cuando algo falla en el sistema del cliente, su sistema nos avisa solo y aparece aquí.</p>
+        <p>Arriba ves cuántas hay abiertas, solucionadas y eliminadas, y cuántos avisos han llegado en total.</p>
+      </>
+    ),
+  },
+  {
+    title: 'A cuánto afecta',
+    body: (
+      <>
+        <p>La etiqueta de color dice lo grave que es. Las más graves salen primero.</p>
+        <ul className="space-y-1">
+          {NIVELES.map((n) => (
+            <li key={n}>
+              <b>
+                {AFECTACION_INFO[n].gravedad} · {AFECTACION_INFO[n].nombre}:
+              </b>{' '}
+              {AFECTACION_INFO[n].cuando}
+            </li>
+          ))}
+        </ul>
+        <p>Si no hay etiqueta, el sistema del cliente todavía no manda ese dato.</p>
+      </>
+    ),
+  },
+  {
+    title: 'Qué ha pasado y cómo arreglarlo',
+    body: (
+      <>
+        <p>En grande, la explicación en palabras sencillas. Debajo, a qué afecta y una posible solución.</p>
+        <p>«Ver error original» abre el error tal cual lo dio el sistema, para copiarlo y pasárselo a quien lo arregle.</p>
+        <p>Los textos los escribe el sistema del cliente: compruébalos antes de tocar nada.</p>
+      </>
+    ),
+  },
+  {
+    title: 'Cuando esté arreglada',
+    body: (
+      <>
+        <p>Pulsa <b>Marcar solucionada</b>. Si el mismo error vuelve, se abre como nueva y avisa otra vez.</p>
+        <p>Mientras siga abierta, el mismo error solo suma veces (×3). Se vuelve a avisar si pasa a afectar a una parte o a todo el proyecto.</p>
+      </>
+    ),
+  },
+  {
+    title: 'Conectar el sistema de un cliente',
+    body: <p>En <b>Conexión</b> están los datos y la guía en Markdown. Descárgala y pásasela al developer del cliente: explica cada campo, con ejemplos.</p>,
+  },
+]
 
 function fmt(d: string | null | undefined): string {
   if (!d) return '—'
@@ -49,7 +111,7 @@ export default function IncidentsPanel({
   const [clientId, setClientId] = useState(proyectoId)
   const [markdown, setMarkdown] = useState('')
   const [incidents, setIncidents] = useState<Incident[]>([])
-  const [copied, setCopied] = useState<'id' | 'url' | 'token' | 'env' | null>(null)
+  const [copied, setCopied] = useState<'id' | 'url' | 'token' | 'env' | 'json' | null>(null)
   const [solving, setSolving] = useState<string | null>(null)
   const [stats, setStats] = useState<Stats | null>(null)
   const [showSolved, setShowSolved] = useState(false)
@@ -84,7 +146,9 @@ export default function IncidentsPanel({
     `BUFFALO_CLIENT_ID=${clientId}`,
   ].join('\n')
 
-  const copy = async (text: string, which: 'id' | 'url' | 'token' | 'env') => {
+  const jsonBlock = JSON.stringify(incidentExample(clientId), null, 2)
+
+  const copy = async (text: string, which: 'id' | 'url' | 'token' | 'env' | 'json') => {
     try {
       await navigator.clipboard.writeText(text)
       setCopied(which)
@@ -128,9 +192,8 @@ export default function IncidentsPanel({
           <DialogHeader>
             <DialogTitle>Conexión de incidencias · {proyectoName}</DialogTitle>
             <DialogDescription>
-              Lo que necesita el panel de este cliente para avisarnos de errores de producción. Su sistema envía{' '}
-              <code className="text-xs">{'{ error, client_id }'}</code> a este endpoint; el{' '}
-              <code className="text-xs">client_id</code> es el id de este proyecto, para que no caiga en otro.
+              Lo que necesita el sistema de este cliente para avisarnos de sus errores. Descarga la guía y pásasela a su
+              developer: explica cada campo, con ejemplos.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -154,17 +217,45 @@ export default function IncidentsPanel({
                 </button>
               </div>
             </section>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={downloadMd}
-                disabled={!markdown}
-                className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-gray-100 disabled:opacity-50"
-              >
-                <Download className="h-4 w-4" />
-                Descargar markdown
-              </button>
-            </div>
+            <section className="space-y-2">
+              <span className="text-[11px] font-medium uppercase tracking-wide text-gray-400">Qué tiene que enviar</span>
+              <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-gray-950 px-4 py-3 font-mono text-xs leading-relaxed text-gray-100">
+                {jsonBlock}
+              </pre>
+              <dl className="grid gap-x-4 gap-y-1.5 text-xs text-gray-600 sm:grid-cols-[max-content_1fr]">
+                {[
+                  ['error', 'El error tal cual lo devuelve su sistema. Obligatorio, igual que client_id.'],
+                  ['explicacion', 'Qué ha pasado, en palabras sencillas.'],
+                  ['posible_solucion', 'Qué se puede hacer para arreglarlo.'],
+                  ['afectacion', NIVELES.map((n) => `${n} (${AFECTACION_INFO[n].nombre.toLowerCase()})`).join(', ') + '.'],
+                  ['afectacion_detalle', 'A quién o a qué parte afecta y desde cuándo.'],
+                ].map(([campo, que]) => (
+                  <div key={campo} className="contents">
+                    <dt className="font-mono text-gray-900">{campo}</dt>
+                    <dd className="mb-1 sm:mb-0">{que}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => copy(jsonBlock, 'json')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-gray-50"
+                >
+                  {copied === 'json' ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                  Copiar ejemplo
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadMd}
+                  disabled={!markdown}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gray-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-800 disabled:opacity-50"
+                >
+                  <Download className="h-4 w-4" />
+                  Descargar guía (Markdown)
+                </button>
+              </div>
+            </section>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block sm:col-span-2">
                 <span className="text-[11px] font-medium uppercase tracking-wide text-gray-400">Endpoint</span>
@@ -226,9 +317,9 @@ export default function IncidentsPanel({
               </label>
             </div>
             <p className="text-xs text-gray-400">
-              Dale al developer: URL + token + este <code className="text-[10px]">client_id</code>. El mismo error no
-              vuelve a avisarnos por correo/Telegram mientras esté abierto. Al marcarlo como solucionado se reabre la
-              barrera. Errores distintos sí avisan.
+              Los sistemas que solo mandan <code className="text-[10px]">error</code> y{' '}
+              <code className="text-[10px]">client_id</code> siguen funcionando: sus incidencias salen sin explicación ni
+              afectación hasta que apliquen la guía nueva.
             </p>
           </div>
         </DialogContent>
@@ -284,7 +375,14 @@ export default function IncidentsPanel({
           </div>
 
           <section className="space-y-3">
-            <h3 className="text-sm font-semibold text-gray-800">Abiertas ({open.length})</h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-gray-800">Abiertas ({open.length})</h3>
+              <TutorialButton
+                title="Cómo funcionan las incidencias"
+                intro="Los fallos de los sistemas de los clientes, explicados."
+                steps={TUTORIAL}
+              />
+            </div>
             {open.length === 0 && (
               <p className="rounded-2xl border border-dashed border-gray-200 px-4 py-8 text-center text-sm text-gray-400">
                 Ninguna incidencia abierta.
@@ -358,25 +456,66 @@ export default function IncidentsPanel({
   )
 }
 
-/** Una incidencia legible: título, ruta, veces, fechas; el detalle técnico se despliega. */
+const AFECTACION_TONO: Record<Afectacion, { badge: string; dot: string }> = {
+  total: { badge: 'bg-red-100 text-red-800', dot: 'bg-red-500' },
+  parcial: { badge: 'bg-amber-100 text-amber-800', dot: 'bg-amber-500' },
+  conversacion: { badge: 'bg-sky-100 text-sky-800', dot: 'bg-sky-500' },
+  ninguna: { badge: 'bg-gray-100 text-gray-600', dot: 'bg-gray-400' },
+}
+
+function Campo({ nombre, children }: { nombre: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0 rounded-xl bg-white px-3 py-2.5 ring-1 ring-black/5">
+      <p className="text-[11px] font-medium text-gray-400">{nombre}</p>
+      <div className="mt-0.5 whitespace-pre-line break-words text-sm leading-snug text-gray-700">{children}</div>
+    </div>
+  )
+}
+
+/** Una incidencia: qué ha pasado, a qué afecta, cómo arreglarlo y el error original del sistema. */
 function IncidentCard({ inc, solved = false, children }: { inc: Incident; solved?: boolean; children?: React.ReactNode }) {
-  const [openDetail, setOpenDetail] = useState(false)
+  const [openError, setOpenError] = useState(false)
+  const [copied, setCopied] = useState(false)
   const p = parseIncidentText(inc.error_text)
-  const hasDetail = p.stack.length > 0 || p.context.length > 0 || !!p.contextRaw
+  const info = inc.afectacion ? AFECTACION_INFO[inc.afectacion] : null
+  const tono = inc.afectacion ? AFECTACION_TONO[inc.afectacion] : null
+  const muyGrave = inc.afectacion === 'total' && !solved
+
+  const copyError = async () => {
+    try {
+      await navigator.clipboard.writeText(inc.error_text)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1600)
+    } catch {
+      /* ignore */
+    }
+  }
+
   return (
     <article
-      className={`rounded-2xl border p-4 ${solved ? 'border-gray-200 bg-white' : 'border-amber-200 bg-amber-50/40'}`}
+      className={`rounded-2xl border p-4 ${
+        solved ? 'border-gray-200 bg-white' : muyGrave ? 'border-red-200 bg-red-50/40' : 'border-amber-200 bg-amber-50/40'
+      }`}
     >
       <div className="flex items-start gap-3">
         {solved ? (
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
         ) : (
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${muyGrave ? 'text-red-600' : 'text-amber-600'}`} />
         )}
-        <div className="min-w-0 flex-1 space-y-2">
+        <div className="min-w-0 flex-1 space-y-2.5">
           <div className="flex flex-wrap items-center gap-2">
+            {info && tono && (
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tono.badge}`}
+                title={info.cuando}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${tono.dot}`} />
+                {info.gravedad} · {info.nombre}
+              </span>
+            )}
             {p.tag && (
-              <span className="rounded-md bg-gray-900/5 px-1.5 py-0.5 font-mono text-[11px] text-gray-700">{p.tag}</span>
+              <span className="max-w-full truncate rounded-md bg-gray-900/5 px-1.5 py-0.5 font-mono text-[11px] text-gray-700">{p.tag}</span>
             )}
             {p.environment && (
               <span className="rounded-md bg-white px-1.5 py-0.5 text-[11px] text-gray-500 ring-1 ring-gray-200">
@@ -392,11 +531,20 @@ function IncidentCard({ inc, solved = false, children }: { inc: Incident; solved
               ×{inc.occurrences}
             </span>
           </div>
-          <p className={`text-sm font-medium leading-snug ${solved ? 'text-gray-700' : 'text-gray-900'}`}>{p.title}</p>
+          <p className={`whitespace-pre-line break-words text-sm font-medium leading-snug ${solved ? 'text-gray-700' : 'text-gray-900'}`}>
+            {inc.explicacion || p.title}
+          </p>
           <p className="text-xs text-gray-500">
             Primera vez {fmt(inc.created_at)} · última {fmt(inc.last_seen_at)}
-            {solved ? ` · solucionada ${fmt(inc.solved_at)}` : ' · cada día abierta nos avisa por Gmail y Telegram'}
+            {solved ? ` · solucionada ${fmt(inc.solved_at)}` : ' · avisamos hasta que se solucione'}
           </p>
+
+          {(inc.afectacion_detalle || inc.posible_solucion) && (
+            <div className="grid gap-2 lg:grid-cols-2">
+              {inc.afectacion_detalle && <Campo nombre="A qué afecta">{inc.afectacion_detalle}</Campo>}
+              {inc.posible_solucion && <Campo nombre="Posible solución">{inc.posible_solucion}</Campo>}
+            </div>
+          )}
 
           {p.context.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -408,19 +556,30 @@ function IncidentCard({ inc, solved = false, children }: { inc: Incident; solved
             </div>
           )}
 
-          {hasDetail && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <button
               type="button"
-              onClick={() => setOpenDetail((v) => !v)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-900"
+              aria-expanded={openError}
+              onClick={() => setOpenError((v) => !v)}
+              className="inline-flex items-center gap-1 py-1 text-xs font-medium text-gray-500 hover:text-gray-900"
             >
-              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${openDetail ? 'rotate-180' : ''}`} />
-              {openDetail ? 'Ocultar detalle técnico' : 'Ver detalle técnico'}
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${openError ? 'rotate-180' : ''}`} />
+              {openError ? 'Ocultar error original' : 'Ver error original'}
             </button>
-          )}
-          {openDetail && (
+            {openError && (
+              <button
+                type="button"
+                onClick={copyError}
+                className="inline-flex items-center gap-1 py-1 text-xs font-medium text-gray-500 hover:text-gray-900"
+              >
+                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied ? 'Copiado' : 'Copiar error'}
+              </button>
+            )}
+          </div>
+          {openError && (
             <pre className="max-h-72 overflow-auto rounded-xl bg-gray-950 p-3 text-[11px] leading-relaxed text-gray-100 whitespace-pre-wrap break-all">
-              {[...p.stack, ...(p.contextRaw ? ['', `Contexto: ${p.contextRaw}`] : [])].join('\n')}
+              {inc.error_text}
             </pre>
           )}
 

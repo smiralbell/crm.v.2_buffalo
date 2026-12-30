@@ -62,6 +62,10 @@ export type WatchPack = {
   incidents: {
     id: string
     error: string
+    /** Los packs guardados antes de tener estos campos no los llevan */
+    explicacion?: string | null
+    posible_solucion?: string | null
+    afectacion?: string | null
     occurrences: number
     last_seen_at: string
     status: string

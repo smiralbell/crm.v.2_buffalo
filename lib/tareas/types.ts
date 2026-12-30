@@ -9,7 +9,10 @@ export type WorkTaskSource = 'personal' | 'project'
  */
 export interface WorkTask extends ProjectTask {
   source: WorkTaskSource
+  /** Cómo se llama al cliente: su empresa (o el título del proyecto si la ficha no la tiene) */
   project_name: string | null
+  /** El título del proyecto */
+  project_title?: string | null
   /** Usuario al que pertenece una tarea suelta */
   owner_user_id: number | null
   /** Quién creó la tarea suelta (para "Asignada por …") */
@@ -29,7 +32,10 @@ export interface WorkPerson {
 
 export interface WorkProject {
   id: string
+  /** La empresa del cliente (o el título del proyecto si la ficha no la tiene) */
   name: string
+  /** El título del proyecto */
+  title?: string
 }
 
 export interface TareasResponse {

@@ -4,7 +4,8 @@ import { query } from '@/lib/db'
 import { listMcpServers } from '@/lib/retencion/mcp/store'
 import { connectionForRow } from '@/lib/retencion/mcp/api'
 import { callMcpTool, inspectMcp, type McpConnection } from '@/lib/retencion/mcp/client'
-import { ensureIncidentsTable } from '@/lib/retencion/incidents'
+import { afectacionTexto } from '@/lib/retencion/incident-fields'
+import { ensureIncidentsTable, type IncidentRow } from '@/lib/retencion/incidents'
 import type { FlujoHerramienta } from '@/lib/retencion/flujos/store'
 
 /**
@@ -57,7 +58,7 @@ export const FLOW_TOOLS: ORTool[] = [
   {
     name: 'incidencias_listar',
     description:
-      'Incidencias de producción del proyecto: error, estado, número de ocurrencias y fechas. Devuelve también recuentos por estado.',
+      'Incidencias de producción del proyecto: a cuánto afecta, explicación, posible solución, error original, estado, número de ocurrencias y fechas. Devuelve también recuentos por estado.',
     parameters: {
       type: 'object',
       properties: {
@@ -120,8 +121,9 @@ async function incidentesListar(proyectoId: string, rawArgs: unknown): Promise<u
   const filter = args.estado === 'todas' ? '' : 'AND status = $2'
   const params: unknown[] = [proyectoId, ...(args.estado === 'todas' ? [] : [args.estado])]
   const [rows, counts] = await Promise.all([
-    query<{ id: string; error_text: string; status: string; occurrences: number; created_at: Date; last_seen_at: Date }>(
-      `SELECT id::text, error_text, status, occurrences, created_at, last_seen_at
+    query<IncidentRow>(
+      `SELECT id::text, error_text, explicacion, posible_solucion, afectacion, afectacion_detalle,
+              status, occurrences, created_at, last_seen_at
          FROM retencion_incidents
         WHERE proyecto_id = $1::uuid ${filter}
         ORDER BY last_seen_at DESC LIMIT ${args.limite}`,
@@ -138,6 +140,9 @@ async function incidentesListar(proyectoId: string, rawArgs: unknown): Promise<u
     total_listadas: rows.rows.length,
     incidencias: rows.rows.map((r) => ({
       id: r.id,
+      afectacion: afectacionTexto(r.afectacion, r.afectacion_detalle),
+      explicacion: r.explicacion,
+      posible_solucion: r.posible_solucion,
       error: r.error_text,
       estado: r.status,
       ocurrencias: r.occurrences,

@@ -3,9 +3,10 @@ import { query } from '@/lib/db'
 import {
   incidentsWebhookToken,
   incidentsBearerMatches,
-  parseIncidentPayload,
   ingestIncident,
 } from '@/lib/retencion/incidents'
+import { incidentExample, parseIncidentPayload } from '@/lib/retencion/incident-fields'
+import { nombreDeCliente } from '@/lib/retencion/empresa'
 import { alertIncident } from '@/lib/retencion/incident-alerts'
 
 const UUID =
@@ -14,7 +15,9 @@ const UUID =
 /**
  * POST /api/webhooks/incidents
  * Un webhook para todos los proyectos de retención.
- * { error, client_id } — client_id = UUID del proyecto en el CRM.
+ * { client_id, error, explicacion, posible_solucion, afectacion, afectacion_detalle }
+ * client_id = UUID del proyecto en el CRM. Solo client_id y error son obligatorios:
+ * lo que falte se guarda vacío y se dice en `avisos`.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'GET') {
@@ -22,10 +25,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ok: true,
       service: 'retencion-incidents',
       auth: 'Authorization: Bearer <RETENCION_INCIDENTS_TOKEN o INGEST_TOKEN>',
-      example: {
-        error: 'Timeout al cobrar en /pagos',
-        client_id: '<uuid del proyecto en retención>',
-      },
+      example: incidentExample('<uuid del proyecto en retención>'),
     })
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -53,16 +53,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const out = await ingestIncident({
       proyectoId: proyecto.id,
-      error: parsed.error,
+      fields: parsed,
       payload: req.body,
     })
 
     if (out.notified) {
       await alertIncident({
         proyectoId: proyecto.id,
-        proyectoName: proyecto.name,
-        error: out.incident.error_text,
-        incidentId: out.incident.id,
+        proyectoName: await nombreDeCliente(proyecto.id),
+        proyectoTitulo: proyecto.name,
+        incident: out.incident,
+        escalated: out.escalated,
       })
     }
 
@@ -73,6 +74,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       incident_id: out.incident.id,
       occurrences: out.incident.occurrences,
       status: out.incident.status,
+      avisos: parsed.avisos,
     })
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Error interno'

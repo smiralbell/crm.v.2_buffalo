@@ -1,5 +1,6 @@
 import { openRouterChatCompletion } from '@/lib/openrouter'
 import { getDecryptedDbUrl, getOrCreateAgentConfig } from '@/lib/retencion/agent-config-store'
+import { afectacionTexto } from '@/lib/retencion/incident-fields'
 import { listIncidentsSince } from '@/lib/retencion/incidents'
 import { collectWatchDbDelta, saveWatchMemory } from '@/lib/retencion/watch-db-memory'
 import { resolveWatchModel } from '@/lib/retencion/watch-models'
@@ -56,6 +57,9 @@ function buildCleanPack(input: {
     incidents: input.incidents.map((x) => ({
       id: x.id,
       error: x.error_text,
+      explicacion: x.explicacion,
+      posible_solucion: x.posible_solucion,
+      afectacion: afectacionTexto(x.afectacion, x.afectacion_detalle),
       occurrences: x.occurrences,
       last_seen_at: new Date(x.last_seen_at).toISOString(),
       status: x.status,

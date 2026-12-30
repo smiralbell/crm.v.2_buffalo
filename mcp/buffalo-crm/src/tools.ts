@@ -54,6 +54,7 @@ Sin el paso 2 no se borra nada. El token caduca en 10 minutos.
 - email outreach (Warmbly): email_outreach_* y warmbly_webhook_calls (respuestas positivas por webhook → lead caliente con origen_principal='email_warmbly' y actividad kind='email' en crm_activities)
 - demos, invoices, finances
 - crm_users, retencion_agent_configs, retencion_monthly_reports
+- incidencias de los sistemas de los clientes: retencion_incidents (status open|solved|deleted; afectacion total|parcial|conversacion|ninguna, afectacion_detalle, explicacion, posible_solucion, error_text = error original, occurrences)
 - portada de Retención (/retencion): estado de cada cliente en producción según retencion_incidents, tickets y la última retencion_vig_runs; su web, en retencion_marca (si no hay fila, la del correo de empresa del contacto)
 - MCP de clientes: retencion_mcp_servers (uno o más por proyecto, solo lectura). El «MCP único» (/api/mcp/clientes/<token>) los reúne para ChatGPT o Claude; su enlace está cifrado en retencion_mcp_unificado: no lo leas ni lo cambies por SQL, se gestiona en Retención → MCP único
 - Conectar IA (/conectar-ia): el MCP de todo el CRM por HTTP (/api/mcp/crm/<token>) para ChatGPT o Claude, con un enlace por administrador en crm_mcp_enlaces: no lo leas ni lo cambies por SQL

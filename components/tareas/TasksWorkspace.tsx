@@ -184,7 +184,7 @@ export default function TasksWorkspace({ scopeUserId, storageKey }: Props) {
   }, [refresh])
 
   const projectNames = useMemo(
-    () => new Map((data?.projects ?? []).map((p) => [p.id, p.name])),
+    () => new Map((data?.projects ?? []).map((p) => [p.id, p])),
     [data]
   )
 
@@ -212,7 +212,8 @@ export default function TasksWorkspace({ scopeUserId, storageKey }: Props) {
           ...created,
           estimated_hours: toNumber(created.estimated_hours),
           source: 'project',
-          project_name: projectNames.get(projectId) ?? null,
+          project_name: projectNames.get(projectId)?.name ?? null,
+          project_title: projectNames.get(projectId)?.title ?? null,
           owner_user_id: null,
           created_by_id: null,
           created_by_name: null,
@@ -319,6 +320,7 @@ export default function TasksWorkspace({ scopeUserId, storageKey }: Props) {
             estimated_hours: toNumber(res.estimated_hours),
             source: 'project' as const,
             project_name: task.project_name,
+            project_title: task.project_title,
           }
         })
         setTasks((prev) =>
@@ -344,7 +346,7 @@ export default function TasksWorkspace({ scopeUserId, storageKey }: Props) {
       const moved: WorkTask = {
         ...res.task,
         estimated_hours: toNumber(res.task.estimated_hours),
-        project_name: projectNames.get(projectId) ?? res.task.project_name,
+        project_name: projectNames.get(projectId)?.name ?? res.task.project_name,
         attachments: task.source === 'project' ? task.attachments : res.task.attachments,
       }
       setTasks((prev) => [...prev.filter((t) => t.id !== res.previous_id && t.id !== moved.id), moved])
@@ -607,7 +609,10 @@ function assignedBy(task: WorkTask): string | null {
 function TaskOrigin({ task, showOwner }: { task: WorkTask; showOwner: boolean }) {
   if (task.source === 'project') {
     return (
-      <span className="inline-flex max-w-full items-center gap-1 text-[11px] font-medium text-indigo-700">
+      <span
+        className="inline-flex max-w-full items-center gap-1 text-[11px] font-medium text-indigo-700"
+        title={task.project_title || undefined}
+      >
         <FolderKanban className="h-3 w-3 shrink-0" />
         <span className="truncate">{task.project_name || 'Proyecto'}</span>
       </span>
@@ -630,6 +635,7 @@ function TaskOriginDetail({ task }: { task: WorkTask }) {
   if (task.source === 'project') {
     return (
       <Link
+        title={task.project_title || undefined}
         href={`/gestion-proyecto/proyectos/${task.project_id}?tab=tareas`}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800 hover:underline"
       >

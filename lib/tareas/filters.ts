@@ -92,6 +92,7 @@ export function matchesTaskFilters(task: WorkTask, f: TaskFilterState, today = n
       task.title,
       task.description,
       task.project_name,
+      task.project_title,
       task.assignee,
       ...(task.subtasks ?? []).map((s) => s.title),
     ]

@@ -215,9 +215,10 @@ async function resolveProject(raw: unknown): Promise<Resolved<WorkProject>> {
   }
   const open = await listOpenProjects(null)
   const n = norm(q)
-  const exact = open.filter((p) => norm(p.name) === n)
+  // Vale la empresa del cliente o el título del proyecto
+  const exact = open.filter((p) => norm(p.name) === n || norm(p.title ?? '') === n)
   if (exact.length === 1) return { ok: true, value: exact[0] }
-  const partial = open.filter((p) => norm(p.name).includes(n))
+  const partial = open.filter((p) => norm(p.name).includes(n) || norm(p.title ?? '').includes(n))
   if (partial.length === 1) return { ok: true, value: partial[0] }
   if (partial.length > 1) {
     return { ok: false, error: `"${q}" coincide con varios proyectos: ${partial.map((p) => p.name).join(', ')}. Di cuál.` }

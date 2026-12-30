@@ -2,8 +2,8 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuthAPI } from '@/lib/auth'
 import { assertProjectAccess } from '@/lib/project-access'
 import { assertRetencionEligible } from '@/lib/retencion/eligibility'
+import { buildIncidentsMarkdown } from '@/lib/retencion/incident-guide'
 import {
-  buildIncidentsMarkdown,
   incidentsWebhookToken,
   incidentsWebhookUrl,
   incidentStats,
@@ -27,7 +27,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const markdown = buildIncidentsMarkdown({
       proyectoId: eligible.row.id,
       proyectoName: eligible.row.name,
-      token: webhookToken,
+      url: incidentsWebhookUrl(),
+      token: webhookToken || '<RETENCION_INCIDENTS_TOKEN>',
     })
 
     if (req.query.download === '1' || req.query.format === 'md') {

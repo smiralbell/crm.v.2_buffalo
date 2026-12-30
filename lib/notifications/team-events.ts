@@ -124,8 +124,13 @@ export async function notifyTicketAssigned(input: {
 export async function notifyProjectIncident(input: {
   proyectoId: string
   proyectoName: string
-  error: string
+  /** Empresa y título, para los filtros «solo este proyecto» */
+  proyectoFiltro: string
   incidentId: string | number
+  subject: string
+  /** Afectación, qué ha pasado, posible solución y error */
+  body: string
+  dedupeKey: string
 }): Promise<void> {
   const devs = await getProjectDevelopers(input.proyectoId)
   if (!devs.length) return
@@ -139,16 +144,15 @@ export async function notifyProjectIncident(input: {
     everyHours: 6,
     userIds: devs.map((d) => d.id),
   }).catch((e) => console.warn('[avisos] recordatorio incidencia equipo', e instanceof Error ? e.message : e))
-  const subject = `Incidencia en ${input.proyectoName}`
   await notify({
     event: 'incidencia_mi_proyecto',
-    subject,
-    text: `${subject}\n\n${input.error.slice(0, 600)}\n\nAbrir: ${opsLink(`/retencion/proyectos/${input.proyectoId}?tab=incidencias`)}`,
+    subject: input.subject,
+    text: `${input.subject}\n\n${input.body}\n\nAbrir: ${opsLink(`/retencion/proyectos/${input.proyectoId}?tab=incidencias`)}`,
     url: `/retencion/proyectos/${input.proyectoId}?tab=incidencias`,
     userIds: devs.map((d) => d.id),
     urgent: true,
-    data: { proyecto: input.proyectoName },
-    dedupeKey: `incidencia:${input.incidentId}`,
+    data: { proyecto: input.proyectoFiltro },
+    dedupeKey: input.dedupeKey,
   })
 }
 

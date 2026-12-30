@@ -16,6 +16,13 @@ CREATE TABLE IF NOT EXISTS retencion_incidents (
 
 ALTER TABLE retencion_incidents ADD COLUMN IF NOT EXISTS last_nagged_at TIMESTAMPTZ;
 
+-- Qué ha pasado, cómo arreglarlo y a cuánto afecta (total | parcial | conversacion | ninguna)
+ALTER TABLE retencion_incidents
+  ADD COLUMN IF NOT EXISTS explicacion TEXT,
+  ADD COLUMN IF NOT EXISTS posible_solucion TEXT,
+  ADD COLUMN IF NOT EXISTS afectacion TEXT,
+  ADD COLUMN IF NOT EXISTS afectacion_detalle TEXT;
+
 CREATE INDEX IF NOT EXISTS retencion_incidents_proyecto_created
   ON retencion_incidents (proyecto_id, created_at DESC);
 

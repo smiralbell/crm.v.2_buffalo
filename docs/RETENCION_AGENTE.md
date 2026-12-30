@@ -21,6 +21,25 @@ Una caja por proyecto (logo, empresa, web, estado y cifras) o, si se elige, una 
 - El **logo** lo lee el servidor de la propia web del cliente (`lib/retencion/marca-logo.ts`): solo https y direcciones públicas, sin servicios de terceros. Se guarda un día en memoria.
 - **MCP único** (botón de la portada, solo admin): un solo servidor MCP que reúne el MCP de todos los clientes en producción, para conectarlo una vez en ChatGPT, Claude o Cursor. Ver más abajo.
 
+## Incidencias
+
+El sistema de cada cliente avisa de sus fallos en `POST /api/webhooks/incidents` (`Authorization: Bearer <RETENCION_INCIDENTS_TOKEN>`).
+
+| Campo del JSON | Columna de `retencion_incidents` | Qué es |
+|---|---|---|
+| `client_id` (obligatorio) | `proyecto_id` | Id del proyecto en el CRM |
+| `error` (obligatorio) | `error_text` | El error tal cual, con sus saltos de línea |
+| `explicacion` | `explicacion` | Qué ha pasado, en palabras sencillas |
+| `posible_solucion` | `posible_solucion` | Cómo arreglarlo |
+| `afectacion` | `afectacion` | `total`, `parcial`, `conversacion` o `ninguna` |
+| `afectacion_detalle` | `afectacion_detalle` | A quién afecta y desde cuándo |
+
+- Si falta un campo que no es obligatorio, se guarda igual y la respuesta lo dice en `avisos`. Los sistemas que solo mandan `error` y `client_id` siguen funcionando.
+- Una `afectacion` que no se reconoce no se pierde: pasa a `afectacion_detalle` y sale en `avisos`.
+- El mismo `error` abierto suma `occurrences`, guarda la última explicación y solución y se queda con la peor afectación. Solo se vuelve a avisar si sube a `parcial` o `total`.
+- Código: `lib/retencion/incident-fields.ts` (campos y niveles), `incidents.ts` (base de datos), `incident-alerts.ts` (avisos), `incident-guide.ts` (guía que se descarga en «Conexión») y `components/retencion/IncidentsPanel.tsx`.
+- SQL: `prisma/CREATE_RETENCION_INCIDENTS_WATCH.sql` (las columnas se crean solas).
+
 ## MCP único de clientes
 
 Un servidor MCP propio del CRM (`/api/mcp/clientes/<token>`, Streamable HTTP sin sesión) que publica las herramientas de todos los MCP de clientes conectados en Retención.
