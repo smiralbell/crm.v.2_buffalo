@@ -5,7 +5,7 @@ import { listActivities } from '@/lib/crm/activities'
 import { ATTRIBUTION_CHANNELS, ATTRIBUTION_VIAS } from '@/lib/marketing/attribution.types'
 import { clearAttribution, saveAttribution } from '@/lib/marketing/attribution'
 import { LOST_REASONS } from '@/lib/marketing/sales.types'
-import { VentasError, loadCard, moveCard, registrarContacto, setPrueba, updateCard } from '@/lib/ventas/board'
+import { VentasError, loadCard, moveCard, quitarDelPipeline, registrarContacto, setPrueba, updateCard } from '@/lib/ventas/board'
 import { MEDIOS_CONTACTO, VENTAS_STAGES, type MedioContacto, type VentasStageKey } from '@/lib/ventas/config'
 
 const ids = <T extends readonly { id: string }[]>(l: T) => l.map((x) => x.id) as unknown as [T[number]['id'], ...T[number]['id'][]]
@@ -37,6 +37,7 @@ const actionInput = z.discriminatedUnion('action', [
   }),
   z.object({ action: z.literal('contacto'), medio: z.enum(ids(MEDIOS_CONTACTO)), nota: txt(1000), proximo_paso: txt(300), proximo_fecha: txt(40) }),
   z.object({ action: z.literal('prueba'), value: z.boolean() }),
+  z.object({ action: z.literal('quitar') }),
 ])
 
 /** GET ficha · PATCH editar datos · POST {action: move | contacto | prueba} */
@@ -71,6 +72,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (req.method === 'POST') {
       const input = actionInput.parse(req.body)
+      if (input.action === 'quitar') {
+        await quitarDelPipeline(id, user.email)
+        return res.status(200).json({ ok: true })
+      }
       if (input.action === 'move') await moveCard({ cardId: id, to: input.to, by: user.email, motivo: input.motivo ?? null, nota: input.nota ?? null })
       if (input.action === 'contacto') await registrarContacto({
           cardId: id,

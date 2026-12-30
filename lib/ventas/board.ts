@@ -375,6 +375,28 @@ export async function moveCard(input: {
   return { moved: true }
 }
 
+// ——— Quitar del pipeline ———
+/** Saca la tarjeta del tablero (la marca como quitada, no la borra). El lead, el contacto y su historial no se tocan;
+ *  se puede volver a añadir desde «Añadir lead». */
+export async function quitarDelPipeline(cardId: string, by: string | null): Promise<void> {
+  await ensureVentasTables()
+  const pipelineId = await ensureVentasPipeline()
+  const card = await prisma.pipelineCard.findFirst({ where: { id: cardId, pipeline_id: pipelineId, deleted_at: null } })
+  if (!card) throw new VentasError('Tarjeta no encontrada')
+  await prisma.pipelineCard.update({ where: { id: card.id }, data: { deleted_at: new Date() } })
+  const contactId = Number(card.entity_id)
+  const lead = await prisma.lead.findUnique({ where: { contact_id: contactId }, select: { id: true } })
+  await logCrmActivity({
+    contactId,
+    leadId: lead?.id ?? null,
+    kind: 'status',
+    title: `Ventas: quitado del pipeline (estaba en ${card.stage})`,
+    body: null,
+    createdBy: by ?? 'sistema',
+    meta: { ventas_quitado: true, from: card.stage },
+  })
+}
+
 // ——— Editar ficha ———
 export async function updateCard(input: {
   cardId: string
@@ -638,12 +660,12 @@ export interface LeadEncontrado {
 }
 
 /** Busca en la base de leads por nombre, empresa, email o teléfono. Solo lee. */
-export async function buscarLeads(q: string, limite = 12): Promise<LeadEncontrado[]> {
+/** Sin texto devuelve los últimos leads tocados, para poder elegir sin buscar. */
+export async function buscarLeads(q: string, limite = 30): Promise<LeadEncontrado[]> {
   const texto = q.trim()
-  if (texto.length < 2) return []
   const contiene = { contains: texto, mode: 'insensitive' as const }
   const leads = await prisma.lead.findMany({
-    where: { contact: { OR: [{ nombre: contiene }, { empresa: contiene }, { email: contiene }, { telefono: contiene }] } },
+    where: texto ? { contact: { OR: [{ nombre: contiene }, { empresa: contiene }, { email: contiene }, { telefono: contiene }] } } : {},
     orderBy: { updated_at: 'desc' },
     take: limite,
     select: { id: true, estado: true, contact: { select: { id: true, nombre: true, empresa: true, email: true, telefono: true } } },

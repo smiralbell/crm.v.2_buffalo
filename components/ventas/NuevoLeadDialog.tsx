@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { Check, Search, X } from 'lucide-react'
 import { ATTRIBUTION_CHANNELS } from '@/lib/marketing/attribution.types'
 import { RESPONSABLES, RESPONSABLE_DEFECTO, STAGE_LABEL, VENTAS_STAGES, type VentasStageKey } from '@/lib/ventas/config'
 
@@ -29,14 +29,14 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
   const [q, setQ] = useState('')
   const [resultados, setResultados] = useState<LeadEncontrado[]>([])
   const [buscando, setBuscando] = useState(false)
-  const [elegido, setElegido] = useState<LeadEncontrado | null>(null)
+  const [elegidos, setElegidos] = useState<LeadEncontrado[]>([])
+  const [paso, setPaso] = useState<'elegir' | 'datos'>('elegir')
+  const marcado = (id: number) => elegidos.some((x) => x.lead_id === id)
+  const alternar = (l: LeadEncontrado) => setElegidos((xs) => (xs.some((x) => x.lead_id === l.lead_id) ? xs.filter((x) => x.lead_id !== l.lead_id) : [...xs, l]))
 
   // Busca en la base de leads mientras escribes (espera 250 ms entre teclas)
   useEffect(() => {
-    if (modo !== 'buscar' || q.trim().length < 2) {
-      setResultados([])
-      return
-    }
+    if (modo !== 'buscar') return
     let vivo = true
     setBuscando(true)
     const t = setTimeout(async () => {
@@ -46,7 +46,7 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
         setResultados(j.leads ?? [])
         setBuscando(false)
       }
-    }, 250)
+    }, q.trim() ? 250 : 0)
     return () => {
       vivo = false
       clearTimeout(t)
@@ -54,25 +54,41 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
   }, [q, modo])
 
   const anadir = async () => {
-    if (!elegido) return
+    if (!elegidos.length) return
     setEnviando(true)
     setError(null)
-    const r = await fetch('/api/ventas/cards', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        lead_id: elegido.lead_id,
-        etapa: f.etapa,
-        responsable: f.responsable,
-        amount: f.amount ? Number(f.amount.replace(',', '.')) : null,
-        proximo_paso: f.proximo_paso || null,
-        proximo_fecha: f.proximo_fecha || null,
-      }),
-    })
-    const j = await r.json().catch(() => ({}))
+    const uno = elegidos.length === 1
+    let ultimo = ''
+    const fallos: string[] = []
+    const fallidos = new Set<number>()
+    // Uno detrás de otro: si alguno falla, los demás entran igual y se dice cuál no
+    for (const l of elegidos) {
+      const r = await fetch('/api/ventas/cards', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lead_id: l.lead_id,
+          etapa: f.etapa,
+          responsable: f.responsable,
+          amount: uno && f.amount ? Number(f.amount.replace(',', '.')) : null,
+          proximo_paso: f.proximo_paso || null,
+          proximo_fecha: f.proximo_fecha || null,
+        }),
+      }).catch(() => null)
+      const j = r ? await r.json().catch(() => ({})) : {}
+      if (r && r.ok) ultimo = j.card?.id ?? ''
+      else {
+        fallidos.add(l.lead_id)
+        fallos.push(`${l.nombre}${j.error ? ` (${j.error})` : ''}`)
+      }
+    }
     setEnviando(false)
-    if (!r.ok) return setError(j.error || 'No se pudo añadir')
-    onCreated(j.card?.id)
+    if (fallos.length) {
+      // Los que entraron ya están en el pipeline; se quedan marcados solo los que fallaron
+      setElegidos((xs) => xs.filter((x) => fallidos.has(x.lead_id)))
+      return setError(`No se pudo añadir: ${fallos.join(', ')}`)
+    }
+    onCreated(uno ? ultimo : '')
   }
 
   const crear = async () => {
@@ -102,7 +118,7 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
     onCreated(j.card?.id)
   }
 
-  const camposTarjeta = (
+  const camposTarjeta = (conImporte: boolean) => (
     <>
       <label className="block">
         <span className={label}>Etapa</span>
@@ -122,10 +138,12 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
           ))}
         </select>
       </label>
-      <label className="block">
-        <span className={label}>Importe (€)</span>
-        <input inputMode="decimal" value={f.amount || ''} onChange={(e) => set('amount', e.target.value)} className={input} />
-      </label>
+      {conImporte && (
+        <label className="block">
+          <span className={label}>Importe (€)</span>
+          <input inputMode="decimal" value={f.amount || ''} onChange={(e) => set('amount', e.target.value)} className={input} />
+        </label>
+      )}
       <label className="block">
         <span className={label}>Próximo paso</span>
         <input placeholder="Llamar, enviar propuesta…" value={f.proximo_paso || ''} onChange={(e) => set('proximo_paso', e.target.value)} className={input} />
@@ -165,22 +183,22 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
           </div>
         </div>
 
-        {modo === 'buscar' && !elegido && (
+        {modo === 'buscar' && paso === 'elegir' && (
           <div className="px-5 py-4">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
               <input
                 autoFocus
-                placeholder="Nombre, empresa, email o teléfono"
+                placeholder="Filtra por nombre, empresa, email o teléfono"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 className={`${input} pl-9`}
               />
             </div>
-            <div className="mt-3 max-h-72 overflow-y-auto">
-              {q.trim().length < 2 && <p className="py-6 text-center text-sm text-gray-400">Escribe al menos 2 letras</p>}
-              {q.trim().length >= 2 && buscando && <p className="py-6 text-center text-sm text-gray-400">Buscando…</p>}
-              {q.trim().length >= 2 && !buscando && resultados.length === 0 && (
+            <p className="mt-2 text-xs text-gray-400">{q.trim() ? 'Resultados' : 'Últimos leads'} · marca los que quieras meter en el pipeline</p>
+            <div className="mt-2 max-h-72 overflow-y-auto">
+              {buscando && resultados.length === 0 && <p className="py-6 text-center text-sm text-gray-400">Buscando…</p>}
+              {!buscando && resultados.length === 0 && (
                 <p className="py-6 text-center text-sm text-gray-500">
                   No está en tus leads.{' '}
                   <button
@@ -194,44 +212,73 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
                   </button>
                 </p>
               )}
-              {!buscando &&
-                resultados.map((l) => (
+              {resultados.map((l) => {
+                const yaEsta = Boolean(l.card_id)
+                const on = marcado(l.lead_id)
+                return (
                   <button
                     key={l.lead_id}
-                    onClick={() => (l.card_id ? onCreated(l.card_id) : setElegido(l))}
-                    className="flex w-full items-start justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-gray-50"
+                    onClick={() => (yaEsta ? onCreated(l.card_id!) : alternar(l))}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left ${on ? 'bg-gray-100' : 'hover:bg-gray-50'}`}
                   >
-                    <span className="min-w-0">
+                    {yaEsta ? (
+                      <span className="h-4 w-4 shrink-0" />
+                    ) : (
+                      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-300 bg-white'}`}>
+                        {on && <Check className="h-3 w-3" />}
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-gray-900">
                         {l.nombre}
                         {l.empresa ? <span className="font-normal text-gray-500"> · {l.empresa}</span> : null}
                       </span>
                       <span className="block truncate text-xs text-gray-400">{[l.email, l.telefono].filter(Boolean).join(' · ') || 'Sin email ni teléfono'}</span>
                     </span>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${l.etapa ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>
-                      {l.etapa ? `Ya en ${l.etapa.toLowerCase()} · abrir` : l.estado}
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${yaEsta ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>
+                      {yaEsta ? `Ya en ${l.etapa!.toLowerCase()} · abrir` : l.estado}
                     </span>
                   </button>
-                ))}
+                )
+              })}
             </div>
+            {elegidos.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {elegidos.map((l) => (
+                  <span key={l.lead_id} className="inline-flex items-center gap-1 rounded-full bg-gray-900 py-0.5 pl-2.5 pr-1 text-xs text-white">
+                    {l.nombre}
+                    <button onClick={() => alternar(l)} className="rounded-full p-0.5 hover:bg-white/20" aria-label={`Quitar ${l.nombre}`}>
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        {modo === 'buscar' && elegido && (
+        {modo === 'buscar' && paso === 'datos' && (
           <div className="grid grid-cols-2 gap-3 px-5 py-4">
-            <div className="col-span-2 flex items-center justify-between rounded-lg border border-gray-200 px-3 py-2">
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-medium text-gray-900">
-                  {elegido.nombre}
-                  {elegido.empresa ? <span className="font-normal text-gray-500"> · {elegido.empresa}</span> : null}
-                </span>
-                <span className="block truncate text-xs text-gray-400">{[elegido.email, elegido.telefono].filter(Boolean).join(' · ')}</span>
+            <div className="col-span-2 flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-3 py-2">
+              <span className="min-w-0 truncate text-sm text-gray-900">
+                {elegidos.length === 1 ? (
+                  <>
+                    <span className="font-medium">{elegidos[0].nombre}</span>
+                    {elegidos[0].empresa ? <span className="text-gray-500"> · {elegidos[0].empresa}</span> : null}
+                  </>
+                ) : (
+                  <>
+                    <span className="font-medium">{elegidos.length} leads</span>
+                    <span className="text-gray-500"> · {elegidos.map((l) => l.nombre).join(', ')}</span>
+                  </>
+                )}
               </span>
-              <button onClick={() => setElegido(null)} className="shrink-0 text-xs text-gray-500 underline">
+              <button onClick={() => setPaso('elegir')} className="shrink-0 text-xs text-gray-500 underline">
                 Cambiar
               </button>
             </div>
-            {camposTarjeta}
+            {elegidos.length > 1 && <p className="col-span-2 text-xs text-gray-400">Todos entran con la misma etapa, responsable y próximo paso. El importe se pone luego en cada tarjeta.</p>}
+            {camposTarjeta(elegidos.length === 1)}
           </div>
         )}
 
@@ -264,7 +311,7 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
                 ))}
               </select>
             </label>
-            {camposTarjeta}
+            {camposTarjeta(true)}
           </div>
         )}
 
@@ -279,8 +326,20 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
                 Crear lead
               </button>
             ) : (
-              <button disabled={enviando || !elegido} onClick={anadir} className="rounded-lg bg-gray-900 px-4 py-2 text-sm text-white disabled:opacity-40">
-                Añadir al pipeline
+              <button
+                disabled={enviando || !elegidos.length}
+                onClick={() => (paso === 'elegir' ? setPaso('datos') : void anadir())}
+                className="rounded-lg bg-gray-900 px-4 py-2 text-sm text-white disabled:opacity-40"
+              >
+                {paso === 'elegir'
+                  ? elegidos.length > 1
+                    ? `Siguiente (${elegidos.length})`
+                    : 'Siguiente'
+                  : enviando
+                    ? 'Añadiendo…'
+                    : elegidos.length > 1
+                      ? `Añadir ${elegidos.length} al pipeline`
+                      : 'Añadir al pipeline'}
               </button>
             )}
           </div>

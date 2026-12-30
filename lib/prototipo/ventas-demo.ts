@@ -162,7 +162,7 @@ async function handle(url: URL, init?: RequestInit): Promise<Response> {
     const q = (url.searchParams.get('q') || '').toLowerCase()
     const enPipeline = CARDS.map((c) => ({ lead_id: 9000 + CARDS.indexOf(c), nombre: c.nombre, empresa: c.empresa, email: c.email, telefono: c.telefono, estado: 'reunion', etapa: c.stage_name, card_id: c.id }))
     const fuera = BASE_LEADS.filter((l) => !CARDS.some((c) => c.nombre === l.nombre)).map((l) => ({ ...l, etapa: null, card_id: null }))
-    return json({ leads: [...fuera, ...enPipeline].filter((l) => [l.nombre, l.empresa, l.email, l.telefono].some((x) => (x || '').toLowerCase().includes(q))).slice(0, 12) })
+    return json({ leads: [...fuera, ...enPipeline].filter((l) => [l.nombre, l.empresa, l.email, l.telefono].some((x) => (x || '').toLowerCase().includes(q))).slice(0, 30) })
   }
   if (p === '/api/ventas/cards' && method === 'POST' && body.lead_id) {
     const l = BASE_LEADS.find((x) => x.lead_id === body.lead_id)
@@ -243,6 +243,10 @@ async function handle(url: URL, init?: RequestInit): Promise<Response> {
         if (c.stage === 'nuevo') c = { ...c, stage: 'contactado', dias_en_etapa: 0 }
       }
       if (body.action === 'prueba') c = { ...c, es_prueba: !!body.value }
+      if (body.action === 'quitar') {
+        CARDS.splice(i, 1)
+        return json({ ok: true })
+      }
     }
     c = recalcular(c)
     CARDS[i] = c

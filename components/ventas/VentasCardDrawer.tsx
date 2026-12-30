@@ -61,6 +61,7 @@ export default function VentasCardDrawer({ cardId, onClose, onChanged }: { cardI
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [perdiendo, setPerdiendo] = useState(false)
+  const [quitando, setQuitando] = useState(false)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
@@ -336,11 +337,38 @@ export default function VentasCardDrawer({ cardId, onClose, onChanged }: { cardI
                 </ul>
               </section>
 
-              <footer className="flex items-center justify-between border-t border-gray-100 pt-4 text-xs text-gray-400">
-                <span>Importe en juego: {card.amount ? eur(card.amount) : '—'}</span>
-                <button onClick={() => void send('POST', { action: 'prueba', value: !card.es_prueba })} className="underline hover:text-gray-700">
-                  {card.es_prueba ? 'No es una prueba' : 'Marcar como prueba (no borra nada)'}
-                </button>
+              <footer className="space-y-3 border-t border-gray-100 pt-4 text-xs text-gray-400">
+                <div className="flex items-center justify-between">
+                  <span>Importe en juego: {card.amount ? eur(card.amount) : '—'}</span>
+                  <button onClick={() => void send('POST', { action: 'prueba', value: !card.es_prueba })} className="underline hover:text-gray-700">
+                    {card.es_prueba ? 'No es una prueba' : 'Marcar como prueba (no borra nada)'}
+                  </button>
+                </div>
+                {!quitando ? (
+                  <button onClick={() => setQuitando(true)} className="text-red-500 underline hover:text-red-700">
+                    Quitar del pipeline
+                  </button>
+                ) : (
+                  <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
+                    <p className="text-sm">
+                      ¿Quitar a <strong>{card.nombre}</strong> del pipeline? El lead y su historial se quedan en el CRM y lo puedes volver a añadir cuando quieras.
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        disabled={guardando}
+                        onClick={async () => {
+                          if (await send('POST', { action: 'quitar' })) onClose()
+                        }}
+                        className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                      >
+                        Sí, quitar
+                      </button>
+                      <button onClick={() => setQuitando(false)} className="rounded-md px-3 py-1.5 text-xs text-gray-600 hover:bg-white">
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
               </footer>
             </div>
           </>

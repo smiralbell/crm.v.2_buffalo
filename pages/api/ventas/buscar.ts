@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireMarketingAPI } from '@/lib/auth'
 import { buscarLeads } from '@/lib/ventas/board'
 
-/** GET ?q=texto → leads de la base que coinciden (nombre, empresa, email o teléfono) y si ya están en el pipeline. Solo lee. */
+/** GET ?q=texto → leads de la base que coinciden (nombre, empresa, email o teléfono) y si ya están en el pipeline. Sin texto, los últimos leads. Solo lee. */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
     await requireMarketingAPI(req, res)

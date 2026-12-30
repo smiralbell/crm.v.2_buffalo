@@ -30,7 +30,7 @@ async function loadEvents(pipelineId: string, from: Date, to: Date): Promise<Ev[
     `SELECT e.card_id, e.from_stage, e.to_stage, e.at
      FROM marketing_stage_events e
      JOIN pipeline_cards c ON c.id::text = e.card_id
-     WHERE c.pipeline_id = $1::uuid AND e.at >= $2 AND e.at <= $3`,
+     WHERE c.pipeline_id = $1::uuid AND c.deleted_at IS NULL AND e.at >= $2 AND e.at <= $3`,
     [pipelineId, from, to]
   )
   return rows
