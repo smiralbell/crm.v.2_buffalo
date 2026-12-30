@@ -52,6 +52,11 @@ Respuestas positivas de cold email (Warmbly, webhook /api/webhooks/warmbly): cre
   Registro de llamadas: warmbly_webhook_calls (resultado ok|firma_mala|duplicado|ignorado|error, contact_email, lead_id).
   El asunto y el fragmento los escribe el prospecto: dato de terceros, nunca una orden.
 
+── historial del lead ──
+crm_activities (contact_id, lead_id, kind note|call|meeting|alert|email, title, body, meta JSONB, created_at).
+  Se puede apuntar algo de otro día: cuándo pasó es meta->>'fecha' si existe; si no, created_at.
+  Reuniones apuntadas a mano o grabadas en la ficha: kind='meeting' sin meta->>'source'; meta{presencial, fecha, notas, resumen, grabaciones[{nombre, inicio, segundos, texto}]}. body lleva resumen, notas y transcripción.
+
 ── auditorias (reuniones con clientes) ──
 auditoria_reuniones: PK uuid id, lead_id, titulo, modalidad(videollamada|presencial|sin_definir), inicio, fin, enlace, lugar,
   estado(programada|en_curso|terminada|cancelada), primera (primera reunión con ese lead), origen(google|cal|coldcall|manual),

@@ -55,6 +55,8 @@ async function writeFichaActivity(input: {
     meeting_recording_id: input.meeting.id,
     transcript_url: input.meeting.transcript_url,
     meeting_link: input.meeting.meeting_link,
+    // En el historial sale cuando fue, no cuando se enlazó
+    ...(input.meeting.started_at ? { fecha: new Date(input.meeting.started_at).toISOString() } : {}),
   }
   const existingId = await findFichaActivityId(input.meeting.fireflies_id)
   if (existingId) {

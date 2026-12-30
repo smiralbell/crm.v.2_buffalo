@@ -51,6 +51,7 @@ Sin el paso 2 no se borra nada. El token caduca en 10 minutos.
 - proyecto interno «Buffalo AI» (id 00000000-0000-4000-8000-0000000b0ff0, config_ref='interno'): tareas de la propia empresa, sin cliente ni importe (es_buffalo = false)
 - objetivos del equipo (Dashboard): objetivos_equipo (titulo, fecha_limite) y objetivos_equipo_tareas (objetivo_id, titulo, persona_id, persona, hecha, hecha_at); avance = hechas / total. Se quitan con deleted_at = NOW(), no con DELETE
 - coldcall campaigns / prospects / calls
+- historial del lead: crm_activities (note, call, meeting, alert, email). La fecha real es meta->>'fecha' si existe; si no, created_at. Las reuniones grabadas en la ficha llevan meta.grabaciones (cada una con su texto)
 - email outreach (Warmbly): email_outreach_* y warmbly_webhook_calls (respuestas positivas por webhook → lead caliente con origen_principal='email_warmbly' y actividad kind='email' en crm_activities)
 - demos, invoices, finances
 - crm_users, retencion_agent_configs, retencion_monthly_reports

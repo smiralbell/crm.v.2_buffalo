@@ -512,6 +512,7 @@ export default function LeadDetail({ lead, bundle, metaAds, canStartProject }: L
               leadId={lead.id}
               derived={bundle.timeline}
               refreshKey={refreshKey}
+              onChanged={refresh}
               title="Historial"
               subtitle="Entrada, reuniones, correos, documentos y notas"
             />

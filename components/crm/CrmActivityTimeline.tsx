@@ -15,10 +15,15 @@ import {
   Bell,
   Check,
   Mail,
+  Mic,
   ExternalLink,
   Video,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import TutorialButton from '@/components/marketing/TutorialButton'
+import LeadReunionDialog from '@/components/leads/LeadReunionDialog'
+import { esReunionPropia, leerReunion, type Reunion } from '@/lib/leads/reunion'
+import EnlazarFireflies from './EnlazarFireflies'
 
 type TimelineItem = {
   id: string
@@ -83,6 +88,8 @@ type Props = {
   compact?: boolean
   /** Cambia para volver a cargar (p. ej. tras crear algo en la ficha) */
   refreshKey?: number
+  /** Avisa de que el historial ha cambiado, para refrescar el resto de la ficha */
+  onChanged?: () => void
 }
 
 function formatWhen(iso: string) {
@@ -143,16 +150,20 @@ export default function CrmActivityTimeline({
   className,
   compact,
   refreshKey,
+  onChanged,
 }: Props) {
   const [stored, setStored] = useState<TimelineItem[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [resolvingId, setResolvingId] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const [kind, setKind] = useState<'note' | 'call' | 'alert'>('note')
+  const [kind, setKind] = useState<'note' | 'call' | 'meeting' | 'alert'>('note')
   const [body, setBody] = useState('')
   const [dueAtLocal, setDueAtLocal] = useState('')
+  const [cuandoFue, setCuandoFue] = useState('')
   const [showForm, setShowForm] = useState(false)
+  const [reunion, setReunion] = useState<{ id: string; reunion: Reunion } | null>(null)
+  const [reunionOpen, setReunionOpen] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
 
   const toggleExpanded = (id: string) => {
@@ -192,7 +203,8 @@ export default function CrmActivityTimeline({
           kind: it.kind,
           title: it.title,
           detail: it.body,
-          at: it.due_at || it.created_at,
+          // La fecha en que pasó, si se apuntó después
+          at: it.due_at || (typeof it.meta?.fecha === 'string' ? it.meta.fecha : null) || it.created_at,
           source: 'stored' as const,
           canDelete: true,
           canResolve: it.kind === 'alert' && !it.resolved_at,
@@ -235,6 +247,11 @@ export default function CrmActivityTimeline({
     )
   }, [derived, stored])
 
+  const cambiado = async () => {
+    await load()
+    onChanged?.()
+  }
+
   const submit = async () => {
     const text = body.trim()
     if (!text || saving) return
@@ -263,14 +280,16 @@ export default function CrmActivityTimeline({
           title: titleText,
           body: text,
           due_at: kind === 'alert' ? toIsoFromLocalInput(dueAtLocal) : undefined,
+          meta: kind !== 'alert' && cuandoFue ? { fecha: toIsoFromLocalInput(cuandoFue) } : undefined,
         }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'No se pudo guardar')
       setBody('')
       setDueAtLocal('')
+      setCuandoFue('')
       setShowForm(false)
-      await load()
+      await cambiado()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error al guardar')
     } finally {
@@ -285,7 +304,8 @@ export default function CrmActivityTimeline({
     const res = await fetch(`/api/crm/activities?id=${encodeURIComponent(rawId)}`, {
       method: 'DELETE',
     })
-    if (res.ok) await load()
+    if (res.ok) await cambiado()
+    else setError('No se pudo borrar. Vuelve a intentarlo.')
   }
 
   const resolve = async (item: TimelineItem) => {
@@ -324,14 +344,17 @@ export default function CrmActivityTimeline({
           </h3>
           {!compact && <p className="text-xs text-gray-500 mt-0.5">{subtitle}</p>}
         </div>
+        <div className="flex shrink-0 items-center gap-2">
+        {!compact && leadId && <TutorialHistorial />}
         <button
           type="button"
           onClick={() => setShowForm((v) => !v)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-gray-200 px-3 text-xs font-medium text-gray-700 hover:bg-gray-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-gray-200 px-3 text-xs font-medium text-gray-700 hover:bg-gray-50"
         >
           <Plus className="h-3.5 w-3.5" />
           Añadir
         </button>
+        </div>
       </div>
 
       {showForm && (
@@ -341,15 +364,16 @@ export default function CrmActivityTimeline({
               [
                 ['note', 'Nota'],
                 ['call', 'Llamada'],
+                ['meeting', 'Reunión'],
                 ['alert', 'Alerta'],
               ] as const
-            ).map(([k, label]) => (
+            ).filter(([k]) => k !== 'meeting' || leadId).map(([k, label]) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => setKind(k)}
                 className={cn(
-                  'rounded-full px-3 py-1 text-xs font-medium',
+                  'rounded-full px-3 py-1.5 text-xs font-medium',
                   kind === k
                     ? 'bg-zinc-900 text-white'
                     : 'bg-white border border-gray-200 text-gray-600'
@@ -359,6 +383,28 @@ export default function CrmActivityTimeline({
               </button>
             ))}
           </div>
+          {kind === 'meeting' && leadId ? (
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setReunion(null)
+                  setReunionOpen(true)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-xs font-medium text-white"
+              >
+                <Mic className="h-3.5 w-3.5" /> Escribirla, grabarla o subir el audio
+              </button>
+              <EnlazarFireflies
+                leadId={leadId}
+                onEnlazada={() => {
+                  setShowForm(false)
+                  void cambiado()
+                }}
+              />
+            </div>
+          ) : (
+          <>
           <textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}
@@ -368,10 +414,21 @@ export default function CrmActivityTimeline({
                 ? 'Pendiente de llamar, follow-up, esperar respuesta…'
                 : kind === 'call'
                   ? 'Hoy he tenido una llamada y me ha dicho…'
-                  : 'Añade una nota al hilo de la historia…'
+                  : 'Cualquier cosa que quieras dejar registrada…'
             }
             className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-zinc-200"
           />
+          {kind !== 'alert' && (
+            <label className="block text-[11px] font-medium text-gray-500">
+              Cuándo fue (vacío: ahora)
+              <input
+                type="datetime-local"
+                value={cuandoFue}
+                onChange={(e) => setCuandoFue(e.target.value)}
+                className="mt-1 block w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-base sm:w-64 sm:text-sm"
+              />
+            </label>
+          )}
           {kind === 'alert' && (
             <div>
               <label className="block text-[11px] font-medium text-gray-500 mb-1">
@@ -406,6 +463,8 @@ export default function CrmActivityTimeline({
               {kind === 'alert' ? 'Crear alerta' : 'Guardar en historial'}
             </button>
           </div>
+          </>
+          )}
         </div>
       )}
 
@@ -423,13 +482,13 @@ export default function CrmActivityTimeline({
           Aún no hay eventos. Añade una nota, llamada o alerta.
         </p>
       ) : (
-        <ol className="relative space-y-0 border-l border-gray-200 ml-2 max-h-[480px] overflow-y-auto pr-1">
+        <ol className="max-h-[480px] overflow-y-auto pl-2 pr-1">
           {merged.map((item) => {
             const Icon = kindIcon(item.kind)
             const isOpenAlert = item.kind === 'alert' && item.canResolve
             const isResolvedAlert = item.kind === 'alert' && item.resolvedAt
             return (
-              <li key={item.id} className="relative pl-5 pb-4 last:pb-0 group">
+              <li key={item.id} className="group relative border-l border-gray-200 pb-4 pl-5 last:pb-0">
                 <span
                   className={cn(
                     'absolute -left-1.5 top-1 flex h-3 w-3 items-center justify-center rounded-full bg-white ring-2',
@@ -497,6 +556,18 @@ export default function CrmActivityTimeline({
                               >
                                 {open ? 'Ocultar resumen' : 'Ver resumen'}
                               </button>
+                              {leadId && item.rawId && esReunionPropia(item.kind, item.meta) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReunion({ id: item.rawId!, reunion: leerReunion({ title: item.title, body: item.detail, meta: item.meta, created_at: item.at }) })
+                                    setReunionOpen(true)
+                                  }}
+                                  className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-medium text-gray-700 hover:bg-gray-50"
+                                >
+                                  Editar o grabar más
+                                </button>
+                              )}
                               {m.transcriptUrl && (
                                 <a
                                   href={m.transcriptUrl}
@@ -562,7 +633,7 @@ export default function CrmActivityTimeline({
                       <button
                         type="button"
                         onClick={() => void remove(item)}
-                        className="opacity-0 group-hover:opacity-100 p-1 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"
+                        className="sm:opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"
                         title="Borrar"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -575,6 +646,35 @@ export default function CrmActivityTimeline({
           })}
         </ol>
       )}
+
+      {leadId && (
+        <LeadReunionDialog
+          leadId={leadId}
+          open={reunionOpen}
+          existente={reunion}
+          onOpenChange={(v) => {
+            setReunionOpen(v)
+            if (!v) setShowForm(false)
+          }}
+          onSaved={() => void cambiado()}
+        />
+      )}
     </div>
+  )
+}
+
+function TutorialHistorial() {
+  return (
+    <TutorialButton
+      title="El historial del lead"
+      intro="Todo lo que ha pasado con esta persona, de lo más nuevo a lo más antiguo."
+      steps={[
+        { title: 'Qué entra solo', body: <p>La entrada al CRM, los correos de Gmail, las reuniones de Fireflies, las auditorías y los documentos.</p> },
+        { title: 'Añadir', body: <p>Una nota, una llamada, una reunión o una alerta. Si ya ha pasado, pon «Cuándo fue» y se coloca en su sitio.</p> },
+        { title: 'Una reunión que no se apuntó', body: <p>«Añadir» → «Reunión». Escribe lo que se habló, grábala o sube el audio. Si se grabó con Fireflies y no tiene lead, sale en la lista: pulsa «Enlazar».</p> },
+        { title: 'Grabar', body: <p>Puedes pausar y reanudar. Al finalizar, la transcripción se guarda sola y puedes grabar otra parte de la misma reunión. No hay límite de duración. En el móvil, deja la pantalla encendida.</p> },
+        { title: 'Volver a una reunión', body: <p>«Editar o grabar más» abre la reunión guardada con todas sus grabaciones. El resumen se rehace con lo nuevo.</p> },
+      ]}
+    />
   )
 }

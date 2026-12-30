@@ -121,7 +121,8 @@ export async function esPrimeraReunion(leadId: number, inicio: Date, idPropio: s
     ),
     comprobar(
       `SELECT 1 FROM crm_activities a JOIN leads l ON l.contact_id = a.contact_id
-        WHERE l.id = $1 AND a.kind = 'meeting' AND a.created_at < $2::timestamptz - INTERVAL '2 hours' LIMIT 1`,
+        WHERE l.id = $1 AND a.kind = 'meeting'
+          AND CASE WHEN a.meta->>'fecha' ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN (a.meta->>'fecha')::timestamptz ELSE a.created_at END < $2::timestamptz - INTERVAL '2 hours' LIMIT 1`,
       [leadId, inicio]
     ),
     comprobar(

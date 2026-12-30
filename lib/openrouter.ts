@@ -32,7 +32,9 @@ function openRouterHeaders(): Record<string, string> {
 
 export async function openRouterTranscribeAudio(
   base64: string,
-  format: string
+  format: string,
+  /** null: que lo reconozca solo (reuniones en catalán y castellano) */
+  language: string | null = 'es'
 ): Promise<string> {
   const model = process.env.DEMO_STT_MODEL || 'openai/whisper-large-v3'
 
@@ -42,7 +44,7 @@ export async function openRouterTranscribeAudio(
     body: JSON.stringify({
       model,
       input_audio: { data: base64, format },
-      language: 'es',
+      ...(language ? { language } : {}),
     }),
   })
 

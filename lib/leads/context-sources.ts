@@ -79,7 +79,7 @@ export const VALUE_SOURCES: SourceId[] = [
 /** En estas fuentes solo cuenta que aparezca algo nuevo, no que cambie (las tareas cambian a diario). */
 export const STABLE_SOURCES: SourceId[] = ['facturas', 'proyecto']
 
-const iso = (d: Date | string | null | undefined): string | null => (d ? new Date(d).toISOString() : null)
+const iso = (d: Date | string | null | undefined): string | null => (d && !Number.isNaN(new Date(d).getTime()) ? new Date(d).toISOString() : null)
 
 function metaPairs(pairs: [string, unknown][]): { label: string; value: string }[] {
   return pairs
@@ -292,7 +292,7 @@ export async function collectLeadContext(
     .map((a) => ({
       id: String(a.id),
       title: a.title,
-      date: iso(a.created_at),
+      date: iso(((a.meta || {}) as Record<string, unknown>).fecha as string) || iso(a.created_at),
       body: a.body,
       meta: metaPairs([
         ['Tipo', a.kind === 'call' ? 'Llamada' : 'Nota'],
