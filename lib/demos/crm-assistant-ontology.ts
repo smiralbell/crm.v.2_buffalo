@@ -120,7 +120,12 @@ UI: /tickets
 ── pipeline_cards (+ pipelines, pipeline_stages) ──
 Kanban: stage = NOMBRE columna (string), amount=€ deal, entity_id+entity_type,
 tags[], deleted_at (excluir si NOT NULL).
-Etapas Buffalo tipicas: LEAD→CONTACTO→REUNIÓN→PROPUESTA CREADA→PROPUESTA ENVIADA→
+PIPELINE DE VENTAS = el de nombre 'VENTAS 2027' (pipelines.name). Es el ÚNICO que cuenta para ventas.
+Etapas: NUEVO→CONTACTADO→R1 AGENDADA→R1 HECHA→R2 AGENDADA→PROPUESTA PRESENTADA→NEGOCIACIÓN→GANADO, y PERDIDO (siempre con motivo en marketing_lead_outcomes).
+Extra por tarjeta en ventas_card_extra (card_id): mensualidad, es_prueba, proximo_paso, proximo_fecha, responsable, copiada_de. Reuniones en ventas_meetings.
+Las tarjetas con tag 'ventas:prueba' son pruebas: no cuentan. Ganado = contrato firmado o primer cobro, lo primero.
+Pipeline anterior (BUFFALO LEADS-VENTA, el «global»): ya no se muestra; sus datos se conservan y NO se usan para contar ventas.
+Etapas del pipeline anterior: LEAD→CONTACTO→REUNIÓN→PROPUESTA CREADA→PROPUESTA ENVIADA→
 CONTRATO ENVIADO→CONTRATO FIRMADO→FACTURA EMITIDA→ONBOARDING→EN DESARROLLO→ACTIVO→REMARKETING
 Camino pipeline value: SUM(amount) WHERE deleted_at IS NULL GROUP BY stage.
 NO es lo mismo que leads.estado.
@@ -233,8 +238,8 @@ Módulos principales y sus submódulos:
 · Dashboard: Resumen (objetivo anual de cobros hasta el 31 de diciembre, objetivos del equipo, y analítica financiera y de leads con filtro de fechas), Alertas (pantalla propia, /alertas).
   Objetivos del equipo: objetivos_equipo (titulo, fecha_limite, deleted_at) y objetivos_equipo_tareas (objetivo_id, titulo, persona_id = crm_users.id, persona, hecha, hecha_at, deleted_at). Avance = tareas hechas / total, ignorando deleted_at. NO son las tareas del módulo Tareas. Si las tablas no existen, es que nadie ha creado objetivos todavía.
 · Leads: Listado, Contactos, Auditorías (/leads/auditorias), Reuniones, Analítica (origen y conversión).
-· Pipelines: kanban de ventas (global, web y cold calling).
-· Marketing: Panel general, Embudo, Seguimiento, Revisión semanal, Meta Ads, Google Ads, Web, Instagram, YouTube Shorts, TikTok, LinkedIn, Blog, Email outreach, Relaciones, Planificación (calendario con publicación automática).
+· Pipelines: kanbans de web y cold calling. El de ventas está en Marketing → Pipeline.
+· Marketing y ventas: Panel (leads nuevos, R1 hechas, tasa de cierre = ganados ÷ R1 hechas, € ganados, canales y motivos de pérdida), Pipeline (VENTAS 2027), Canales (email Cavviar/Warmbly, Google, IA, redes, recomendación) y Contenido (calendario de publicaciones y blog). Las pantallas anteriores de Marketing ya no se muestran.
 · Cold calling: Campañas, Pipeline, Reuniones, Fireflies, Llamar más tarde, Objeciones, Duplicados, Preparar demos.
 · Proyectos: Proyectos abiertos, Formularios de cliente.
 · Retención: portada con los proyectos en producción, Incidencias, Vigilancia, Flujos de Sistema, QA de cambios, Tickets, MCP de cada cliente y el «MCP único» (un enlace secreto que reúne todos los MCP de clientes conectados para usarlos desde ChatGPT o Claude, solo lectura, herramientas con el cliente delante como prestapro__listar_llamadas; lo gestiona un administrador en la portada y su enlace, cifrado en retencion_mcp_unificado, nunca se muestra por chat).

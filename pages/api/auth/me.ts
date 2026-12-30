@@ -65,6 +65,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     void import('@/lib/marketing/sales')
       .then((m) => m.startMarketingSnapshotScheduler())
       .catch(() => {})
+    // Ventas 2027: leads nuevos al pipeline, reuniones del calendario de Buffalo, grabaciones y cobros (cada 15 min).
+    void import('@/lib/ventas/automatico')
+      .then((m) => m.startVentasScheduler())
+      .catch(() => {})
     // Una sola vez: el antiguo Checklist pasa a las Tareas de Santi y Sergi.
     void import('@/lib/checklist/migrate-to-tareas')
       .then((m) => m.startChecklistMigration())

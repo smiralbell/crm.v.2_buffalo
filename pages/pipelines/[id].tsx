@@ -82,6 +82,10 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
     const coldCall = await isColdCallPipeline(pipelineId)
     const webPipeline = await isWebPipeline(pipelineId)
     const globalPipeline = await isGlobalPipeline(pipelineId)
+    // El pipeline anterior de ventas y el de 2027 viven ahora en Marketing → Pipeline (los datos no se tocan)
+    if ((globalPipeline || pipeline.name === 'VENTAS 2027') && user.role !== 'comercial') {
+      return { redirect: { destination: '/marketing?tab=v-pipeline', permanent: false } }
+    }
     if (coldCall && user.role !== 'admin' && user.role !== 'comercial') {
       return { notFound: true }
     }

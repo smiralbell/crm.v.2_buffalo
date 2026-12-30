@@ -69,12 +69,15 @@ function dayLabel(iso: string): string {
 export async function loadScheduledLeadIds(): Promise<Set<number>> {
   const ids = new Set<number>()
   const globalId = await getGlobalPipelineId()
-  if (!globalId) return ids
+  // Pipeline de ventas 2027: sus reuniones están en «R1 AGENDADA» y «R2 AGENDADA»
+  const ventas = await prisma.pipelineKanban.findFirst({ where: { name: 'VENTAS 2027' }, select: { id: true } }).catch(() => null)
+  const pipelineIds = [globalId, ventas?.id].filter(Boolean) as string[]
+  if (!pipelineIds.length) return ids
 
   try {
     const cards = await prisma.pipelineCard.findMany({
       where: {
-        pipeline_id: globalId,
+        pipeline_id: { in: pipelineIds },
         deleted_at: null,
         entity_type: 'contact',
       },
@@ -84,7 +87,7 @@ export async function loadScheduledLeadIds(): Promise<Set<number>> {
     const contactIds = Array.from(
       new Set(
         cards
-          .filter((c) => isReunionStageName(c.stage))
+          .filter((c) => isReunionStageName(c.stage) || /AGENDADA/i.test(c.stage))
           .map((c) => Number(c.entity_id))
           .filter((n) => Number.isFinite(n) && n > 0)
       )

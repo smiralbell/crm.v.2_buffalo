@@ -59,11 +59,30 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       secret: warmblySigningSecret(),
       alreadyProcessed: warmblyEventAlreadyProcessed,
       logCall: logWarmblyWebhookCall,
-      saveReply: saveWarmblyPositiveReply,
+      saveReply: saveReplyAndCard,
       notifyTeam: notifyWarmblyPositiveReply,
     }
   )
   return res.status(out.status).json(out.body)
+}
+
+/**
+ * Guarda la respuesta como siempre y, además, se asegura de que el lead tiene tarjeta en el pipeline
+ * de ventas (columna Nuevo). Si ya tenía tarjeta, no se mueve. Si esto falla, la respuesta queda
+ * guardada igual: el pipeline no puede tumbar el webhook.
+ */
+async function saveReplyAndCard(reply: Parameters<typeof saveWarmblyPositiveReply>[0]) {
+  const saved = await saveWarmblyPositiveReply(reply)
+  if (process.env.VENTAS_AUTO !== '0') {
+    try {
+      const { ensureCardForContact } = await import('@/lib/ventas/board')
+      const { tagHerramienta } = await import('@/lib/ventas/config')
+      await ensureCardForContact(saved.contactId, 'nuevo', { tags: [tagHerramienta('warmbly')] })
+    } catch (e) {
+      console.warn('[webhooks/warmbly] tarjeta de ventas:', e instanceof Error ? e.message : e)
+    }
+  }
+  return saved
 }
 
 async function legacyIngest(req: NextApiRequest, res: NextApiResponse, raw: string) {

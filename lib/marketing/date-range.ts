@@ -3,7 +3,7 @@
  * Fechas en formato YYYY-MM-DD y en hora local, igual que el resto de Meta Ads.
  */
 
-export type RangePreset = '7d' | '30d' | '90d' | 'mes' | 'mes_anterior' | 'mes_entero' | 'mes_siguiente' | 'prox_30d' | 'ano' | 'ano_anterior' | 'custom'
+export type RangePreset = 'hoy' | '12m' | '7d' | '30d' | '90d' | 'mes' | 'mes_anterior' | 'mes_entero' | 'mes_siguiente' | 'prox_30d' | 'ano' | 'ano_anterior' | 'custom'
 
 export type DateRange = { since: string; until: string }
 
@@ -30,6 +30,14 @@ export const PLAN_PRESETS: { id: Exclude<RangePreset, 'custom'>; label: string }
   { id: 'mes_anterior', label: 'Mes anterior' },
 ]
 
+/** Marketing y ventas (Panel y Canales): hoy, 30 días, 3 meses, 12 meses y personalizado */
+export const VENTAS_PRESETS: { id: Exclude<RangePreset, 'custom'>; label: string }[] = [
+  { id: 'hoy', label: 'Hoy' },
+  { id: '30d', label: 'Últimos 30 días' },
+  { id: '90d', label: 'Últimos 3 meses' },
+  { id: '12m', label: 'Últimos 12 meses' },
+]
+
 export const DEFAULT_PRESET: RangePreset = '30d'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -54,6 +62,10 @@ function shift(iso: string, days: number): string {
 export function presetRange(preset: Exclude<RangePreset, 'custom'>, today = new Date()): DateRange {
   const t = toIsoDay(today)
   switch (preset) {
+    case 'hoy':
+      return { since: t, until: t }
+    case '12m':
+      return { since: toIsoDay(new Date(today.getFullYear() - 1, today.getMonth(), today.getDate() + 1)), until: t }
     case '7d':
       return { since: shift(t, -6), until: t }
     case '30d':
@@ -126,7 +138,7 @@ export function rangeFromQuery(
   if (rango === 'custom' && isIsoDay(desde) && isIsoDay(hasta)) {
     return { preset: 'custom', range: normalizeRange({ since: desde, until: hasta }) }
   }
-  const preset = [...RANGE_PRESETS, ...PLAN_PRESETS].some((p) => p.id === rango) ? (rango as Exclude<RangePreset, 'custom'>) : (DEFAULT_PRESET as Exclude<RangePreset, 'custom'>)
+  const preset = [...RANGE_PRESETS, ...PLAN_PRESETS, ...VENTAS_PRESETS].some((p) => p.id === rango) ? (rango as Exclude<RangePreset, 'custom'>) : (DEFAULT_PRESET as Exclude<RangePreset, 'custom'>)
   return { preset, range: presetRange(preset, today) }
 }
 

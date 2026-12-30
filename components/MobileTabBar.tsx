@@ -42,7 +42,7 @@ const TABS: Record<CrmRole, Tab[]> = {
   admin: [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, match: ['/dashboard', '/alertas'] },
     { href: '/leads', label: 'Leads', icon: TrendingUp, match: ['/leads', '/contacts'] },
-    { href: '/marketing?tab=global', label: 'Marketing', icon: Megaphone, match: ['/marketing'] },
+    { href: '/marketing?tab=v-panel', label: 'Marketing', icon: Megaphone, match: ['/marketing'] },
     { href: '/finances', label: 'Finanzas', icon: DollarSign, match: ['/finances', '/invoices'] },
     {
       href: '/gestion-proyecto',
@@ -87,7 +87,7 @@ const TABS: Record<CrmRole, Tab[]> = {
     { href: '/tareas', label: 'Tareas', icon: ListTodo, match: ['/tareas'] },
     { href: '/leads', label: 'Leads', icon: TrendingUp, match: ['/leads', '/contacts'] },
     { href: '/pipelines', label: 'Pipelines', icon: Workflow, match: ['/pipelines'] },
-    { href: '/marketing?tab=global', label: 'Marketing', icon: Megaphone, match: ['/marketing', '/blog'] },
+    { href: '/marketing?tab=v-panel', label: 'Marketing', icon: Megaphone, match: ['/marketing', '/blog'] },
     {
       href: '/gestion-proyecto',
       label: 'Proyectos',

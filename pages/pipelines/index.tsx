@@ -50,7 +50,12 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
   }
 
   try {
+    // El pipeline anterior de ventas (BUFFALO LEADS-VENTA) y el de ventas 2027 se gestionan en Marketing → Pipeline.
+    // No se borran: solo no salen aquí.
+    const { getGlobalPipelineId } = await import('@/lib/pipelines/global-funnel')
+    const ocultos = [await getGlobalPipelineId().catch(() => null)].filter(Boolean) as string[]
     const pipelines = await prisma.pipelineKanban.findMany({
+      where: { id: { notIn: ocultos }, name: { not: 'VENTAS 2027' } },
       orderBy: { created_at: 'desc' },
       include: {
         _count: {

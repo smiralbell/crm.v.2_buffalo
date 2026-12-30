@@ -43,6 +43,11 @@ import { useAuth } from '@/components/AuthContext'
 import { canSeeClientPrices } from '@/lib/price-visibility'
 import { cn } from '@/lib/utils'
 
+import VentasPanel from '@/components/ventas/VentasPanel'
+import VentasPipeline from '@/components/ventas/VentasPipeline'
+import VentasCanales from '@/components/ventas/VentasCanales'
+import VentasContenido, { type ContenidoVista } from '@/components/ventas/VentasContenido'
+
 const BlogWorkspace = dynamic(() => import('@/components/blog/BlogWorkspace'), {
   ssr: false,
   loading: () => <div className="flex justify-center py-24"><div className="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-gray-700" /></div>,
@@ -52,6 +57,12 @@ const BlogWorkspace = dynamic(() => import('@/components/blog/BlogWorkspace'), {
 // Panel general · Paid · Orgánico · Outbound · Relaciones · Planificación
 
 type SectionId =
+  // Marketing y ventas 2027
+  | 'v-panel'
+  | 'v-pipeline'
+  | 'v-canales'
+  | 'v-contenido'
+  // Pantallas anteriores (siguen disponibles)
   | 'panel'
   | 'embudo'
   | 'seguimiento'
@@ -116,7 +127,17 @@ const GROUPS: { id: GroupId; label: string; sections: { id: SectionId; label: st
   { id: 'plan', label: 'Planificación', sections: [{ id: 'plan', label: 'Calendario' }] },
 ]
 
+/** Las 4 pestañas de Marketing y ventas */
+const VENTAS_TABS: { id: SectionId; label: string }[] = [
+  { id: 'v-panel', label: 'Panel' },
+  { id: 'v-pipeline', label: 'Pipeline' },
+  { id: 'v-canales', label: 'Canales' },
+  { id: 'v-contenido', label: 'Contenido' },
+]
+const isVentas = (s: SectionId) => s.startsWith('v-')
+
 const ALL_SECTIONS: SectionId[] = [
+  'v-panel', 'v-pipeline', 'v-canales', 'v-contenido',
   'panel', 'embudo', 'seguimiento', 'revision', 'meta', 'google', 'web', 'redes', 'instagram', 'youtube', 'tiktok', 'linkedin', 'blog', 'coldcalling', 'email', 'relaciones', 'plan',
 ]
 /** Secciones de Orgánico que son una red social concreta (página propia de esa red). */
@@ -134,12 +155,19 @@ const COLD_CALLING_SECTIONS = [
 ] as const
 type ColdCallingSection = typeof COLD_CALLING_SECTIONS[number]['id']
 
-/** Acepta los enlaces antiguos (?tab=global, ?tab=chat…). */
+/**
+ * Las pantallas anteriores de Marketing ya no se enseñan: cualquier enlace viejo (?tab=web, ?tab=blog…)
+ * lleva a la pestaña nueva donde está ahora eso. El código sigue en el archivo, pero no se llega a él.
+ */
+function aVentas(t: string | undefined): SectionId {
+  if (!t || t === 'global' || t === 'panel' || t === 'embudo' || t === 'seguimiento' || t === 'revision') return 'v-panel'
+  if (t === 'blog' || t === 'plan') return 'v-contenido'
+  if (t.startsWith('v-') && ALL_SECTIONS.includes(t as SectionId)) return t as SectionId
+  return 'v-canales'
+}
+
 function resolveSection(queryTab: string | string[] | undefined): SectionId {
-  const t = Array.isArray(queryTab) ? queryTab[0] : queryTab
-  if (t === 'chat') return 'web'
-  if (t === 'global') return 'panel'
-  return ALL_SECTIONS.includes(t as SectionId) ? (t as SectionId) : 'panel'
+  return aVentas(Array.isArray(queryTab) ? queryTab[0] : queryTab)
 }
 
 function resolveColdCallingSection(queryCc: string | string[] | undefined): ColdCallingSection {
@@ -160,7 +188,7 @@ function currentPeriod() {
 }
 /** Secciones que no dependen de fechas: el blog, cold calling (tiene su propio filtro), seguimiento y revisión semanal */
 function sectionUsesRange(s: SectionId): boolean {
-  return s !== 'blog' && s !== 'coldcalling' && s !== 'seguimiento' && s !== 'revision'
+  return s !== 'blog' && s !== 'coldcalling' && s !== 'seguimiento' && s !== 'revision' && s !== 'v-pipeline'
 }
 
 function rangeQuery(preset: RangePreset, range: DateRange): Record<string, string> {
@@ -201,7 +229,8 @@ export default function MarketingPage() {
   const [period] = useState(currentPeriod())
   // Paid: rango de fechas (7 días, 30 días… o personalizado), guardado en la URL
   // Planificación mira hacia delante: sin fechas en la URL, el mes entero
-  const planDefault = sectionFromUrl === 'plan' && !router.query.rango
+  const contenidoVista: ContenidoVista = router.query.vista === 'blog' || router.query.tab === 'blog' ? 'blog' : 'plan'
+  const planDefault = (sectionFromUrl === 'plan' || (sectionFromUrl === 'v-contenido' && contenidoVista === 'plan')) && !router.query.rango
   const rangeFromUrl = useMemo(
     () =>
       planDefault
@@ -245,12 +274,14 @@ export default function MarketingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [String(ccFilterFromUrl)])
 
+  const ventas = isVentas(section)
   const group = groupOf(section)
   const groupDef = GROUPS.find((g) => g.id === group)!
   // Panel general es la portada: ahí está la barra de grupos. Cada grupo (Paid, Orgánico…) es su propia página con flecha para volver.
   const isHub = group === 'panel'
 
-  const go = (s: SectionId, cc?: ColdCallingSection) => {
+  const go = (to: SectionId, cc?: ColdCallingSection) => {
+    const s = aVentas(to)
     setSection(s)
     const query: Record<string, string> = { tab: s }
     if (s === 'coldcalling') {
@@ -268,7 +299,19 @@ export default function MarketingPage() {
   const setPaidDates = (preset: RangePreset, range: DateRange) => {
     setPaidPreset(preset)
     setPaidRange(range)
-    router.push({ pathname: '/marketing', query: { tab: section, ...rangeQuery(preset, range), ...(section === 'web' && webSite !== 'all' ? { sitio: webSite } : {}) } }, undefined, { shallow: true })
+    router.push(
+      {
+        pathname: '/marketing',
+        query: {
+          tab: section,
+          ...rangeQuery(preset, range),
+          ...(section === 'web' && webSite !== 'all' ? { sitio: webSite } : {}),
+          ...(section === 'v-contenido' ? { vista: contenidoVista } : {}),
+        },
+      },
+      undefined,
+      { shallow: true }
+    )
   }
 
   const setWebSite = (id: string) => {
@@ -486,9 +529,73 @@ export default function MarketingPage() {
     </div>
   )
 
+  const setContenidoVista = (v: ContenidoVista) => {
+    router.push({ pathname: '/marketing', query: { tab: 'v-contenido', vista: v } }, undefined, { shallow: true })
+  }
+
+  // ── Marketing y ventas 2027: Panel · Pipeline · Canales · Contenido ──
+  if (ventas) {
+    const conFechas = section !== 'v-pipeline' && !(section === 'v-contenido' && contenidoVista === 'blog')
+    return (
+      <Layout>
+        <div className="space-y-5">
+          <div className="flex flex-col gap-3 border-b border-gray-200 md:flex-row md:items-end md:justify-between">
+            <div className="hide-scrollbar flex gap-0 overflow-x-auto">
+              {VENTAS_TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => go(t.id)}
+                  className={cn(
+                    'whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors',
+                    section === t.id ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pb-2">
+              {conFechas && <DateRangeFilter preset={paidPreset} range={paidRange} onChange={setPaidDates} planning={section === 'v-contenido'} ventas={section !== 'v-contenido'} />}
+              {(section === 'v-panel' || section === 'v-pipeline') && (
+                <AddLeadButton
+                  onAdded={() => {
+                    setReloadKey((n) => n + 1)
+                    setAddKey((n) => n + 1)
+                  }}
+                />
+              )}
+              {!(section === 'v-contenido' && contenidoVista === 'blog') && (
+                <Button variant="outline" size="sm" className="h-9 rounded-xl" onClick={() => setReloadKey((n) => n + 1)} title="Actualizar">
+                  <RefreshCw className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {section === 'v-panel' &&
+            (showClientPrices ? (
+              <VentasPanel range={paidRange} reloadToken={reloadKey + addKey} />
+            ) : (
+              <p className="rounded-xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">El panel incluye lo cobrado a clientes y solo lo ven los administradores.</p>
+            ))}
+          {section === 'v-pipeline' && <VentasPipeline reloadToken={reloadKey + addKey} />}
+          {section === 'v-canales' && <VentasCanales range={paidRange} reloadToken={reloadKey} />}
+          {section === 'v-contenido' && <VentasContenido range={paidRange} vista={contenidoVista} onVista={setContenidoVista} reloadToken={reloadKey} />}
+
+        </div>
+      </Layout>
+    )
+  }
+
   return (
     <Layout>
       <div className="space-y-5">
+        <div className="text-right">
+          <button type="button" onClick={() => go('v-panel')} className="text-xs text-gray-500 underline hover:text-gray-800">
+            ← Volver a Marketing y ventas
+          </button>
+        </div>
         {/* Nivel 1: grupos (solo en la portada) */}
         {isHub && (
           <div className="hide-scrollbar overflow-x-auto border-b border-gray-200">

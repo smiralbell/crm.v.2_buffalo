@@ -92,13 +92,10 @@ const NAV: NavItem[] = [
     icon: Megaphone,
     roles: ['admin', 'project_manager'],
     children: [
-      { href: '/marketing', label: 'Blog', tab: 'blog' },
-      { href: '/marketing', label: 'Métricas globales', tab: 'global' },
-      { href: '/marketing', label: 'Web', tab: 'web' },
-      { href: '/marketing', label: 'Email Outreach', tab: 'email' },
-      { href: '/marketing', label: 'Cold Calling', tab: 'coldcalling', roles: ['admin'] },
-      { href: '/marketing', label: 'Meta Ads', tab: 'meta' },
-      { href: '/marketing', label: 'Google Ads', tab: 'google' },
+      { href: '/marketing', label: 'Panel', tab: 'v-panel' },
+      { href: '/marketing', label: 'Pipeline', tab: 'v-pipeline' },
+      { href: '/marketing', label: 'Canales', tab: 'v-canales' },
+      { href: '/marketing', label: 'Contenido', tab: 'v-contenido' },
     ],
   },
   {
@@ -229,12 +226,12 @@ export default function Sidebar({
   const handleParentNav = (item: NavItem) => {
     if (!showLabels && item.children) {
       // Colapsado: ir al destino por defecto
-      if (item.href === '/marketing') go('/marketing?tab=global')
+      if (item.href === '/marketing') go('/marketing?tab=v-panel')
       else go(item.href)
       return
     }
     setOpen((prev) => ({ ...prev, [item.href]: true }))
-    if (item.href === '/marketing') go('/marketing?tab=global')
+    if (item.href === '/marketing') go('/marketing?tab=v-panel')
     else if (item.href === '/retencion') go('/retencion')
     else if (item.href === '/gestion-proyecto') go('/gestion-proyecto')
     else if (item.href === '/finances') go('/finances')
@@ -537,7 +534,7 @@ export default function Sidebar({
                               router.pathname.startsWith('/blog')
                             : child.tab
                             ? router.pathname === child.href &&
-                              tabParam === child.tab &&
+                              (tabParam === child.tab || (child.tab === 'v-panel' && (!tabParam || tabParam === 'global'))) &&
                               (child.cc
                                 ? child.cc === 'dashboard'
                                   ? !ccParam || ccParam === 'dashboard'

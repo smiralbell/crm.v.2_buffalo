@@ -158,6 +158,13 @@ export async function snapshotPipeline(force = false): Promise<void> {
     const first = (rows[0]?.n ?? 0) === 0
     await pool.query(SQL_SNAPSHOT_CHANGES, [pid])
     await pool.query(SQL_SNAPSHOT_NEW, [pid, first])
+    // Pipeline de ventas 2027: también se apuntan sus cambios de columna (si alguien mueve una tarjeta desde otra pantalla)
+    const ventas = await pool.query<{ id: string }>(`SELECT id::text FROM pipelines WHERE name = 'VENTAS 2027' LIMIT 1`)
+    const vid = process.env.VENTAS_PIPELINE_ID?.trim() || ventas.rows[0]?.id
+    if (vid && vid !== pid) {
+      await pool.query(SQL_SNAPSHOT_CHANGES, [vid])
+      await pool.query(SQL_SNAPSHOT_NEW, [vid, false])
+    }
   } catch (e) {
     lastSnapshot = 0
     console.warn('[marketing] fechas del pipeline:', e instanceof Error ? e.message : e)

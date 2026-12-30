@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, Check, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { DASHBOARD_PRESETS, PLAN_PRESETS, RANGE_PRESETS, isIsoDay, normalizeRange, presetRange, rangeLabel, toIsoDay, type DateRange, type RangePreset } from '@/lib/marketing/date-range'
+import { DASHBOARD_PRESETS, PLAN_PRESETS, RANGE_PRESETS, VENTAS_PRESETS, isIsoDay, normalizeRange, presetRange, rangeLabel, toIsoDay, type DateRange, type RangePreset } from '@/lib/marketing/date-range'
 import { cn } from '@/lib/utils'
 
 /** Filtro de fechas: atajos (7 días, 30 días…) y rango personalizado. */
@@ -14,6 +14,7 @@ export default function DateRangeFilter({
   onChange,
   planning,
   dashboard,
+  ventas,
 }: {
   preset: RangePreset
   range: DateRange
@@ -22,8 +23,10 @@ export default function DateRangeFilter({
   planning?: boolean
   /** Dashboard: añade años enteros y, en móvil, el panel sale desde abajo */
   dashboard?: boolean
+  /** Marketing y ventas: Hoy, 30 días, 3 meses, 12 meses */
+  ventas?: boolean
 }) {
-  const presets = planning ? PLAN_PRESETS : dashboard ? DASHBOARD_PRESETS : RANGE_PRESETS
+  const presets = planning ? PLAN_PRESETS : ventas ? VENTAS_PRESETS : dashboard ? DASHBOARD_PRESETS : RANGE_PRESETS
   const [open, setOpen] = useState(false)
   const [since, setSince] = useState(range.since)
   const [until, setUntil] = useState(range.until)

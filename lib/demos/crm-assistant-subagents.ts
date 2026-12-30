@@ -529,16 +529,18 @@ export async function getPipelineBrief() {
   return safe(
     'pipelineBrief',
     async () => {
+      // Solo el pipeline de ventas (VENTAS 2027), en el orden de sus etapas; sin las tarjetas marcadas como prueba
       const rows = await query<{ stage: string; n: string; amount: string }>(
-        `SELECT stage, COUNT(*)::text AS n, COALESCE(SUM(amount),0)::text AS amount
-         FROM pipeline_cards WHERE deleted_at IS NULL
-         GROUP BY stage ORDER BY SUM(amount) DESC NULLS LAST`
+        `SELECT c.stage, COUNT(*)::text AS n, COALESCE(SUM(c.amount),0)::text AS amount
+         FROM pipeline_cards c
+         JOIN pipelines p ON p.id = c.pipeline_id AND p.name = 'VENTAS 2027'
+         WHERE c.deleted_at IS NULL AND NOT ('ventas:prueba' = ANY(COALESCE(c.tags, '{}')))
+         GROUP BY c.stage`
       )
-      return rows.rows.map((r) => ({
-        stage: r.stage,
-        n: Number(r.n),
-        amount_eur: Number(r.amount),
-      }))
+      const { stageRankOfName } = await import('@/lib/ventas/config')
+      return rows.rows
+        .map((r) => ({ stage: r.stage, n: Number(r.n), amount_eur: Number(r.amount) }))
+        .sort((a, b) => (stageRankOfName(a.stage) || 99) - (stageRankOfName(b.stage) || 99))
     },
     []
   )
