@@ -5,7 +5,7 @@ import { listActivities } from '@/lib/crm/activities'
 import { ATTRIBUTION_CHANNELS, ATTRIBUTION_VIAS } from '@/lib/marketing/attribution.types'
 import { clearAttribution, saveAttribution } from '@/lib/marketing/attribution'
 import { LOST_REASONS } from '@/lib/marketing/sales.types'
-import { VentasError, loadCard, moveCard, quitarDelPipeline, registrarContacto, setPrueba, updateCard } from '@/lib/ventas/board'
+import { VentasError, loadCard, moveCard, quitarDelPipeline, registrarContacto, setConceptos, setPrueba, updateCard } from '@/lib/ventas/board'
 import { MEDIOS_CONTACTO, VENTAS_STAGES, type MedioContacto, type VentasStageKey } from '@/lib/ventas/config'
 
 const ids = <T extends readonly { id: string }[]>(l: T) => l.map((x) => x.id) as unknown as [T[number]['id'], ...T[number]['id'][]]
@@ -26,6 +26,13 @@ const patchInput = z.object({
   // «Cómo nos conoció» (manda en las métricas) y «por dónde contactó». null en canal = volver a lo automático
   canal: z.enum(ids(ATTRIBUTION_CHANNELS)).nullable().optional(),
   via: z.enum(ids(ATTRIBUTION_VIAS)).nullable().optional(),
+  // Cliente que repite (ampliación): mismo pipeline, en dorado y fuera de las métricas de captación
+  repite: z.boolean().optional(),
+  // Desglose: sustituye la lista; con conceptos, importe y mensualidad son su suma
+  conceptos: z
+    .array(z.object({ nombre: z.string().trim().min(1, 'Pon el nombre del concepto').max(120), setup: z.number().min(0).max(10_000_000), mensual: z.number().min(0).max(1_000_000) }))
+    .max(20)
+    .optional(),
 })
 
 const actionInput = z.discriminatedUnion('action', [
@@ -59,8 +66,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (req.method === 'PATCH') {
       const input = patchInput.parse(req.body)
-      const { canal, via, ...rest } = input
+      const { canal, via, conceptos, ...rest } = input
       await updateCard({ cardId: id, by: user.email, ...rest })
+      if (conceptos !== undefined) await setConceptos(id, conceptos, user.email)
       if (canal !== undefined || via !== undefined) {
         const card = await loadCard(id)
         if (card?.lead_id) {

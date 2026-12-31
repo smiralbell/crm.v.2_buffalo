@@ -21,18 +21,21 @@ import {
   VENTAS_PIPELINE_NAME,
   VENTAS_STAGES,
   diasDesde,
+  esCerrada,
   estaParada,
   RESPONSABLE_DEFECTO,
   herramientaEmail,
   stageName,
   stageOfName,
+  sumaConceptos,
   tagHerramienta,
+  tarjetaDelContacto,
   ventasCanalOf,
   type MedioContacto,
   type VentasCanal,
   type VentasStageKey,
 } from '@/lib/ventas/config'
-import type { VentasBoard, VentasCard } from '@/lib/ventas/types'
+import type { Concepto, VentasBoard, VentasCard } from '@/lib/ventas/types'
 
 export class VentasError extends Error {}
 
@@ -50,6 +53,23 @@ ALTER TABLE ventas_card_extra ADD COLUMN IF NOT EXISTS proximo_paso TEXT;
 ALTER TABLE ventas_card_extra ADD COLUMN IF NOT EXISTS proximo_fecha TIMESTAMPTZ;
 ALTER TABLE ventas_card_extra ADD COLUMN IF NOT EXISTS responsable TEXT;
 ALTER TABLE ventas_card_extra ADD COLUMN IF NOT EXISTS tocada_at TIMESTAMPTZ;
+-- Cliente que repite (ampliación): va en el mismo pipeline pero no cuenta como captación
+ALTER TABLE ventas_card_extra ADD COLUMN IF NOT EXISTS repite BOOLEAN NOT NULL DEFAULT FALSE;
+-- Si se pierde una ampliación, el motivo va en la tarjeta: el cliente sigue siendo cliente, no es un lead perdido
+ALTER TABLE ventas_card_extra ADD COLUMN IF NOT EXISTS perdido_motivo TEXT;
+ALTER TABLE ventas_card_extra ADD COLUMN IF NOT EXISTS perdido_nota TEXT;
+-- Desglose de una tarjeta (p. ej. dos agentes para dos empresas del mismo cliente). Importe = suma de conceptos.
+CREATE TABLE IF NOT EXISTS ventas_card_conceptos (
+  id          SERIAL PRIMARY KEY,
+  card_id     TEXT NOT NULL,
+  nombre      TEXT NOT NULL,
+  setup       NUMERIC(12,2) NOT NULL DEFAULT 0,
+  mensual     NUMERIC(10,2) NOT NULL DEFAULT 0,
+  position    INTEGER NOT NULL DEFAULT 0,
+  updated_by  TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ventas_card_conceptos_card ON ventas_card_conceptos (card_id);
 CREATE TABLE IF NOT EXISTS ventas_meetings (
   event_id      TEXT PRIMARY KEY,
   calendar_id   TEXT,
@@ -187,15 +207,15 @@ async function enrichCards(cards: CardRow[]): Promise<VentasCard[]> {
   const cardIds = cards.map((c) => c.id)
   if (!cards.length) return []
   const pool = getPool()
-  const [contacts, attributed, since, extra, followups, contactsLog, meetings, outcomes, attrRows] = await Promise.all([
+  const [contacts, attributed, since, extra, followups, contactsLog, meetings, outcomes, attrRows, conceptosRows] = await Promise.all([
     prisma.contact.findMany({
       where: { id: { in: contactIds } },
       select: { id: true, nombre: true, empresa: true, email: true, telefono: true, leads: { select: { id: true, origen_principal: true, ultima_interaccion: true, created_at: true, notas: true } } },
     }),
     loadAttributionChannels(),
     pool.query<{ card_id: string; since: Date }>(`SELECT card_id, since FROM marketing_card_stage WHERE card_id = ANY($1::text[])`, [cardIds]),
-    pool.query<{ card_id: string; mensualidad: string | null; es_prueba: boolean; proximo_paso: string | null; proximo_fecha: Date | null; responsable: string | null; tocada_at: Date | null }>(
-      `SELECT card_id, mensualidad::text, es_prueba, proximo_paso, proximo_fecha, responsable, tocada_at FROM ventas_card_extra WHERE card_id = ANY($1::text[])`,
+    pool.query<{ card_id: string; mensualidad: string | null; es_prueba: boolean; proximo_paso: string | null; proximo_fecha: Date | null; responsable: string | null; tocada_at: Date | null; repite: boolean; perdido_motivo: string | null; perdido_nota: string | null }>(
+      `SELECT card_id, mensualidad::text, es_prueba, proximo_paso, proximo_fecha, responsable, tocada_at, repite, perdido_motivo, perdido_nota FROM ventas_card_extra WHERE card_id = ANY($1::text[])`,
       [cardIds]
     ),
     pool.query<{ lead_id: number; contacted_at: Date | null; updated_by: string | null }>(
@@ -233,7 +253,15 @@ async function enrichCards(cards: CardRow[]): Promise<VentasCard[]> {
         return []
       }
     })(),
+    pool.query<{ card_id: string; nombre: string; setup: string; mensual: string }>(
+      `SELECT card_id, nombre, setup::text, mensual::text FROM ventas_card_conceptos WHERE card_id = ANY($1::text[]) ORDER BY card_id, position, id`,
+      [cardIds]
+    ),
   ])
+  const conceptosBy = new Map<string, Concepto[]>()
+  for (const r of conceptosRows.rows) {
+    conceptosBy.set(r.card_id, [...(conceptosBy.get(r.card_id) ?? []), { nombre: r.nombre, setup: Number(r.setup), mensual: Number(r.mensual) }])
+  }
 
   const byContact = new Map(contacts.map((c) => [c.id, c]))
   const sinceBy = new Map(since.rows.map((r) => [r.card_id, r.since]))
@@ -299,6 +327,7 @@ async function enrichCards(cards: CardRow[]): Promise<VentasCard[]> {
       stage_name: card.stage,
       amount: card.amount == null ? 0 : Number(card.amount),
       mensualidad: ex?.mensualidad ? Number(ex.mensualidad) : null,
+      conceptos: conceptosBy.get(card.id) ?? [],
       notas: card.notes,
       created_at: card.created_at.toISOString(),
       dias_en_etapa: diasEtapa,
@@ -312,8 +341,10 @@ async function enrichCards(cards: CardRow[]): Promise<VentasCard[]> {
       via: lead ? viaBy.get(lead.id) ?? null : null,
       herramienta: canal === 'email' ? herramientaEmail(lead?.origen_principal, tags) : null,
       es_prueba: !!ex?.es_prueba || tags.includes(TAG_PRUEBA),
-      motivo: outcome?.perdido ? outcome.motivo : null,
-      motivo_nota: outcome?.perdido ? outcome.nota : null,
+      repite: !!ex?.repite,
+      // Una ampliación perdida guarda su motivo en la tarjeta; un lead, en su resultado de Marketing
+      motivo: ex?.repite ? (st?.key === 'perdido' ? ex.perdido_motivo : null) : outcome?.perdido ? outcome.motivo : null,
+      motivo_nota: ex?.repite ? (st?.key === 'perdido' ? ex.perdido_nota : null) : outcome?.perdido ? outcome.nota : null,
       parada: estaParada(st, diasSinTocar),
       dias_sin_tocar: diasSinTocar,
       proximo_paso: ex?.proximo_paso ?? null,
@@ -349,9 +380,17 @@ export async function moveCard(input: {
   }
   const contactId = Number(card.entity_id)
   const lead = await prisma.lead.findUnique({ where: { contact_id: contactId }, select: { id: true } })
+  const ex = await getPool().query<{ repite: boolean }>(`SELECT repite FROM ventas_card_extra WHERE card_id = $1`, [card.id])
+  const repite = !!ex.rows[0]?.repite
 
-  if (to.key === 'perdido') {
-    if (!input.motivo) throw new VentasError('Elige el motivo')
+  if (to.key === 'perdido' && !input.motivo) throw new VentasError('Elige el motivo')
+  if (repite) {
+    // Ampliación: el cliente sigue siendo cliente. El motivo se guarda en la tarjeta y el lead no se toca.
+    await setExtra(card.id, input.by, {
+      perdido_motivo: to.key === 'perdido' ? input.motivo : null,
+      perdido_nota: to.key === 'perdido' ? input.nota ?? null : null,
+    })
+  } else if (to.key === 'perdido') {
     if (lead) await saveOutcome({ lead_id: lead.id, perdido: true, motivo: input.motivo as never, nota: input.nota ?? null }, input.by)
   } else if (from?.key === 'perdido' && lead) {
     // Se reabre: deja de contar como perdido y el lead vuelve a su estado anterior
@@ -412,6 +451,8 @@ export async function updateCard(input: {
   proximo_paso?: string | null
   proximo_fecha?: string | null
   responsable?: string | null
+  /** Cliente que repite (ampliación) */
+  repite?: boolean
 }): Promise<void> {
   await ensureVentasTables()
   const pipelineId = await ensureVentasPipeline()
@@ -443,10 +484,11 @@ export async function updateCard(input: {
     ...(input.proximo_paso !== undefined ? { proximo_paso: input.proximo_paso?.trim() || null } : {}),
     ...(input.proximo_fecha !== undefined ? { proximo_fecha: input.proximo_fecha ? new Date(input.proximo_fecha) : null } : {}),
     ...(input.responsable !== undefined ? { responsable: input.responsable?.trim() || null } : {}),
+    ...(input.repite !== undefined ? { repite: input.repite } : {}),
   })
 }
 
-const EXTRA_COLS = new Set(['mensualidad', 'proximo_paso', 'proximo_fecha', 'responsable', 'copiada_de'])
+const EXTRA_COLS = new Set(['mensualidad', 'proximo_paso', 'proximo_fecha', 'responsable', 'copiada_de', 'repite', 'perdido_motivo', 'perdido_nota'])
 
 /** Guarda datos de ventas de la tarjeta (tabla propia) y la marca como «tocada» ahora. */
 export async function setExtra(cardId: string, by: string | null, fields: Record<string, unknown>): Promise<void> {
@@ -459,6 +501,44 @@ export async function setExtra(cardId: string, by: string | null, fields: Record
     'INSERT INTO ventas_card_extra (' + insertCols.join(', ') + ') VALUES (' + values.join(', ') + ') ON CONFLICT (card_id) DO UPDATE SET ' + updates.join(', '),
     params
   )
+}
+
+/**
+ * Guarda el desglose de la tarjeta (sustituye la lista entera, que es lo que se edita en la ficha).
+ * Con conceptos, el importe y la mensualidad de la tarjeta pasan a ser su suma. Con la lista vacía,
+ * se quita el desglose y el importe se queda como estaba, para editarlo a mano.
+ */
+export async function setConceptos(cardId: string, conceptos: Concepto[], by: string | null): Promise<void> {
+  await ensureVentasTables()
+  const pipelineId = await ensureVentasPipeline()
+  const card = await prisma.pipelineCard.findFirst({ where: { id: cardId, pipeline_id: pipelineId, deleted_at: null }, select: { id: true } })
+  if (!card) throw new VentasError('Tarjeta no encontrada')
+  const limpios = conceptos.map((c) => ({ nombre: c.nombre.trim(), setup: Number(c.setup) || 0, mensual: Number(c.mensual) || 0 })).filter((c) => c.nombre)
+  const client = await getPool().connect()
+  try {
+    await client.query('BEGIN')
+    await client.query(`DELETE FROM ventas_card_conceptos WHERE card_id = $1`, [card.id])
+    for (let i = 0; i < limpios.length; i++) {
+      const c = limpios[i]
+      await client.query(
+        `INSERT INTO ventas_card_conceptos (card_id, nombre, setup, mensual, position, updated_by) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [card.id, c.nombre, c.setup, c.mensual, i, by]
+      )
+    }
+    await client.query('COMMIT')
+  } catch (e) {
+    await client.query('ROLLBACK')
+    throw e
+  } finally {
+    client.release()
+  }
+  if (limpios.length) {
+    const t = sumaConceptos(limpios)
+    await prisma.pipelineCard.update({ where: { id: card.id }, data: { amount: t.setup } })
+    await setExtra(card.id, by, { mensualidad: t.mensual || null })
+  } else {
+    await setExtra(card.id, by, {})
+  }
 }
 
 /** Marca o desmarca como prueba: no cuenta en métricas ni sale en el tablero. No borra nada. */
@@ -519,15 +599,26 @@ export async function registrarContacto(input: {
 
 // ——— Entrada de leads ———
 
-/** Tarjeta de ventas de un contacto (la crea en la etapa indicada si no tiene). */
-export async function ensureCardForContact(contactId: number, stage: VentasStageKey, opts: { tags?: string[]; amount?: number | null } = {}): Promise<{ cardId: string; created: boolean }> {
+/**
+ * Tarjeta de ventas de un contacto (la crea en la etapa indicada si no tiene).
+ * Un contacto puede tener varias: la de cuando era lead y, si vuelve a comprar, otra de «cliente que repite».
+ * Siempre se usa la que está abierta (ni Ganado ni Perdido); si no hay ninguna abierta, la más reciente.
+ * Con `repite`, solo vale una abierta: si las que tiene están cerradas, se crea una nueva.
+ */
+export async function ensureCardForContact(
+  contactId: number,
+  stage: VentasStageKey,
+  opts: { tags?: string[]; amount?: number | null; repite?: boolean } = {}
+): Promise<{ cardId: string; created: boolean }> {
   await ensureVentasTables()
   const pipelineId = await ensureVentasPipeline()
-  const existing = await prisma.pipelineCard.findFirst({
+  const existing = await prisma.pipelineCard.findMany({
     where: { pipeline_id: pipelineId, entity_type: 'contact', entity_id: String(contactId), deleted_at: null },
-    select: { id: true },
+    orderBy: { created_at: 'desc' },
+    select: { id: true, stage: true },
   })
-  if (existing) return { cardId: existing.id, created: false }
+  const elegida = tarjetaDelContacto(existing)
+  if (elegida && (!opts.repite || !esCerrada(elegida.stage))) return { cardId: elegida.id, created: false }
   const name = stageName(stage)
   const card = await prisma.pipelineCard.create({
     data: {
@@ -654,9 +745,11 @@ export interface LeadEncontrado {
   email: string | null
   telefono: string | null
   estado: string
-  /** Etapa en VENTAS 2027 si ya tiene tarjeta (entonces no se puede añadir otra) */
+  /** Etapa en VENTAS 2027 si tiene una tarjeta abierta (entonces se abre esa en vez de añadir otra) */
   etapa: string | null
   card_id: string | null
+  /** Ya es cliente (lead cerrado/activo o una tarjeta en Ganado): si se añade, entra como «cliente que repite» */
+  cliente: boolean
 }
 
 /** Busca en la base de leads por nombre, empresa, email o teléfono. Solo lee. */
@@ -674,11 +767,16 @@ export async function buscarLeads(q: string, limite = 30): Promise<LeadEncontrad
   const pipelineId = await ensureVentasPipeline()
   const cards = await prisma.pipelineCard.findMany({
     where: { pipeline_id: pipelineId, entity_type: 'contact', deleted_at: null, entity_id: { in: leads.map((l) => String(l.contact.id)) } },
+    orderBy: { created_at: 'desc' },
     select: { id: true, entity_id: true, stage: true },
   })
-  const porContacto = new Map(cards.map((c) => [c.entity_id, c]))
+  const porContacto = new Map<string, { id: string; stage: string }[]>()
+  for (const c of cards) porContacto.set(c.entity_id, [...(porContacto.get(c.entity_id) ?? []), c])
   return leads.map((l) => {
-    const card = porContacto.get(String(l.contact.id))
+    const suyas = porContacto.get(String(l.contact.id)) ?? []
+    const abierta = suyas.find((c) => !esCerrada(c.stage))
+    const ganada = suyas.some((c) => stageOfName(c.stage)?.key === 'ganado')
+    const card = abierta
     return {
       lead_id: l.id,
       contact_id: l.contact.id,
@@ -689,6 +787,7 @@ export async function buscarLeads(q: string, limite = 30): Promise<LeadEncontrad
       estado: String(l.estado),
       etapa: card?.stage ?? null,
       card_id: card?.id ?? null,
+      cliente: ganada || ['cerrado', 'activo'].includes(String(l.estado)),
     }
   })
 }
@@ -704,14 +803,17 @@ export async function anadirLeadExistente(input: {
   amount?: number | null
   proximo_paso?: string | null
   proximo_fecha?: string | null
+  /** Cliente que repite: se le abre una tarjeta nueva aunque la anterior esté en Ganado o Perdido */
+  repite?: boolean
   by: string | null
 }): Promise<{ cardId: string; yaExistia: boolean }> {
   await ensureVentasTables()
   const lead = await prisma.lead.findUnique({ where: { id: input.leadId }, select: { contact_id: true } })
   if (!lead) throw new VentasError('Ese lead ya no existe')
-  const { cardId, created } = await ensureCardForContact(lead.contact_id, input.etapa ?? 'nuevo', { amount: input.amount ?? null })
+  const { cardId, created } = await ensureCardForContact(lead.contact_id, input.etapa ?? 'nuevo', { amount: input.amount ?? null, repite: !!input.repite })
   if (created) {
     await setExtra(cardId, input.by, {
+      ...(input.repite ? { repite: true } : {}),
       responsable: input.responsable?.trim() || RESPONSABLE_DEFECTO,
       ...(input.proximo_paso ? { proximo_paso: input.proximo_paso.trim() } : {}),
       ...(input.proximo_fecha ? { proximo_fecha: new Date(input.proximo_fecha) } : {}),

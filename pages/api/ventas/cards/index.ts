@@ -30,6 +30,8 @@ const existente = z.object({
   amount: z.number().min(0).max(10_000_000).nullable().optional(),
   proximo_paso: z.string().max(300).nullable().optional(),
   proximo_fecha: z.string().max(40).nullable().optional(),
+  /** Cliente que repite: tarjeta nueva aunque la anterior esté en Ganado o Perdido */
+  repite: z.boolean().optional(),
 })
 
 /** POST: con lead_id pone en el pipeline un lead que ya existe; sin él, nuevo lead desde el pipeline (contacto + lead + tarjeta). Si el email ya existe, usa ese contacto sin cambiarlo. */

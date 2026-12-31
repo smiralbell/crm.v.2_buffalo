@@ -6,6 +6,8 @@
  *  - R2 hecha    = cruza «Propuesta presentada»
  *  - Ganado      = cruza «Ganado» (contrato firmado o primer cobro, lo primero)
  *  - Tasa de cierre = ganados ÷ R1 hechas
+ *  - Clientes que repiten (ampliaciones): no cuentan en nada de lo anterior; sus ganados van aparte (kpis.repite)
+ *    y sí suman en el objetivo de € del mes, que es todo lo que se factura de setup.
  */
 import { getPool } from '@/lib/db'
 import { costsDetailForRange } from '@/lib/leads/channel-costs'
@@ -45,22 +47,26 @@ function crossed(events: Ev[], rank: number): Set<string> {
   return out
 }
 
-type Counts = { leads: Set<string>; r1: Set<string>; r2: Set<string>; ganados: Set<string> }
+type Counts = { leads: Set<string>; r1: Set<string>; r2: Set<string>; ganados: Set<string>; ganadosRepite: Set<string> }
 
 async function counts(pipelineId: string, cards: Map<string, VentasCard>, copiadas: Set<string>, from: Date, to: Date): Promise<Counts> {
   // Una tarjeta traída del pipeline viejo «nace» ya en su etapa (p. ej. Propuesta o Ganado). Ese primer paso
   // no es un avance de este periodo: si contara, el mes de la copia saldría con R1, propuestas y ganados de más.
   const ev = (await loadEvents(pipelineId, from, to)).filter((e) => cards.has(e.card_id) && !(copiadas.has(e.card_id) && e.from_stage == null))
+  // Los clientes que repiten no son captación: fuera de leads, R1, propuestas y ganados
+  const nuevos = ev.filter((e) => !cards.get(e.card_id)!.repite)
   const leads = new Set<string>()
   for (const c of Array.from(cards.values())) {
     const t = new Date(c.created_at).getTime()
-    if (t >= from.getTime() && t <= to.getTime() && !copiadas.has(c.id)) leads.add(c.id)
+    if (t >= from.getTime() && t <= to.getTime() && !copiadas.has(c.id) && !c.repite) leads.add(c.id)
   }
+  const ganado = STAGE_BY_KEY.get('ganado')!.rank
   return {
     leads,
-    r1: crossed(ev, STAGE_BY_KEY.get('r1_hecha')!.rank),
-    r2: crossed(ev, STAGE_BY_KEY.get('propuesta')!.rank),
-    ganados: crossed(ev, STAGE_BY_KEY.get('ganado')!.rank),
+    r1: crossed(nuevos, STAGE_BY_KEY.get('r1_hecha')!.rank),
+    r2: crossed(nuevos, STAGE_BY_KEY.get('propuesta')!.rank),
+    ganados: crossed(nuevos, ganado),
+    ganadosRepite: crossed(ev.filter((e) => cards.get(e.card_id)!.repite), ganado),
   }
 }
 
@@ -71,7 +77,7 @@ const OBJETIVOS = [
   { clave: 'leads', label: 'Leads nuevos' },
   { clave: 'r1', label: 'R1 hechas' },
   { clave: 'ganados', label: 'Clientes ganados' },
-  { clave: 'euros', label: '€ ganados (setup)' },
+  { clave: 'euros', label: '€ ganados (setup, también clientes que repiten)' },
 ] as const
 
 export type ObjetivoClave = (typeof OBJETIVOS)[number]['clave']
@@ -152,7 +158,12 @@ export async function getPanel(range: { since: string; until: string }): Promise
   const obj = await pool.query<{ clave: string; valor: string }>(`SELECT clave, valor::text FROM ventas_objetivos WHERE period = $1`, [period])
   const objBy = new Map(obj.rows.map((r) => [r.clave, Number(r.valor)]))
   const setup = sum(cur.ganados, cards, (c) => c.amount)
-  const valores: Record<ObjetivoClave, number> = { leads: mes.leads.size, r1: mes.r1.size, ganados: mes.ganados.size, euros: sum(mes.ganados, cards, (c) => c.amount) }
+  const valores: Record<ObjetivoClave, number> = {
+    leads: mes.leads.size,
+    r1: mes.r1.size,
+    ganados: mes.ganados.size,
+    euros: sum(mes.ganados, cards, (c) => c.amount) + sum(mes.ganadosRepite, cards, (c) => c.amount),
+  }
 
   return {
     desde: range.since,
@@ -163,6 +174,11 @@ export async function getPanel(range: { since: string; until: string }): Promise
       r1: { valor: cur.r1.size, antes: prev.r1.size },
       ganados: { valor: cur.ganados.size, antes: prev.ganados.size },
       euros: { setup, mrr: sum(cur.ganados, cards, (c) => c.mensualidad || 0), antes: sum(prev.ganados, cards, (c) => c.amount) },
+      repite: {
+        ganados: cur.ganadosRepite.size,
+        setup: sum(cur.ganadosRepite, cards, (c) => c.amount),
+        mrr: sum(cur.ganadosRepite, cards, (c) => c.mensualidad || 0),
+      },
     },
     embudo: { leads: cur.leads.size, r1: cur.r1.size, r2: cur.r2.size, ganados: cur.ganados.size },
     canales,

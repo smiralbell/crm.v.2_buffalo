@@ -116,3 +116,6 @@ export const STAGE_TONO: Record<VentasStageKey, Tono> = {
   ganado: { fase: 'Ganado', barra: 'bg-emerald-600', fondo: COLUMNA, texto: 'text-white', tarjeta: 'bg-emerald-50 border-emerald-200 border-l-emerald-600' },
   perdido: { fase: 'Fuera', barra: 'bg-red-500', fondo: COLUMNA, texto: 'text-white', tarjeta: 'bg-red-50 border-red-200 border-l-red-500' },
 }
+
+/** Cliente que repite (ampliación): misma columna que las demás, pero en dorado para verla de un vistazo */
+export const TARJETA_REPITE = 'bg-yellow-100 border-yellow-400 border-l-yellow-500'

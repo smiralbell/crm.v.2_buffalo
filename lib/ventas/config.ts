@@ -76,6 +76,29 @@ export function stageName(key: VentasStageKey): string {
   return STAGE_BY_KEY.get(key)!.name
 }
 
+/** Totales de un desglose: la puesta en marcha y la cuota de la tarjeta son la suma de sus conceptos. */
+export function sumaConceptos(conceptos: { setup: number; mensual: number }[]): { setup: number; mensual: number } {
+  const r = (n: number) => Math.round(n * 100) / 100
+  return {
+    setup: r(conceptos.reduce((s, c) => s + (Number(c.setup) || 0), 0)),
+    mensual: r(conceptos.reduce((s, c) => s + (Number(c.mensual) || 0), 0)),
+  }
+}
+
+/** La tarjeta ya terminó: está en Ganado o en Perdido. */
+export function esCerrada(stage: string | null | undefined): boolean {
+  const k = stageOfName(stage)?.key
+  return k === 'ganado' || k === 'perdido'
+}
+
+/**
+ * De las tarjetas de un contacto (de la más reciente a la más antigua), la que manda:
+ * la abierta si hay una; si todas están cerradas, la más reciente.
+ */
+export function tarjetaDelContacto<T extends { stage: string }>(cards: T[]): T | null {
+  return cards.find((c) => !esCerrada(c.stage)) ?? cards[0] ?? null
+}
+
 /** Rango de una columna por su nombre (0 si es Perdido o no es de este pipeline). */
 export function stageRankOfName(name: string | null | undefined): number {
   return stageOfName(name)?.rank ?? 0

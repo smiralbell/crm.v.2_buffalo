@@ -200,7 +200,7 @@ export async function syncCalendarioVentas(): Promise<SyncResultado> {
   }
 }
 
-/** Primer cobro (factura enlazada a un movimiento del banco) → Ganado */
+/** Primer cobro (factura enlazada a un movimiento del banco) → Ganado. No aplica a clientes que repiten. */
 export async function syncCobrosVentas(): Promise<number> {
   await ensureVentasTables()
   const pipelineId = await ensureVentasPipeline()
@@ -210,6 +210,8 @@ export async function syncCobrosVentas(): Promise<number> {
      JOIN leads l ON l.contact_id::text = c.entity_id
      WHERE c.pipeline_id = $1::uuid AND c.deleted_at IS NULL AND c.entity_type = 'contact'
        AND c.stage NOT IN ('GANADO','PERDIDO')
+       -- Un cliente que repite ya tiene facturas (mensualidades): su ampliación se gana a mano, no por un cobro
+       AND NOT EXISTS (SELECT 1 FROM ventas_card_extra x WHERE x.card_id = c.id::text AND x.repite)
        AND EXISTS (
          SELECT 1 FROM invoices i
          WHERE i.lead_id = l.id AND i.bank_transaction_id IS NOT NULL AND i.status <> 'cancelled'

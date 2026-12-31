@@ -1,6 +1,9 @@
 import type { ChannelKey } from '@/lib/leads/analytics.types'
 import type { VentasCanal, VentasStageKey } from '@/lib/ventas/config'
 
+/** Una línea del desglose de una tarjeta: lo que se vende, su puesta en marcha y su cuota */
+export type Concepto = { nombre: string; setup: number; mensual: number }
+
 export type VentasCard = {
   id: string
   contact_id: number
@@ -13,6 +16,8 @@ export type VentasCard = {
   stage_name: string
   amount: number
   mensualidad: number | null
+  /** Desglose de lo que se vende. Si hay conceptos, importe y mensualidad son su suma */
+  conceptos: Concepto[]
   notas: string | null
   created_at: string
   dias_en_etapa: number | null
@@ -30,6 +35,8 @@ export type VentasCard = {
   via: string | null
   herramienta: 'cavviar' | 'warmbly' | null
   es_prueba: boolean
+  /** Cliente que repite (ampliación): mismo pipeline, otro color, no cuenta como captación */
+  repite: boolean
   motivo: string | null
   motivo_nota: string | null
   /** Se está pudriendo: nadie la ha tocado en más días que el aviso de su etapa */
@@ -70,6 +77,8 @@ export type VentasPanel = {
     r1: { valor: number; antes: number }
     ganados: { valor: number; antes: number }
     euros: { setup: number; mrr: number; antes: number }
+    /** Clientes que repiten (ampliaciones) ganados en esas fechas: van aparte de la captación */
+    repite: { ganados: number; setup: number; mrr: number }
   }
   embudo: { leads: number; r1: number; r2: number; ganados: number }
   canales: CanalFila[]

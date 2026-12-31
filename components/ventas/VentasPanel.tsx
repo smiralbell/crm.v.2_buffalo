@@ -87,8 +87,18 @@ export default function VentasPanel({ range, reloadToken = 0, onPanel }: { range
         <Kpi
           label="€ ganados"
           valor={eur(k.euros.setup)}
-          detalle={<span className="text-xs text-gray-500">{k.euros.mrr ? `+ ${eur(k.euros.mrr)}/mes de mensualidad nueva` : 'setup de los clientes ganados'}</span>}
-          ayuda="Importe de los clientes ganados en estas fechas, con la mensualidad nueva aparte."
+          detalle={
+            <div className="space-y-1">
+              <span className="block text-xs text-gray-500">
+                {k.euros.mrr ? `Clientes nuevos · + ${eur(k.euros.mrr)}/mes de mensualidad nueva` : 'Clientes nuevos (setup)'}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-900">
+                ★ Clientes que repiten: {eur(k.repite?.setup ?? 0)}
+                {k.repite?.mrr ? ` + ${eur(k.repite.mrr)}/mes` : ''}
+              </span>
+            </div>
+          }
+          ayuda="Arriba, el setup de los clientes nuevos ganados en estas fechas. En dorado, lo vendido a clientes que repiten (ampliaciones), que no cuenta en leads, R1 ni tasa de cierre."
         />
       </div>
 

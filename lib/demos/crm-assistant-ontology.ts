@@ -122,7 +122,9 @@ Kanban: stage = NOMBRE columna (string), amount=€ deal, entity_id+entity_type,
 tags[], deleted_at (excluir si NOT NULL).
 PIPELINE DE VENTAS = el de nombre 'VENTAS 2027' (pipelines.name). Es el ÚNICO que cuenta para ventas.
 Etapas: NUEVO→CONTACTADO→R1 AGENDADA→R1 HECHA→R2 AGENDADA→PROPUESTA PRESENTADA→NEGOCIACIÓN→GANADO, y PERDIDO (siempre con motivo en marketing_lead_outcomes).
-Extra por tarjeta en ventas_card_extra (card_id): mensualidad, es_prueba, proximo_paso, proximo_fecha, responsable, copiada_de. Reuniones en ventas_meetings.
+Extra por tarjeta en ventas_card_extra (card_id): mensualidad, es_prueba, proximo_paso, proximo_fecha, responsable, copiada_de, repite (cliente que repite = ampliación; su motivo de pérdida va en perdido_motivo/perdido_nota, no en marketing_lead_outcomes). Reuniones en ventas_meetings.
+Un contacto puede tener varias tarjetas en VENTAS 2027 (la de lead y las de ampliaciones): manda la abierta. Las ampliaciones no cuentan en leads, R1 ni tasa de cierre; sus € van aparte.
+Desglose de una tarjeta en ventas_card_conceptos (card_id, nombre, setup, mensual, position): si tiene conceptos, pipeline_cards.amount y la mensualidad son su suma.
 Las tarjetas con tag 'ventas:prueba' son pruebas: no cuentan. Ganado = contrato firmado o primer cobro, lo primero.
 Pipeline anterior (BUFFALO LEADS-VENTA, el «global»): ya no se muestra; sus datos se conservan y NO se usan para contar ventas.
 Etapas del pipeline anterior: LEAD→CONTACTO→REUNIÓN→PROPUESTA CREADA→PROPUESTA ENVIADA→

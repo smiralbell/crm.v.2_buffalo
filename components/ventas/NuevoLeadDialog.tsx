@@ -18,6 +18,8 @@ interface LeadEncontrado {
   estado: string
   etapa: string | null
   card_id: string | null
+  /** Ya es cliente: entra como «cliente que repite» */
+  cliente?: boolean
 }
 
 export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }: { etapa?: VentasStageKey; onClose: () => void; onCreated: (cardId: string) => void }) {
@@ -31,6 +33,7 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
   const [buscando, setBuscando] = useState(false)
   const [elegidos, setElegidos] = useState<LeadEncontrado[]>([])
   const [paso, setPaso] = useState<'elegir' | 'datos'>('elegir')
+  const [repite, setRepite] = useState(false)
   const marcado = (id: number) => elegidos.some((x) => x.lead_id === id)
   const alternar = (l: LeadEncontrado) => setElegidos((xs) => (xs.some((x) => x.lead_id === l.lead_id) ? xs.filter((x) => x.lead_id !== l.lead_id) : [...xs, l]))
 
@@ -73,6 +76,7 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
           amount: uno && f.amount ? Number(f.amount.replace(',', '.')) : null,
           proximo_paso: f.proximo_paso || null,
           proximo_fecha: f.proximo_fecha || null,
+          repite,
         }),
       }).catch(() => null)
       const j = r ? await r.json().catch(() => ({})) : {}
@@ -235,8 +239,10 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
                       </span>
                       <span className="block truncate text-xs text-gray-400">{[l.email, l.telefono].filter(Boolean).join(' · ') || 'Sin email ni teléfono'}</span>
                     </span>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${yaEsta ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>
-                      {yaEsta ? `Ya en ${l.etapa!.toLowerCase()} · abrir` : l.estado}
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${yaEsta ? 'bg-amber-50 text-amber-700' : l.cliente ? 'bg-yellow-400 font-semibold text-yellow-950' : 'bg-gray-100 text-gray-500'}`}
+                    >
+                      {yaEsta ? `Ya en ${l.etapa!.toLowerCase()} · abrir` : l.cliente ? '★ Cliente' : l.estado}
                     </span>
                   </button>
                 )
@@ -278,6 +284,13 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
               </button>
             </div>
             {elegidos.length > 1 && <p className="col-span-2 text-xs text-gray-400">Todos entran con la misma etapa, responsable y próximo paso. El importe se pone luego en cada tarjeta.</p>}
+            <label className={`col-span-2 flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm ${repite ? 'border-yellow-400 bg-yellow-50' : 'border-gray-200'}`}>
+              <input type="checkbox" checked={repite} onChange={(e) => setRepite(e.target.checked)} className="mt-0.5 h-4 w-4 accent-yellow-500" />
+              <span>
+                <b className="font-medium text-gray-900">★ Cliente que repite</b>
+                <span className="block text-xs text-gray-500">Ya es cliente y le vendemos algo nuevo. Sale en dorado y no cuenta como lead nuevo ni en la tasa de cierre.</span>
+              </span>
+            </label>
             {camposTarjeta(elegidos.length === 1)}
           </div>
         )}
@@ -328,7 +341,14 @@ export default function NuevoLeadDialog({ etapa = 'nuevo', onClose, onCreated }:
             ) : (
               <button
                 disabled={enviando || !elegidos.length}
-                onClick={() => (paso === 'elegir' ? setPaso('datos') : void anadir())}
+                onClick={() => {
+                  if (paso !== 'elegir') return void anadir()
+                  // Si todos los elegidos ya son clientes, entran como «cliente que repite» y no por captación
+                  const todosClientes = elegidos.every((l) => l.cliente)
+                  setRepite(todosClientes)
+                  if (todosClientes && (f.etapa === 'nuevo' || f.etapa === 'contactado')) set('etapa', 'r1_hecha')
+                  setPaso('datos')
+                }}
                 className="rounded-lg bg-gray-900 px-4 py-2 text-sm text-white disabled:opacity-40"
               >
                 {paso === 'elegir'

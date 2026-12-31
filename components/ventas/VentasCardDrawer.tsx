@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ExternalLink, X } from 'lucide-react'
+import { ExternalLink, Plus, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ATTRIBUTION_CHANNELS, ATTRIBUTION_VIAS } from '@/lib/marketing/attribution.types'
 import { LOST_REASONS } from '@/lib/marketing/sales.types'
-import { STAGE_LABEL, MEDIOS_CONTACTO, RESPONSABLES, VENTAS_STAGES, type MedioContacto, type VentasStageKey } from '@/lib/ventas/config'
+import { STAGE_LABEL, MEDIOS_CONTACTO, RESPONSABLES, VENTAS_STAGES, sumaConceptos, type MedioContacto, type VentasStageKey } from '@/lib/ventas/config'
 import type { VentasCard } from '@/lib/ventas/types'
 import { Cargando, eur, fechaCorta, haceDias } from '@/components/ventas/shared'
 
@@ -62,6 +62,8 @@ export default function VentasCardDrawer({ cardId, onClose, onChanged }: { cardI
   const [error, setError] = useState<string | null>(null)
   const [perdiendo, setPerdiendo] = useState(false)
   const [quitando, setQuitando] = useState(false)
+  // Desglose: filas en texto mientras se editan
+  const [conceptos, setConceptos] = useState<{ nombre: string; setup: string; mensual: string }[]>([])
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
@@ -74,6 +76,7 @@ export default function VentasCardDrawer({ cardId, onClose, onChanged }: { cardI
         setCard(c)
         setHistorial(j.historial || [])
         setPaso({ texto: c.proximo_paso || '', fecha: c.proximo_fecha ? c.proximo_fecha.slice(0, 10) : '' })
+        setConceptos((c.conceptos || []).map((x) => ({ nombre: x.nombre, setup: x.setup ? String(x.setup) : '', mensual: x.mensual ? String(x.mensual) : '' })))
         setForm({
           nombre: c.nombre === 'Sin nombre' ? '' : c.nombre,
           empresa: c.empresa || '',
@@ -114,10 +117,15 @@ export default function VentasCardDrawer({ cardId, onClose, onChanged }: { cardI
       empresa: form.empresa || null,
       email: form.email || null,
       telefono: form.telefono || null,
-      amount: num(form.amount),
-      mensualidad: num(form.mensualidad),
+      // Con desglose, importe y mensualidad salen de los conceptos: no se mandan a mano
+      ...(card?.conceptos?.length ? {} : { amount: num(form.amount), mensualidad: num(form.mensualidad) }),
       notas: form.notas || null,
     })
+
+  const filasConceptos = conceptos.map((c) => ({ nombre: c.nombre.trim(), setup: num(c.setup) ?? 0, mensual: num(c.mensual) ?? 0 }))
+  const conceptosValidos = filasConceptos.every((c) => c.nombre && Number.isFinite(c.setup) && Number.isFinite(c.mensual) && c.setup >= 0 && c.mensual >= 0)
+  const totalConceptos = sumaConceptos(filasConceptos)
+  const guardarConceptos = () => send('PATCH', { conceptos: filasConceptos })
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/20" onClick={onClose}>
@@ -128,6 +136,11 @@ export default function VentasCardDrawer({ cardId, onClose, onChanged }: { cardI
           <>
             <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-gray-100 bg-white px-5 py-4">
               <div className="min-w-0">
+                {card.repite && (
+                  <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-yellow-400 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-yellow-950">
+                    ★ Cliente que repite
+                  </span>
+                )}
                 <h2 className="truncate text-lg font-semibold text-gray-900">{card.nombre}</h2>
                 <p className="truncate text-sm text-gray-500">{card.empresa || 'Sin empresa'}</p>
               </div>
@@ -251,6 +264,75 @@ export default function VentasCardDrawer({ cardId, onClose, onChanged }: { cardI
                 </button>
               </section>
 
+              {/* Conceptos: el desglose de lo que se vende */}
+              <section className="space-y-3 rounded-xl border border-gray-200 p-4">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-sm font-semibold text-gray-900">Conceptos</span>
+                  <span className="text-xs text-gray-400">{conceptos.length ? 'El importe es la suma' : 'Opcional, si vende varias cosas'}</span>
+                </div>
+                {conceptos.length > 0 && (
+                  <div className="space-y-2">
+                    {conceptos.map((c, i) => (
+                      <div key={i} className="grid grid-cols-[1fr_1fr_28px] items-end gap-2 rounded-lg bg-gray-50 p-2">
+                        <input
+                          value={c.nombre}
+                          placeholder="Qué se vende (p. ej. agente WhatsApp)"
+                          aria-label="Qué se vende"
+                          onChange={(e) => setConceptos((xs) => xs.map((x, j) => (j === i ? { ...x, nombre: e.target.value } : x)))}
+                          className={cn(input, 'col-span-3')}
+                        />
+                        <label className="block">
+                          <span className="mb-0.5 block text-[11px] text-gray-500">Setup (€)</span>
+                          <input
+                            value={c.setup}
+                            inputMode="decimal"
+                            onChange={(e) => setConceptos((xs) => xs.map((x, j) => (j === i ? { ...x, setup: e.target.value } : x)))}
+                            className={input}
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="mb-0.5 block text-[11px] text-gray-500">€/mes</span>
+                          <input
+                            value={c.mensual}
+                            inputMode="decimal"
+                            onChange={(e) => setConceptos((xs) => xs.map((x, j) => (j === i ? { ...x, mensual: e.target.value } : x)))}
+                            className={input}
+                          />
+                        </label>
+                        <button
+                          onClick={() => setConceptos((xs) => xs.filter((_, j) => j !== i))}
+                          className="mb-1 flex h-7 w-7 items-center justify-center rounded-lg text-gray-400 hover:bg-white hover:text-red-600"
+                          aria-label="Quitar concepto"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                    <div className="flex justify-between border-t border-gray-100 pt-2 text-sm">
+                      <span className="text-gray-500">Total</span>
+                      <b className="tabular-nums text-gray-900">
+                        {eur(totalConceptos.setup)}
+                        {totalConceptos.mensual ? ` + ${eur(totalConceptos.mensual)}/mes` : ''}
+                      </b>
+                    </div>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => setConceptos((xs) => [...xs, { nombre: '', setup: '', mensual: '' }])}
+                    className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Añadir concepto
+                  </button>
+                  {(conceptos.length > 0 || (card.conceptos?.length ?? 0) > 0) && (
+                    <button disabled={guardando || !conceptosValidos} onClick={guardarConceptos} className="rounded-lg bg-gray-900 px-4 py-1.5 text-sm text-white disabled:opacity-40">
+                      Guardar conceptos
+                    </button>
+                  )}
+                </div>
+                {!conceptosValidos && <p className="text-xs text-red-600">Cada concepto necesita un nombre e importes en números.</p>}
+              </section>
+
               {/* Datos */}
               <section className="space-y-3">
                 <span className="text-sm font-semibold text-gray-900">Datos</span>
@@ -267,7 +349,14 @@ export default function VentasCardDrawer({ cardId, onClose, onChanged }: { cardI
                   ).map(([k, l]) => (
                     <label key={k} className="block">
                       <span className={label}>{l}</span>
-                      <input value={form[k] ?? ''} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} className={input} inputMode={k === 'amount' || k === 'mensualidad' ? 'decimal' : undefined} />
+                      <input
+                        value={form[k] ?? ''}
+                        onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))}
+                        disabled={(k === 'amount' || k === 'mensualidad') && (card.conceptos?.length ?? 0) > 0}
+                        title={(k === 'amount' || k === 'mensualidad') && (card.conceptos?.length ?? 0) > 0 ? 'Se calcula con los conceptos' : undefined}
+                        className={cn(input, 'disabled:bg-gray-50 disabled:text-gray-500')}
+                        inputMode={k === 'amount' || k === 'mensualidad' ? 'decimal' : undefined}
+                      />
                     </label>
                   ))}
                 </div>
@@ -344,6 +433,17 @@ export default function VentasCardDrawer({ cardId, onClose, onChanged }: { cardI
                     {card.es_prueba ? 'No es una prueba' : 'Marcar como prueba (no borra nada)'}
                   </button>
                 </div>
+                <label className="flex cursor-pointer items-start gap-2 text-gray-500">
+                  <input
+                    type="checkbox"
+                    checked={card.repite}
+                    onChange={(e) => void send('PATCH', { repite: e.target.checked })}
+                    className="mt-0.5 h-3.5 w-3.5 accent-yellow-500"
+                  />
+                  <span>
+                    <b className="font-medium text-gray-700">Cliente que repite</b> (ampliación): sale en dorado y no cuenta como captación en el Panel
+                  </span>
+                </label>
                 {!quitando ? (
                   <button onClick={() => setQuitando(true)} className="text-red-500 underline hover:text-red-700">
                     Quitar del pipeline

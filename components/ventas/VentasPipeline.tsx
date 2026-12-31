@@ -3,7 +3,7 @@ import { ChevronDown, Plus, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { RESPONSABLES, STAGE_LABEL, VENTAS_CANALES, iniciales, type VentasCanal, type VentasStageKey } from '@/lib/ventas/config'
 import type { VentasBoard, VentasCard } from '@/lib/ventas/types'
-import { Cargando, Fallo, STAGE_TONO, eur, fechaCorta } from '@/components/ventas/shared'
+import { Cargando, Fallo, STAGE_TONO, TARJETA_REPITE, eur, fechaCorta } from '@/components/ventas/shared'
 import VentasCardDrawer, { MotivoDialog } from '@/components/ventas/VentasCardDrawer'
 import TraerTarjetas from '@/components/ventas/TraerTarjetas'
 import NuevoLeadDialog from '@/components/ventas/NuevoLeadDialog'
@@ -30,14 +30,22 @@ function Tarjeta({ c, onOpen }: { c: VentasCard; onOpen: () => void }) {
       onClick={onOpen}
       className={cn(
         'w-full rounded-xl border border-l-4 p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:shadow-md',
-        STAGE_TONO[c.stage].tarjeta,
+        c.repite ? TARJETA_REPITE : STAGE_TONO[c.stage].tarjeta,
         c.parada && 'ring-2 ring-red-300'
       )}
     >
+      {c.repite && (
+        <div className="mb-1.5">
+          <span className="inline-flex items-center gap-1 rounded-full bg-yellow-400 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-yellow-950">★ Cliente</span>
+        </div>
+      )}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold text-gray-900">{c.nombre}</div>
-          <div className="truncate text-[13px] text-gray-500">{c.empresa || '—'}</div>
+          <div className="truncate text-[13px] text-gray-500">
+            {c.empresa || '—'}
+            {c.conceptos?.length > 1 && <span className="text-gray-400"> · {c.conceptos.length} conceptos</span>}
+          </div>
         </div>
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-[10px] font-semibold text-gray-600 ring-1 ring-gray-200" title={`Responsable: ${c.responsable}`}>
           {iniciales(c.responsable)}
@@ -59,6 +67,7 @@ export default function VentasPipeline({ reloadToken = 0 }: { reloadToken?: numb
   const [error, setError] = useState<string | null>(null)
   const [canal, setCanal] = useState<VentasCanal | 'todos'>('todos')
   const [responsable, setResponsable] = useState<string>('todos')
+  const [tipo, setTipo] = useState<'todos' | 'nuevos' | 'repiten'>('todos')
   const [buscar, setBuscar] = useState('')
   const [abierta, setAbierta] = useState<string | null>(null)
   const [verPerdidos, setVerPerdidos] = useState(false)
@@ -90,9 +99,10 @@ export default function VentasPipeline({ reloadToken = 0 }: { reloadToken?: numb
       (c) =>
         (canal === 'todos' || c.canal === canal) &&
         (responsable === 'todos' || c.responsable === responsable) &&
+        (tipo === 'todos' || (tipo === 'repiten') === c.repite) &&
         (!q || `${c.nombre} ${c.empresa || ''} ${c.email || ''}`.toLowerCase().includes(q))
     )
-  }, [board, canal, responsable, buscar])
+  }, [board, canal, responsable, tipo, buscar])
 
   const mover = async (cardId: string, to: VentasStageKey, extra?: { motivo: string; nota: string | null }) => {
     if (to === 'perdido' && !extra) {
@@ -146,6 +156,14 @@ export default function VentasPipeline({ reloadToken = 0 }: { reloadToken?: numb
                 {r}
               </option>
             ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-2 top-2.5 h-4 w-4 text-gray-400" />
+        </div>
+        <div className="relative">
+          <select value={tipo} onChange={(e) => setTipo(e.target.value as 'todos' | 'nuevos' | 'repiten')} className={selectCls} aria-label="Tipo de cliente">
+            <option value="todos">Nuevos y que repiten</option>
+            <option value="nuevos">Solo clientes nuevos</option>
+            <option value="repiten">Solo clientes que repiten</option>
           </select>
           <ChevronDown className="pointer-events-none absolute right-2 top-2.5 h-4 w-4 text-gray-400" />
         </div>

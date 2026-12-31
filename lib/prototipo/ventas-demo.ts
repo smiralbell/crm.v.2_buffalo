@@ -3,7 +3,7 @@
  * para ver las pantallas reales sin base de datos. Nada sale del navegador ni se guarda:
  * al recargar vuelve a empezar.
  */
-import { MEDIOS_CONTACTO, STAGE_BY_KEY, estaParada, type VentasStageKey } from '@/lib/ventas/config'
+import { MEDIOS_CONTACTO, STAGE_BY_KEY, estaParada, sumaConceptos, type VentasStageKey } from '@/lib/ventas/config'
 import type { VentasBoard, VentasCard, VentasPanel } from '@/lib/ventas/types'
 
 const H = 3_600_000
@@ -29,6 +29,7 @@ function card(b: Base): VentasCard {
     stage_name: STAGE_BY_KEY.get(b.stage)!.name,
     amount: 0,
     mensualidad: null,
+    conceptos: [],
     notas: null,
     created_at: ago(10),
     dias_en_etapa: 1,
@@ -41,6 +42,7 @@ function card(b: Base): VentasCard {
     via: null,
     herramienta: null,
     es_prueba: false,
+    repite: false,
     motivo: null,
     motivo_nota: null,
     parada: false,
@@ -76,7 +78,8 @@ let CARDS: VentasCard[] = [
   card({ nombre: 'Sara Molins', empresa: 'Molins Laboral', stage: 'r2_agendada', canal: 'email', herramienta: 'cavviar', amount: 3400, reunion: { tipo: 'R2', start: at(4, 16) } }),
   card({ nombre: 'Tomás Llull', empresa: 'Llull Fiscal', stage: 'propuesta', canal: 'red', amount: 4200, dias_en_etapa: 3, dias_sin_tocar: 2, proximo_paso: 'Resolver dudas del contrato', proximo_fecha: dia(1) }),
   card({ nombre: 'Irene Blasco', empresa: 'Blasco Mediación', stage: 'propuesta', canal: 'redes', amount: 2200, dias_en_etapa: 7, dias_sin_tocar: 7, proximo_paso: 'Seguimiento', proximo_fecha: dia(-1) }),
-  card({ nombre: 'David Prat', empresa: 'Prat Administradores', stage: 'negociacion', canal: 'email', herramienta: 'warmbly', amount: 5100, dias_en_etapa: 4, dias_sin_tocar: 1, proximo_paso: 'Enviar contrato', proximo_fecha: dia(3) }),
+  card({ nombre: 'Rosa Ferrer', empresa: 'Ferrer Penal', stage: 'propuesta', canal: 'red', amount: 1800, mensualidad: 150, repite: true, dias_en_etapa: 2, dias_sin_tocar: 1, proximo_paso: 'Ampliar el agente a llamadas', proximo_fecha: dia(2) }),
+  card({ nombre: 'David Prat', empresa: 'Prat Administradores', stage: 'negociacion', canal: 'email', herramienta: 'warmbly', amount: 5100, mensualidad: 400, conceptos: [{ nombre: 'Agente WhatsApp · Prat Administradores', setup: 3300, mensual: 250 }, { nombre: 'Agente WhatsApp · Prat Fincas (otra empresa)', setup: 1800, mensual: 150 }], dias_en_etapa: 4, dias_sin_tocar: 1, proximo_paso: 'Enviar contrato', proximo_fecha: dia(3) }),
   card({ nombre: 'Rosa Ferrer', empresa: 'Ferrer Penal', stage: 'ganado', canal: 'red', amount: 2950, mensualidad: 250, dias_en_etapa: 2 }),
   card({ nombre: 'Óscar Lara', empresa: 'Lara Inmobiliaria', stage: 'ganado', canal: 'email', herramienta: 'cavviar', amount: 2450, mensualidad: 250, dias_en_etapa: 5 }),
   card({ nombre: 'Marta Sanz', empresa: 'Sanz Seguros', stage: 'perdido', canal: 'google', motivo: 'momento', motivo_nota: 'llamar en abril' }),
@@ -89,7 +92,7 @@ const PANEL: VentasPanel = {
   desde: '',
   hasta: '',
   period: '2027-01',
-  kpis: { leads: { valor: 34, antes: 26 }, r1: { valor: 12, antes: 9 }, ganados: { valor: 3, antes: 2 }, euros: { setup: 7600, mrr: 750, antes: 5100 } },
+  kpis: { leads: { valor: 34, antes: 26 }, r1: { valor: 12, antes: 9 }, ganados: { valor: 3, antes: 2 }, euros: { setup: 7600, mrr: 750, antes: 5100 }, repite: { ganados: 1, setup: 1800, mrr: 150 } },
   embudo: { leads: 34, r1: 12, r2: 7, ganados: 3 },
   canales: [
     { canal: 'email', label: 'Email', leads: 16, r1: 7, r2: 4, ganados: 1, euros: 2450, coste_trimestre: 4350, clientes_trimestre: 2 },
@@ -160,12 +163,21 @@ async function handle(url: URL, init?: RequestInit): Promise<Response> {
   }
   if (p === '/api/ventas/buscar') {
     const q = (url.searchParams.get('q') || '').toLowerCase()
-    const enPipeline = CARDS.map((c) => ({ lead_id: 9000 + CARDS.indexOf(c), nombre: c.nombre, empresa: c.empresa, email: c.email, telefono: c.telefono, estado: 'reunion', etapa: c.stage_name, card_id: c.id }))
-    const fuera = BASE_LEADS.filter((l) => !CARDS.some((c) => c.nombre === l.nombre)).map((l) => ({ ...l, etapa: null, card_id: null }))
+    // Como en el servidor: una persona sale una vez; si tiene una tarjeta abierta se abre esa, y si solo tiene
+    // tarjetas cerradas en Ganado es cliente (entra como «cliente que repite»)
+    const porNombre = new Map<string, VentasCard[]>()
+    for (const c of CARDS) porNombre.set(c.nombre, [...(porNombre.get(c.nombre) ?? []), c])
+    const enPipeline = Array.from(porNombre.values()).map((cs) => {
+      const abierta = cs.find((c) => c.stage !== 'ganado' && c.stage !== 'perdido')
+      const c = abierta ?? cs[0]
+      return { lead_id: 9000 + CARDS.indexOf(c), nombre: c.nombre, empresa: c.empresa, email: c.email, telefono: c.telefono, estado: 'reunion', etapa: abierta ? abierta.stage_name : null, card_id: abierta ? abierta.id : null, cliente: cs.some((x) => x.stage === 'ganado') }
+    })
+    const fuera = BASE_LEADS.filter((l) => !CARDS.some((c) => c.nombre === l.nombre)).map((l) => ({ ...l, etapa: null, card_id: null, cliente: false }))
     return json({ leads: [...fuera, ...enPipeline].filter((l) => [l.nombre, l.empresa, l.email, l.telefono].some((x) => (x || '').toLowerCase().includes(q))).slice(0, 30) })
   }
   if (p === '/api/ventas/cards' && method === 'POST' && body.lead_id) {
-    const l = BASE_LEADS.find((x) => x.lead_id === body.lead_id)
+    const deCard = CARDS[body.lead_id - 9000]
+    const l = BASE_LEADS.find((x) => x.lead_id === body.lead_id) ?? (deCard ? { nombre: deCard.nombre, empresa: deCard.empresa, email: deCard.email, telefono: deCard.telefono } : null)
     if (!l) return json({ error: 'Ese lead ya no existe' }, 409)
     const c = recalcular(
       card({
@@ -176,6 +188,7 @@ async function handle(url: URL, init?: RequestInit): Promise<Response> {
         email: l.email,
         telefono: l.telefono,
         amount: body.amount || 0,
+        repite: !!body.repite,
         responsable: body.responsable || 'Sergi',
         proximo_paso: body.proximo_paso || null,
         proximo_fecha: body.proximo_fecha ? new Date(body.proximo_fecha).toISOString() : null,
@@ -185,7 +198,7 @@ async function handle(url: URL, init?: RequestInit): Promise<Response> {
       })
     )
     CARDS = [...CARDS, c]
-    log(c, 'Añadido al pipeline desde la base de leads')
+    log(c, body.repite ? 'Añadido como cliente que repite' : 'Añadido al pipeline desde la base de leads')
     return json({ card: c, ya_existia: false })
   }
   if (p === '/api/ventas/cards' && method === 'POST') {
@@ -223,6 +236,10 @@ async function handle(url: URL, init?: RequestInit): Promise<Response> {
       if (body.canal) c = { ...c, canal_detalle: body.canal, canal: (map[body.canal] as VentasCard['canal']) || 'otros' }
       if ('via' in body) c = { ...c, via: body.via }
       if ('proximo_fecha' in body) c = { ...c, proximo_fecha: body.proximo_fecha ? new Date(body.proximo_fecha).toISOString() : null }
+      if (Array.isArray(body.conceptos) && body.conceptos.length) {
+        const t = sumaConceptos(body.conceptos)
+        c = { ...c, amount: t.setup, mensualidad: t.mensual || null }
+      }
       c = { ...c, dias_sin_tocar: 0 }
       log(c, 'Datos editados')
     }

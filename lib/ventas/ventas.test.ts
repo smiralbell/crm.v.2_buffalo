@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estaParada, herramientaEmail, stageOfName, stageRankOfName, ventasCanalOf, STAGE_BY_KEY } from '@/lib/ventas/config'
+import { esCerrada, estaParada, sumaConceptos, herramientaEmail, stageOfName, stageRankOfName, tarjetaDelContacto, ventasCanalOf, STAGE_BY_KEY } from '@/lib/ventas/config'
 import { canalDeDescripcion, esDeCavviar, invitadoExterno, tipoReunion } from '@/lib/ventas/automatico'
 import { etapaPropuesta } from '@/lib/ventas/migracion'
 
@@ -15,6 +15,29 @@ describe('etapas', () => {
     expect(estaParada(c, 1)).toBe(false)
     expect(estaParada(c, 9)).toBe(true)
     expect(estaParada(STAGE_BY_KEY.get('r1_agendada')!, 30)).toBe(false)
+  })
+})
+
+describe('clientes que repiten', () => {
+  it('Ganado y Perdido son tarjetas cerradas', () => {
+    expect(esCerrada('GANADO')).toBe(true)
+    expect(esCerrada('Perdido')).toBe(true)
+    expect(esCerrada('NEGOCIACIÓN')).toBe(false)
+  })
+  it('de varias tarjetas del mismo contacto manda la abierta; si no hay, la más reciente', () => {
+    const ganada = { id: 'vieja', stage: 'GANADO' }
+    const ampliacion = { id: 'nueva', stage: 'PROPUESTA PRESENTADA' }
+    expect(tarjetaDelContacto([ampliacion, ganada])?.id).toBe('nueva')
+    expect(tarjetaDelContacto([ganada, ampliacion])?.id).toBe('nueva')
+    expect(tarjetaDelContacto([{ id: 'perdida', stage: 'PERDIDO' }, ganada])?.id).toBe('perdida')
+    expect(tarjetaDelContacto([])).toBeNull()
+  })
+})
+
+describe('conceptos', () => {
+  it('el importe y la mensualidad de la tarjeta son la suma de sus conceptos', () => {
+    expect(sumaConceptos([{ setup: 2400, mensual: 150 }, { setup: 1800.5, mensual: 100 }])).toEqual({ setup: 4200.5, mensual: 250 })
+    expect(sumaConceptos([])).toEqual({ setup: 0, mensual: 0 })
   })
 })
 
